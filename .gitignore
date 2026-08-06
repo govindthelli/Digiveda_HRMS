@@ -1,0 +1,78 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+.expo/
+
+# Turbo
+.turbo/
+
+# Environment files
+.env
+.env.local
+.env.*
+!.env.example
+!.env.production.example
+!**/.env.example
+!**/.env.production.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Testing
+coverage/
+.nyc_output/
+apps/web/playwright-report/
+apps/web/test-results/
+apps/api/tmp-api-test-results.json
+contracts/pacts/
+k6-summary.json
+
+# Database
+*.db
+*.sqlite
+
+# Uploads
+uploads/
+models/
+
+# Prisma
+apps/api/prisma/*.db
+
+# Mobile
+*.apk
+*.aab
+*.ipa
+*.app
+
+# Misc
+*.tsbuildinfo
+apps/*/vite.config.js
+apps/*/vite.config.d.ts
+.venv/
+.venv-paddleocr/
+apps/api/.venv/
+apps/api/.venv-paddleocr/
+.paddlex/
+release/
+node_modules/
+dist/
+.pnpm-store/

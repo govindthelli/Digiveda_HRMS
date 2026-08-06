@@ -1,0 +1,40 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testRegex": "src/modules/(auth|users|roles|companies|departments|designations|divisions|grades|locations|employees)/.*\\.spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "moduleNameMapper": {
+    "^@/(.*)$": "<rootDir>/src/$1",
+    "^@common/(.*)$": "<rootDir>/src/common/$1",
+    "^@config/(.*)$": "<rootDir>/src/config/$1",
+    "^@modules/(.*)$": "<rootDir>/src/modules/$1"
+  },
+  "collectCoverage": true,
+  "collectCoverageFrom": [
+    "src/modules/auth/**/*.ts",
+    "src/modules/users/**/*.ts",
+    "src/modules/roles/**/*.ts",
+    "src/modules/companies/**/*.ts",
+    "src/modules/departments/**/*.ts",
+    "src/modules/designations/**/*.ts",
+    "src/modules/divisions/**/*.ts",
+    "src/modules/grades/**/*.ts",
+    "src/modules/locations/**/*.ts",
+    "src/modules/employees/**/*.ts",
+    "!**/*.module.ts",
+    "!**/dto/**",
+    "!**/*.spec.ts"
+  ],
+  "coverageDirectory": "./coverage/phase1-foundation",
+  "coverageThreshold": {
+    "global": {
+      "branches": 70,
+      "functions": 80,
+      "lines": 80,
+      "statements": 80
+    }
+  },
+  "testEnvironment": "node"
+}

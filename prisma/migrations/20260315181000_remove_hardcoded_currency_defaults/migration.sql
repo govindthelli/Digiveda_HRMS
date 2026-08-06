@@ -1,0 +1,9 @@
+ALTER TABLE "companies" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "courses" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "certifications" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "expense_claims" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "expense_advances" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "expense_policies" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "per_diem_rates" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "corporate_card_transactions" ALTER COLUMN "currency" DROP DEFAULT;
+ALTER TABLE "receipt_scans" ALTER COLUMN "currency" DROP DEFAULT;

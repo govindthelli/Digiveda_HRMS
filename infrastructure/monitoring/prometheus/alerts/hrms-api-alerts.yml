@@ -1,0 +1,202 @@
+groups:
+  - name: hrms-api.rules
+    rules:
+      - alert: HrmsApiUnavailable
+        expr: max_over_time(up{namespace=~"hrms-(staging|production)",pod=~"hrms-api-.*"}[5m]) == 0
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS API is unavailable
+          description: No HRMS API pods have been scrapeable for the last 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsApiHealthDegraded
+        expr: max_over_time(hrms_health_status{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) < 1
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS API readiness is degraded
+          description: The HRMS API health endpoint has reported degraded readiness for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsFileScanningUnavailable
+        expr: |
+          max_over_time(hrms_health_file_scanning_enabled{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 0
+          and
+          max_over_time(hrms_health_file_scanning_up{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) < 1
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS malware scanning is unavailable
+          description: The HRMS API has malware scanning enabled but ClamAV has not been healthy for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsFileScanningSignaturesStale
+        expr: |
+          max_over_time(hrms_health_file_scanning_enabled{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 0
+          and
+          max_over_time(hrms_health_file_scanning_signatures_fresh{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) < 1
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS malware signatures are stale
+          description: The HRMS API has malware scanning enabled but the active ClamAV signatures have been older than the permitted freshness window for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsDistributedRateLimitUnavailable
+        expr: |
+          max_over_time(hrms_health_distributed_rate_limit_strict{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 0
+          and
+          max_over_time(hrms_health_distributed_rate_limit_up{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) < 1
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS distributed rate limiting is unavailable
+          description: The Redis-backed distributed rate limiting path has been unhealthy for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsDistributedRateLimitCircuitBreakerOpen
+        expr: max_over_time(hrms_health_distributed_rate_limit_circuit_open{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS distributed rate-limit circuit breaker is open
+          description: The HRMS API has been short-circuiting Redis-backed rate-limit requests for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsDistributedJobLockUnavailable
+        expr: |
+          max_over_time(hrms_health_distributed_job_lock_strict{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 0
+          and
+          max_over_time(hrms_health_distributed_job_lock_up{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) < 1
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS distributed background job locking is unavailable
+          description: The Redis-backed distributed job lock path has been unhealthy for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsDistributedJobLockCircuitBreakerOpen
+        expr: max_over_time(hrms_health_distributed_job_lock_circuit_open{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: hrms-api
+        annotations:
+          summary: HRMS distributed job-lock circuit breaker is open
+          description: The HRMS API has been short-circuiting Redis-backed job-lock requests for at least 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsSsoProvidersUnavailable
+        expr: |
+          max_over_time(hrms_health_sso_active_providers{service="hrms-api",namespace=~"hrms-(staging|production)"}[10m]) > 0
+          and
+          max_over_time(hrms_health_sso_up{service="hrms-api",namespace=~"hrms-(staging|production)"}[10m]) < 1
+        for: 10m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: Active HRMS SSO providers are unavailable
+          description: Active SSO providers exist but none have reported usable health for at least 10 minutes in {{ $labels.namespace }}.
+      - alert: HrmsApiHighErrorRate
+        expr: |
+          (
+            sum by (namespace) (rate(hrms_http_requests_total{service="hrms-api",namespace=~"hrms-(staging|production)",status_class="5xx"}[5m]))
+            /
+            clamp_min(sum by (namespace) (rate(hrms_http_requests_total{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m])), 0.001)
+          ) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS API 5xx error rate is above 1%
+          description: The HRMS API has exceeded a 1% 5xx response rate for the last 10 minutes in {{ $labels.namespace }}.
+      - alert: HrmsApiHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (namespace, le) (
+              rate(hrms_http_request_duration_seconds_bucket{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m])
+            )
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS API p95 latency is above 1 second
+          description: The HRMS API p95 request latency has exceeded 1 second for the last 10 minutes in {{ $labels.namespace }}.
+      - alert: HrmsApiPodRestarts
+        expr: sum by (namespace) (increase(kube_pod_container_status_restarts_total{namespace=~"hrms-(staging|production)",container="api",pod=~"hrms-api-.*"}[1h])) > 1
+        for: 5m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS API pods are restarting
+          description: HRMS API containers have restarted more than once in the last hour in {{ $labels.namespace }}.
+      - alert: HrmsWebhookBacklogHigh
+        expr: max_over_time(hrms_health_webhook_dispatch_oldest_pending_age_seconds{service="hrms-api",namespace=~"hrms-(staging|production)"}[10m]) > 300
+        for: 10m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS webhook dispatch backlog is growing
+          description: The oldest pending webhook dispatch job has been queued for more than 5 minutes in {{ $labels.namespace }}.
+      - alert: HrmsEmailOutboxBacklogHigh
+        expr: max_over_time(hrms_health_email_outbox_oldest_pending_age_seconds{service="hrms-api",namespace=~"hrms-(staging|production)"}[10m]) > 600
+        for: 10m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS email outbox backlog is growing
+          description: The oldest pending email outbox job has been queued for more than 10 minutes in {{ $labels.namespace }}, indicating the email drainer is stalled or SMTP is unavailable (password resets and notifications are delayed).
+      - alert: HrmsEmailOutboxFailures
+        expr: increase(hrms_health_email_outbox_failed{service="hrms-api",namespace=~"hrms-(staging|production)"}[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS email outbox deliveries are failing
+          description: The HRMS API email outbox failed-job count has increased over the last 15 minutes in {{ $labels.namespace }}; durable email delivery (password resets, notifications) is degraded.
+      # Saturation / leading-indicator alerts. These page before the lagging
+      # availability alerts (HrmsApiPodRestarts / HrmsApiHighLatencyP95) fire, giving
+      # lead time on memory leaks, CPU-bound event-loop stalls and slow databases.
+      - alert: HrmsApiHeapHigh
+        expr: |
+          (
+            hrms_process_memory_heap_used_bytes{service="hrms-api",namespace=~"hrms-(staging|production)"}
+            /
+            on (namespace, pod) group_left
+            max by (namespace, pod) (
+              kube_pod_container_resource_limits{namespace=~"hrms-(staging|production)",container="api",resource="memory"}
+            )
+          ) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS API heap usage is approaching the memory limit
+          description: HRMS API V8 heap-used has exceeded 85% of the container memory limit for at least 5 minutes in {{ $labels.namespace }} (pod {{ $labels.pod }}), a leading indicator of an OOM kill.
+      - alert: HrmsApiEventLoopLagHigh
+        expr: max_over_time(hrms_process_event_loop_lag_ms{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 200
+        for: 5m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS API event-loop lag is elevated
+          description: The HRMS API mean event-loop lag has exceeded 200ms for at least 5 minutes in {{ $labels.namespace }}, indicating CPU-bound work is delaying request handling.
+      - alert: HrmsApiDatabaseLatencyHigh
+        expr: max_over_time(hrms_health_database_latency_ms{service="hrms-api",namespace=~"hrms-(staging|production)"}[5m]) > 250
+        for: 5m
+        labels:
+          severity: warning
+          service: hrms-api
+        annotations:
+          summary: HRMS API database latency is elevated
+          description: The HRMS API database readiness-check latency has exceeded 250ms for at least 5 minutes in {{ $labels.namespace }}, a leading indicator of a slow or saturated database.

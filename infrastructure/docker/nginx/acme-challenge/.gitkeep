@@ -1,0 +1,1 @@
+# Intentionally present so Docker bind-mounts a real directory for ACME challenges.

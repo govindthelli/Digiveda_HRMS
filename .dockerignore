@@ -1,0 +1,58 @@
+# Build context is ./backend (see docker-compose*.yml). The repo-root .dockerignore
+# does NOT apply to this context, so secrets/artifacts must be excluded here too.
+# Prevents `COPY . .` in the builder stage from baking secrets into image layers
+# (CWE-538 / CWE-312).
+
+# Dependencies & build output (reinstalled/rebuilt in the image)
+node_modules
+**/node_modules
+.pnpm-store
+dist
+**/dist
+build
+**/build
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# Secrets & environment files — NEVER ship these into an image
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets
+**/secrets
+
+# Tests, coverage, reports
+coverage
+**/coverage
+test-results
+**/test-results
+playwright-report
+**/playwright-report
+contracts/pacts
+
+# Local tooling, VCS, logs, caches
+.git
+.gitignore
+.github
+.vscode
+.idea
+logs
+**/logs
+*.log
+.turbo
+.venv
+.venv-paddleocr
+.paddlex
+
+# Local AI model weights (large; not needed at build time)
+models
+
+# Docs & local audit artifacts
+docs/AUDIT_REPORT*
+*.md
+!README.md

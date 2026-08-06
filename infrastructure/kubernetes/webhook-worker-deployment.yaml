@@ -1,0 +1,188 @@
+# ============================================================================
+# Deployment - Webhook Worker
+# ============================================================================
+# Runs the API image in an internal-only worker topology so cron-based webhook
+# dispatch does not compete with ingress-backed API pods.
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hrms-webhook-worker
+  labels:
+    app: hrms-webhook-worker
+    tier: worker
+spec:
+  # Single-writer topology: kept at one replica so cron-based webhook dispatch and
+  # background jobs have a single scheduler. Concurrency safety across a rolling
+  # update is provided by Redis distributed job locks, but running multiple steady
+  # replicas is intentionally avoided here. See the PodDisruptionBudget below. (F327)
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: hrms-webhook-worker
+      tier: worker
+  template:
+    metadata:
+      labels:
+        app: hrms-webhook-worker
+        tier: worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+        # Confine to the runtime default seccomp profile (PSS 'restricted'). (F315)
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: hrms-api-sa
+      # The worker makes no Kubernetes API calls; do not mount the SA token. (F316)
+      automountServiceAccountToken: false
+      containers:
+        - name: worker
+          image: __HRMS_API_IMAGE__
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef:
+                name: hrms-api-config
+            - secretRef:
+                name: hrms-api-secrets
+          env:
+            # The worker boots the full HTTP server (so the /api/v1/health/live and
+            # /ready probes below have a listener) but disables the Prometheus metrics
+            # endpoint: the ServiceMonitor targets only hrms-api, so the worker is not
+            # scraped. Worker queue health is observed indirectly via the API pods'
+            # webhook_dispatch / email_outbox DB-count gauges (the same shared tables),
+            # which already drive the HrmsWebhookBacklogHigh / HrmsEmailOutboxBacklogHigh
+            # alerts. Enable a metrics endpoint + a dedicated ServiceMonitor here only if
+            # worker-local queue metrics become necessary. (F368)
+            - name: ENABLE_METRICS_ENDPOINT
+              value: 'false'
+            - name: BACKGROUND_JOBS_ENABLED
+              value: 'true'
+            - name: WEBHOOK_DISPATCH_ENABLED
+              value: 'true'
+          resources:
+            requests:
+              memory: '512Mi'
+              cpu: '250m'
+            limits:
+              memory: '2Gi'
+              cpu: '1000m'
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: 3000
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: 3000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+      imagePullSecrets:
+        - name: registry-credentials
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+
+---
+# ============================================================================
+# PodDisruptionBudget - Webhook Worker
+# ============================================================================
+# The worker is a single-writer (replicas: 1) topology, so it cannot maintain a
+# nonzero minAvailable during a voluntary disruption. minAvailable: 0 still creates
+# the budget object (documenting intent and satisfying policy tooling that expects a
+# PDB on every workload) while allowing node drains to evict the sole pod; the
+# Deployment then reschedules it. Background dispatch tolerates this brief gap
+# because pending webhook/job rows are durable and re-dispatched on restart. (F327)
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hrms-webhook-worker-pdb
+  labels:
+    app: hrms-webhook-worker
+    tier: worker
+spec:
+  minAvailable: 0
+  selector:
+    matchLabels:
+      app: hrms-webhook-worker
+      tier: worker
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hrms-webhook-worker-network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app: hrms-webhook-worker
+      tier: worker
+  policyTypes:
+    - Ingress
+    - Egress
+  # Allow kubelet liveness/readiness probe traffic to the HTTP port. With a strict
+  # `ingress: []` deny-all, several CNIs (e.g. Cilium default mode, some Calico
+  # configs) subject node-originated probe traffic to ingress policy and would drop
+  # it, CrashLooping the pod. The worker exposes no in-cluster service, so port 3000
+  # (probes only) is the sole permitted ingress. (F314)
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - protocol: TCP
+          port: 6379
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 443

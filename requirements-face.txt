@@ -1,0 +1,10 @@
+# Python dependencies for employee face verification (face_verify_opencv.py).
+#
+# Install:  pip install -r apps/api/requirements-face.txt
+# Then point the API at the Python executable via env:  OPENCV_PYTHON_BIN=python3
+#
+# Face verification is OPTIONAL. If these packages / a Python runtime are not
+# installed, the verification endpoint returns a clear 503 "not configured"
+# message and the rest of the employee module works normally.
+opencv-python>=4.8,<5
+numpy>=1.24

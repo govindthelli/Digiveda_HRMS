@@ -1,0 +1,526 @@
+# ============================================================================
+# Kubernetes Deployment Configuration for HRMS API
+# ============================================================================
+#
+# This file defines the Kubernetes resources for the NestJS API backend:
+#   - Deployment: Manages API pods with rolling updates
+#   - Service: Exposes API to other services
+#   - HorizontalPodAutoscaler: Auto-scales based on CPU/memory
+#   - ConfigMap: Non-sensitive configuration
+#   - Secret: Sensitive credentials (create separately)
+#
+# Template: rendered by scripts/deploy.sh with environment-specific values
+# ============================================================================
+
+---
+# ============================================================================
+# ConfigMap - Non-sensitive Configuration
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hrms-api-config
+  labels:
+    app: hrms-api
+    tier: backend
+data:
+  NODE_ENV: 'production'
+  API_PORT: '3000'
+  # Container-local timezone so wall-clock cron schedules (@nestjs/schedule)
+  # fire at the intended business time regardless of node/host TZ.
+  TZ: 'Asia/Kolkata'
+  APP_BASE_URL: '__HRMS_APP_BASE_URL__'
+  API_PREFIX: 'api/v1'
+  LOG_LEVEL: 'info'
+  RATE_LIMIT_TTL: '60000'
+  RATE_LIMIT_LIMIT: '100'
+  AUTH_RATE_LIMIT_TTL: '60000'
+  AUTH_RATE_LIMIT_LIMIT: '5'
+  SSO_RATE_LIMIT_TTL: '60000'
+  SSO_RATE_LIMIT_LIMIT: '10'
+  RATE_LIMIT_REDIS_PREFIX: 'hrms:rate-limit'
+  RATE_LIMIT_REDIS_CIRCUIT_BREAKER_THRESHOLD: '3'
+  RATE_LIMIT_REDIS_CIRCUIT_BREAKER_COOLDOWN_MS: '30000'
+  RATE_LIMIT_REDIS_CONNECT_TIMEOUT_MS: '1500'
+  BACKGROUND_JOB_LOCK_PREFIX: 'hrms:job-lock'
+  BACKGROUND_JOB_LOCK_TTL_MS: '900000'
+  BACKGROUND_JOB_LOCK_CIRCUIT_BREAKER_THRESHOLD: '3'
+  BACKGROUND_JOB_LOCK_CIRCUIT_BREAKER_COOLDOWN_MS: '30000'
+  BACKGROUND_JOB_LOCK_REDIS_CONNECT_TIMEOUT_MS: '1500'
+  BCRYPT_ROUNDS: '12'
+  REDIS_HOST: 'redis'
+  REDIS_PORT: '6379'
+  REDIS_DB: '0'
+  REDIS_TTL: '3600'
+  MAX_FILE_SIZE: '10485760'
+  UPLOAD_PATH: '/tmp/uploads'
+  FILE_UPLOAD_PROVIDER: 's3'
+  FILE_UPLOAD_ENABLE_VIRUS_SCAN: 'true'
+  FILE_UPLOAD_CLAMAV_SIGNATURE_MAX_AGE_HOURS: '24'
+  FILE_UPLOAD_LOCAL_PUBLIC_PATH: '/uploads'
+  FILE_UPLOAD_S3_REGION: 'us-east-1'
+  AWS_REGION: 'us-east-1'
+  FILE_UPLOAD_S3_BUCKET: ''
+  FILE_UPLOAD_S3_ENDPOINT: ''
+  FILE_UPLOAD_S3_FORCE_PATH_STYLE: 'false'
+  FILE_UPLOAD_CLOUDINARY_CLOUD_NAME: ''
+  FILE_UPLOAD_CLOUDINARY_SECURE: 'true'
+  FILE_UPLOAD_AZURE_BLOB_CONTAINER_NAME: ''
+  FILE_UPLOAD_AZURE_BLOB_ACCOUNT_URL: ''
+  FILE_UPLOAD_AZURE_BLOB_ACCOUNT_NAME: ''
+  ENCRYPTION_PROVIDER: 'aws-kms'
+  AUDIT_FAILOVER_S3_BUCKET: ''
+  AUDIT_FAILOVER_S3_REGION: 'us-east-1'
+  AUDIT_FAILOVER_S3_PREFIX: 'audit-failover'
+  AUDIT_FAILOVER_S3_ENDPOINT: ''
+  AUDIT_FAILOVER_S3_FORCE_PATH_STYLE: 'false'
+  TRUST_PROXY: '1'
+  CORS_ORIGINS: '__HRMS_CORS_ORIGINS__'
+  WEB_URL: '__HRMS_WEB_URL__'
+  API_URL: '__HRMS_API_URL__'
+  JWT_EXPIRES_IN: '15m'
+  JWT_REFRESH_EXPIRES_IN: '7d'
+  JWT_RESET_EXPIRES_IN: '1h'
+  EMAIL_PROVIDER: 'SMTP'
+  SMTP_HOST: 'smtp.sendgrid.net'
+  SMTP_PORT: '587'
+  SMTP_SECURE: 'false'
+  EMAIL_FROM_NAME: 'HRMS'
+  EMAIL_FROM_ADDRESS: '__HRMS_EMAIL_FROM_ADDRESS__'
+  EMAIL_TEMPLATES_PATH: './modules/email/templates'
+  EMAIL_ENABLE_QUEUE: 'true'
+  SENTRY_ENVIRONMENT: 'production'
+  SENTRY_TRACES_SAMPLE_RATE: '0.1'
+  SENTRY_PROFILES_SAMPLE_RATE: '0.1'
+  SWAGGER_ENABLED: 'false'
+  ENABLE_METRICS_ENDPOINT: 'true'
+  BACKGROUND_JOBS_ENABLED: 'false'
+  HEALTH_DETAILS_PUBLIC: 'false'
+  HEALTH_ENDPOINT_TOKEN: ''
+  MONITORING_ENDPOINT_TOKEN: ''
+  OTEL_ENABLED: 'true'
+  OTEL_SERVICE_NAME: 'hrms-api'
+  OTEL_TRACE_SAMPLE_RATIO: '0.1'
+  OTEL_EXPORTER_OTLP_ENDPOINT: '__HRMS_OTEL_EXPORTER_OTLP_ENDPOINT__'
+  WEBHOOK_DISPATCH_ENABLED: 'false'
+  WEBHOOK_DISPATCH_BATCH_SIZE: '50'
+  WEBHOOK_DISPATCH_CONCURRENCY: '5'
+  EMAIL_MAX_RETRY_ATTEMPTS: '3'
+  # Elasticsearch (Search)
+  ELASTICSEARCH_ENABLED: 'false'
+  ELASTICSEARCH_NODE: '__HRMS_ELASTICSEARCH_NODE__'
+  ELASTICSEARCH_INDEX_PREFIX: 'hrms'
+  # Realtime WebSocket (Socket.io)
+  REALTIME_ENABLED: 'true'
+  REALTIME_PING_INTERVAL: '25000'
+  REALTIME_PING_TIMEOUT: '20000'
+  REALTIME_MAX_CONNECTIONS_PER_USER: '5'
+
+---
+# ============================================================================
+# Deployment - API Backend
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hrms-api
+  labels:
+    app: hrms-api
+    tier: backend
+    version: v1
+spec:
+  replicas: 3
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: hrms-api
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: hrms-api
+        tier: backend
+        version: v1
+      annotations:
+        checksum/config: '__HRMS_API_CONFIG_CHECKSUM__'
+    spec:
+      # Security Context
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+        # Confine the container to the runtime's default seccomp profile so it is
+        # not Unconfined on clusters whose default is not RuntimeDefault, and to
+        # satisfy the Pod Security Standards 'restricted' profile. (F315)
+        seccompProfile:
+          type: RuntimeDefault
+
+      # Service Account
+      serviceAccountName: hrms-api-sa
+      # The API makes no Kubernetes API calls and has no RBAC bindings, so the SA
+      # JWT must not be mounted (prevents replay of a stolen token). (F316)
+      automountServiceAccountToken: false
+
+      # Main Container
+      containers:
+        - name: api
+          image: __HRMS_API_IMAGE__
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+
+          # Environment Variables from ConfigMap
+          envFrom:
+            - configMapRef:
+                name: hrms-api-config
+            - secretRef:
+                name: hrms-api-secrets
+
+          # Resource Limits
+          resources:
+            requests:
+              memory: '512Mi'
+              cpu: '500m'
+            limits:
+              memory: '2Gi'
+              cpu: '2000m'
+
+          # Liveness Probe
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+
+          # Readiness Probe
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+            failureThreshold: 3
+
+          # Startup Probe
+          startupProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: http
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            timeoutSeconds: 3
+            successThreshold: 1
+            failureThreshold: 30
+
+          # Lifecycle Hooks
+          # preStop delay lets the Endpoints/EndpointSlice controller and
+          # ingress/load balancer deregister this pod BEFORE the app receives
+          # SIGTERM, so no new traffic is routed to a terminating pod. The app
+          # then drains in-flight requests via enableShutdownHooks (Nest graceful
+          # shutdown). The sleep MUST be shorter than terminationGracePeriodSeconds
+          # (60s) so the graceful drain still has headroom before SIGKILL.
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - '-c'
+                  - 'sleep 10'
+
+          # Volume Mounts
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
+
+          # Security Context
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+            capabilities:
+              drop:
+                - ALL
+
+      # Volumes
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+
+      # Image Pull Secrets
+      imagePullSecrets:
+        - name: registry-credentials
+
+      # DNS Configuration
+      dnsPolicy: ClusterFirst
+
+      # Restart Policy
+      restartPolicy: Always
+
+      # Termination Grace Period
+      # Budget = preStop sleep (10s, endpoint deregistration) + in-flight request
+      # drain (Nest enableShutdownHooks closes the HTTP server and finishes open
+      # requests) before SIGKILL. 60s leaves ~50s of drain headroom after the
+      # preStop delay so long-running requests complete on rolling deploys.
+      terminationGracePeriodSeconds: 60
+
+      # Affinity Rules
+      affinity:
+        # Pod Anti-Affinity - spread pods across nodes
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - hrms-api
+                topologyKey: kubernetes.io/hostname
+
+---
+# ============================================================================
+# Service - Expose API
+# ============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: hrms-api
+  labels:
+    app: hrms-api
+    tier: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: hrms-api
+    tier: backend
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      protocol: TCP
+  sessionAffinity: None
+
+---
+# ============================================================================
+# HorizontalPodAutoscaler - Auto-scaling
+# ============================================================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hrms-api-hpa
+  labels:
+    app: hrms-api
+    tier: backend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hrms-api
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    # CPU-based scaling
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    # Memory-based scaling
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 4
+          periodSeconds: 30
+      selectPolicy: Max
+
+---
+# ============================================================================
+# ServiceAccount - For API pods
+# ============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hrms-api-sa
+  labels:
+    app: hrms-api
+    tier: backend
+# Default to not mounting the SA token (defense in depth alongside the pod-spec
+# setting); the api/web/worker workloads never call the Kubernetes API. (F316)
+automountServiceAccountToken: false
+
+---
+# ============================================================================
+# PodDisruptionBudget - High Availability
+# ============================================================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hrms-api-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: hrms-api
+      tier: backend
+
+---
+# ============================================================================
+# NetworkPolicy - Security
+# ============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hrms-api-network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app: hrms-api
+      tier: backend
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow traffic from ingress controller
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000
+    # Allow traffic from web pods
+    - from:
+        - podSelector:
+            matchLabels:
+              app: hrms-web
+      ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    # Allow DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+    # Allow PostgreSQL — in-cluster (non-production) AND managed RDS (production).
+    # Managed RDS/ElastiCache live OUTSIDE the cluster and are reached by IP, so a
+    # podSelector alone silently blocks them. The ipBlock MUST be narrowed to the
+    # actual data-subnet CIDR per environment (see README) — 10.0.0.0/8 is a
+    # private-range placeholder, never 0.0.0.0/0.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+        - ipBlock:
+            cidr: 10.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 5432
+    # Allow Redis — in-cluster AND managed ElastiCache.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+        - ipBlock:
+            cidr: 10.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 6379
+    # Allow HTTPS to external APIs (off-cluster). namespaceSelector only matches
+    # in-cluster namespaces, so an ipBlock is required for genuine egress.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32 # block cloud instance-metadata (SSRF hardening)
+      ports:
+        - protocol: TCP
+          port: 443
+
+# ============================================================================
+# Usage Instructions
+# ============================================================================
+#
+# 1. Create namespace:
+#    kubectl create namespace hrms-production
+#
+# 2. Apply External Secrets configuration before this deployment:
+#    kubectl apply -f infrastructure/kubernetes/external-secrets.yaml
+#    kubectl wait --for=condition=Ready externalsecret/hrms-api-secrets-sync \
+#      -n hrms-production --timeout=180s
+#
+# 3. Create registry credentials:
+#    kubectl create secret docker-registry registry-credentials \
+#      --docker-server=<container-registry> \
+#      --docker-username=<username> \
+#      --docker-password=<password> \
+#      -n hrms-production
+#
+# 4. Apply this configuration:
+#    kubectl apply -f api-deployment.yaml
+#
+# 5. Check deployment status:
+#    kubectl get deployments -n hrms-production
+#    kubectl get pods -n hrms-production
+#    kubectl get svc -n hrms-production
+#
+# 6. View logs:
+#    kubectl logs -f deployment/hrms-api -n hrms-production
+#
+# 7. Scale manually:
+#    kubectl scale deployment hrms-api --replicas=5 -n hrms-production
+#
+# 8. Update image:
+#    kubectl set image deployment/hrms-api api=<container-registry>/hrms-api:<version> -n hrms-production
+#
+# 9. Rollback:
+#    kubectl rollout undo deployment/hrms-api -n hrms-production
+#
+# 10. Delete:
+#     kubectl delete -f api-deployment.yaml
+#
+# ============================================================================

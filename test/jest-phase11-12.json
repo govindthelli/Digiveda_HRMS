@@ -1,0 +1,41 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testRegex": "src/modules/(analytics|dashboards|reports|predictive-analytics|chatbot|ai-recommendations|multi-entity|integrations|webhooks|api-platform|sso)/.*\\.spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "moduleNameMapper": {
+    "^@/(.*)$": "<rootDir>/src/$1",
+    "^@common/(.*)$": "<rootDir>/src/common/$1",
+    "^@config/(.*)$": "<rootDir>/src/config/$1",
+    "^@modules/(.*)$": "<rootDir>/src/modules/$1"
+  },
+  "collectCoverage": true,
+  "collectCoverageFrom": [
+    "src/modules/analytics/**/*.ts",
+    "src/modules/dashboards/**/*.ts",
+    "src/modules/reports/**/*.ts",
+    "src/modules/predictive-analytics/**/*.ts",
+    "src/modules/chatbot/**/*.ts",
+    "src/modules/ai-recommendations/**/*.ts",
+    "src/modules/multi-entity/**/*.ts",
+    "src/modules/integrations/**/*.ts",
+    "src/modules/webhooks/**/*.ts",
+    "src/modules/api-platform/**/*.ts",
+    "src/modules/sso/**/*.ts",
+    "!**/*.module.ts",
+    "!**/dto/**",
+    "!**/*.spec.ts"
+  ],
+  "coverageDirectory": "./coverage/phase11-12",
+  "coverageThreshold": {
+    "global": {
+      "branches": 70,
+      "functions": 70,
+      "lines": 70,
+      "statements": 70
+    }
+  },
+  "testEnvironment": "node"
+}

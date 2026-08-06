@@ -1,0 +1,47 @@
+ALTER TABLE "users"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "employees"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "attendances"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "leave_requests"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "payslips"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "loans"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "departments"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "designations"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "grades"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "leave_types"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "salary_components"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;
+
+ALTER TABLE "salary_structures"
+  ADD COLUMN IF NOT EXISTS "createdBy" TEXT,
+  ADD COLUMN IF NOT EXISTS "updatedBy" TEXT;

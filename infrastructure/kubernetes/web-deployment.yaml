@@ -1,0 +1,373 @@
+# ============================================================================
+# Kubernetes Deployment Configuration for HRMS Web Application
+# ============================================================================
+#
+# This file defines the Kubernetes resources for the React web frontend:
+#   - Deployment: Manages web pods with rolling updates
+#   - Service: Exposes web app to ingress
+#   - HorizontalPodAutoscaler: Auto-scales based on CPU/memory
+#   - ConfigMap: Non-sensitive configuration
+#
+# Template: rendered by scripts/deploy.sh with environment-specific values
+# ============================================================================
+
+---
+# ============================================================================
+# ConfigMap - Non-sensitive Configuration
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hrms-web-config
+  labels:
+    app: hrms-web
+    tier: frontend
+data:
+  VITE_API_URL: '__HRMS_API_URL__'
+  VITE_APP_NAME: 'HRMS Enterprise'
+  VITE_APP_VERSION: '1.0.0'
+
+---
+# ============================================================================
+# Deployment - Web Frontend
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hrms-web
+  labels:
+    app: hrms-web
+    tier: frontend
+    version: v1
+spec:
+  replicas: 3
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: hrms-web
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: hrms-web
+        tier: frontend
+        version: v1
+      # No prometheus.io/scrape annotation: nginx on port 80 serves the SPA and
+      # /health, not a Prometheus exposition endpoint. Scraping it would pull HTML /
+      # 404 and produce a dead target. Add an nginx-prometheus-exporter sidecar plus
+      # a prometheus.io/path before re-enabling scrape. (F322)
+    spec:
+      # Security Context
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+        # Confine to the runtime default seccomp profile (PSS 'restricted'). (F315)
+        seccompProfile:
+          type: RuntimeDefault
+
+      # Service Account
+      serviceAccountName: hrms-web-sa
+      # The web pod makes no Kubernetes API calls; do not mount the SA token. (F316)
+      automountServiceAccountToken: false
+
+      # Main Container
+      containers:
+        - name: web
+          image: __HRMS_WEB_IMAGE__
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+
+          # Environment Variables from ConfigMap
+          envFrom:
+            - configMapRef:
+                name: hrms-web-config
+
+          # Resource Limits
+          resources:
+            requests:
+              memory: '128Mi'
+              cpu: '100m'
+            limits:
+              memory: '512Mi'
+              cpu: '500m'
+
+          # Liveness Probe
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+
+          # Readiness Probe
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+            failureThreshold: 3
+
+          # Startup Probe
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 0
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+            failureThreshold: 30
+
+          # Volume Mounts
+          volumeMounts:
+            - name: cache
+              mountPath: /var/cache/nginx
+            - name: run
+              mountPath: /var/run
+
+          # Security Context
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+            capabilities:
+              drop:
+                - ALL
+
+      # Volumes
+      volumes:
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+
+      # Image Pull Secrets
+      imagePullSecrets:
+        - name: registry-credentials
+
+      # DNS Configuration
+      dnsPolicy: ClusterFirst
+
+      # Restart Policy
+      restartPolicy: Always
+
+      # Termination Grace Period
+      terminationGracePeriodSeconds: 30
+
+      # Affinity Rules
+      affinity:
+        # Pod Anti-Affinity - spread pods across nodes
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - hrms-web
+                topologyKey: kubernetes.io/hostname
+
+---
+# ============================================================================
+# Service - Expose Web App
+# ============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: hrms-web
+  labels:
+    app: hrms-web
+    tier: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: hrms-web
+    tier: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+  sessionAffinity: None
+
+---
+# ============================================================================
+# HorizontalPodAutoscaler - Auto-scaling
+# ============================================================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hrms-web-hpa
+  labels:
+    app: hrms-web
+    tier: frontend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hrms-web
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    # CPU-based scaling
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    # Memory-based scaling
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 4
+          periodSeconds: 30
+      selectPolicy: Max
+
+---
+# ============================================================================
+# ServiceAccount - For Web pods
+# ============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hrms-web-sa
+  labels:
+    app: hrms-web
+    tier: frontend
+# The web workload never calls the Kubernetes API; do not mount the SA token. (F316)
+automountServiceAccountToken: false
+
+---
+# ============================================================================
+# PodDisruptionBudget - High Availability
+# ============================================================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hrms-web-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: hrms-web
+      tier: frontend
+
+---
+# ============================================================================
+# NetworkPolicy - Security
+# ============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hrms-web-network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app: hrms-web
+      tier: frontend
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow traffic from ingress controller
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 80
+  egress:
+    # The web tier is intentionally egress-restricted: the static nginx frontend
+    # serves assets and does not call the API server-side (the browser calls the
+    # API directly). Only DNS is allowed. Re-evaluate if SSR or upstream proxying
+    # is ever added. (F321)
+    # Allow DNS (UDP plus TCP 53 fallback for large/truncated responses).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+# ============================================================================
+# Usage Instructions
+# ============================================================================
+#
+# 1. Create namespace (if not already created):
+#    kubectl create namespace hrms-production
+#
+# 2. Create registry credentials (if not already created):
+#    kubectl create secret docker-registry registry-credentials \
+#      --docker-server=<container-registry> \
+#      --docker-username=<username> \
+#      --docker-password=<password> \
+#      -n hrms-production
+#
+# 3. Apply this configuration:
+#    kubectl apply -f web-deployment.yaml
+#
+# 4. Check deployment status:
+#    kubectl get deployments -n hrms-production
+#    kubectl get pods -n hrms-production
+#    kubectl get svc -n hrms-production
+#
+# 5. View logs:
+#    kubectl logs -f deployment/hrms-web -n hrms-production
+#
+# 6. Scale manually:
+#    kubectl scale deployment hrms-web --replicas=5 -n hrms-production
+#
+# 7. Update image:
+#    kubectl set image deployment/hrms-web web=<container-registry>/hrms-web:<version> -n hrms-production
+#
+# 8. Rollback:
+#    kubectl rollout undo deployment/hrms-web -n hrms-production
+#
+# 9. Delete:
+#    kubectl delete -f web-deployment.yaml
+#
+# ============================================================================
