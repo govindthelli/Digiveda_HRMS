@@ -6,6 +6,10 @@ import { AnalyticsFilterDto } from './dto';
 import { MoodLevel, Prisma } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import {
+  DEFAULT_ATTENDANCE_TIME_ZONE,
+  calendarDateInZone,
+} from '../../common/utils/calendar-date.util';
+import {
   assertRecordInTenant,
   resolveTenantScopeCompanyId,
 } from '../../common/utils/tenant-scope.util';
@@ -324,8 +328,11 @@ export class AnalyticsService {
     const employeeIds = directReports.map(e => e.id);
     const teamSize = directReports.length;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // `attendance.date` is a @db.Date holding UTC midnight of the working day, so the
+    // comparison value must be derived the same way. setHours(0,0,0,0) gave the
+    // SERVER's midnight, which never matched the stored key in a UTC+ deployment and
+    // left "present today" reading zero.
+    const today = calendarDateInZone(new Date(), DEFAULT_ATTENDANCE_TIME_ZONE);
     const nextThirtyDays = new Date(today);
     nextThirtyDays.setDate(nextThirtyDays.getDate() + 30);
 

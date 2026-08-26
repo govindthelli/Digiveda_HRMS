@@ -1,0 +1,390 @@
+{
+  "config": {
+    "configFile": "D:\\HRMS\\HRMS\\backend\\playwright.certification.config.ts",
+    "rootDir": "D:/HRMS/HRMS/backend/test/rbac-certification/legacy/certification",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {},
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HRMS/HRMS/backend/test-results/certification-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "desktop-chromium",
+        "name": "desktop-chromium",
+        "testDir": "D:/HRMS/HRMS/backend/test/rbac-certification/legacy/certification",
+        "testIgnore": [
+          "/.*\\.responsive\\.spec\\.ts/",
+          "/.*\\.admin\\.spec\\.ts/"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "D:/HRMS/HRMS/backend/test-results/certification-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "responsive-chromium",
+        "name": "responsive-chromium",
+        "testDir": "D:/HRMS/HRMS/backend/test/rbac-certification/legacy/certification",
+        "testIgnore": [],
+        "testMatch": [
+          "/.*\\.responsive\\.spec\\.ts/"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "D:/HRMS/HRMS/backend/test-results/certification-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "admin-chromium",
+        "name": "admin-chromium",
+        "testDir": "D:/HRMS/HRMS/backend/test/rbac-certification/legacy/certification",
+        "testIgnore": [],
+        "testMatch": [
+          "/.*\\.admin\\.spec\\.ts/"
+        ],
+        "timeout": 120000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "playwright-certification-report",
+          "open": "never"
+        }
+      ],
+      [
+        "json",
+        {
+          "outputFile": "test-results/certification-results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "01-auth-role-route-control.spec.ts",
+      "file": "01-auth-role-route-control.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Full role, route, and visible-control certification",
+          "file": "01-auth-role-route-control.spec.ts",
+          "line": 17,
+          "column": 6,
+          "specs": [
+            {
+              "title": "authentication positive, negative, disabled-account, logout, and persistence paths",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "desktop-chromium",
+                  "projectName": "desktop-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "4e9d46f6307e9c670b20-6385b9d940014de59e2c",
+              "file": "01-auth-role-route-control.spec.ts",
+              "line": 26,
+              "column": 3
+            },
+            {
+              "title": "all nine roles load or are explicitly denied on every protected route",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "desktop-chromium",
+                  "projectName": "desktop-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "4e9d46f6307e9c670b20-15c0cc64aef799aba1b9",
+              "file": "01-auth-role-route-control.spec.ts",
+              "line": 71,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "02-integrations-documents.spec.ts",
+      "file": "02-integrations-documents.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Sandbox integrations and object-storage lifecycle",
+          "file": "02-integrations-documents.spec.ts",
+          "line": 21,
+          "column": 6,
+          "specs": [
+            {
+              "title": "email and SMS test notification reaches Mailpit and MockServer",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "desktop-chromium",
+                  "projectName": "desktop-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "095a798997ce7f6679c2-abf3f5dbe73f3721ec6d",
+              "file": "02-integrations-documents.spec.ts",
+              "line": 33,
+              "column": 3
+            },
+            {
+              "title": "document upload persists to MinIO, appears after refresh, and deletes end to end",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "desktop-chromium",
+                  "projectName": "desktop-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "095a798997ce7f6679c2-99d1893cffa5fbb63018",
+              "file": "02-integrations-documents.spec.ts",
+              "line": 82,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "03-payroll-lifecycle.spec.ts",
+      "file": "03-payroll-lifecycle.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Payroll lifecycle certification",
+          "file": "03-payroll-lifecycle.spec.ts",
+          "line": 11,
+          "column": 6,
+          "specs": [
+            {
+              "title": "finance admin creates, processes, locks, approves, and pays a payroll run",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "desktop-chromium",
+                  "projectName": "desktop-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "b3b6a7db3def91fe682a-25dedf6f9e7bb0d1d1b9",
+              "file": "03-payroll-lifecycle.spec.ts",
+              "line": 23,
+              "column": 3
+            },
+            {
+              "title": "finance manager has read-only payroll access and direct mutation is denied",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "desktop-chromium",
+                  "projectName": "desktop-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "b3b6a7db3def91fe682a-85e17ea6ec35f5ecfc69",
+              "file": "03-payroll-lifecycle.spec.ts",
+              "line": 164,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "04-responsive.responsive.spec.ts",
+      "file": "04-responsive.responsive.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Responsive visible certification",
+          "file": "04-responsive.responsive.spec.ts",
+          "line": 20,
+          "column": 6,
+          "specs": [
+            {
+              "title": "desktop layout remains usable across critical workflows",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive-chromium",
+                  "projectName": "responsive-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "09a345a821dca515bb8c-b9f09088a40820648fa6",
+              "file": "04-responsive.responsive.spec.ts",
+              "line": 33,
+              "column": 5
+            },
+            {
+              "title": "tablet layout remains usable across critical workflows",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive-chromium",
+                  "projectName": "responsive-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "09a345a821dca515bb8c-82de3c9283545e1b7d6d",
+              "file": "04-responsive.responsive.spec.ts",
+              "line": 33,
+              "column": 5
+            },
+            {
+              "title": "mobile layout remains usable across critical workflows",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive-chromium",
+                  "projectName": "responsive-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "09a345a821dca515bb8c-fd7dc48a82ec2d9fe338",
+              "file": "04-responsive.responsive.spec.ts",
+              "line": 33,
+              "column": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "05-admin-workspace.admin.spec.ts",
+      "file": "05-admin-workspace.admin.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Standalone admin console certification",
+          "file": "05-admin-workspace.admin.spec.ts",
+          "line": 15,
+          "column": 6,
+          "specs": [
+            {
+              "title": "admin authenticates, navigates every module, creates and toggles a user and role",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "admin-chromium",
+                  "projectName": "admin-chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "e030d3836ccd4883fa79-f7681df250f460dd0769",
+              "file": "05-admin-workspace.admin.spec.ts",
+              "line": 27,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-08-26T07:47:57.425Z",
+    "duration": 9445.798999999999,
+    "expected": 0,
+    "skipped": 10,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -190,12 +190,13 @@ export class ThreeSixtyFeedbackService {
     if (year) {
       where.year = year;
     }
-    // 360 cycles have no companyId column and no Prisma relation to Employee.
-    // Scope by limiting to cycles that have at least one request whose subject is a
-    // member of the caller's company. null companyId (super-admin) => no scope.
+    // Scope by the cycle's own tenant column. It must NOT be scoped transitively
+    // through its requests: a cycle is created empty, so a "has a request whose
+    // subject is in my company" filter hides every freshly created cycle from the
+    // HR admin who just created it (and requests can only be added from the cycle
+    // once it is selectable). null companyId (super-admin) => no scope.
     if (companyId) {
-      const companyEmployeeIds = await this.resolveCompanyEmployeeIds(companyId);
-      where.requests = { some: { subjectEmployeeId: { in: companyEmployeeIds } } };
+      where.companyId = companyId;
     }
     return this.prisma.threeSixtyFeedbackCycle.findMany({
       where,
@@ -219,32 +220,27 @@ export class ThreeSixtyFeedbackService {
   }
 
   /**
-   * SEC: ThreeSixtyFeedbackCycle has no companyId column and no Prisma relation to
-   * Employee. A cycle "belongs" to the actor's company only when it has at least one
-   * request whose subject is a member of that company (the same scoping used by
-   * findAllCycles). Throws NotFound (no existence leak) on a cross-tenant cycle.
-   * Super-admins / unscoped callers (companyId null) pass.
+   * SEC: a cycle belongs to the tenant named by its own companyId column (set on
+   * create by the Prisma tenant middleware, and enforced by DB RLS). Throws
+   * NotFound (no existence leak) on a cross-tenant cycle. Super-admins / unscoped
+   * callers (companyId null) pass.
    */
   private async assertCycleInCompany(cycleId: string, companyId?: string | null) {
     if (!companyId) {
       return;
     }
-    const companyEmployeeIds = await this.resolveCompanyEmployeeIds(companyId);
-    const request = await this.prisma.threeSixtyFeedbackRequest.findFirst({
-      where: {
-        cycleId,
-        subjectEmployeeId: { in: companyEmployeeIds },
-      },
+    const cycle = await this.prisma.threeSixtyFeedbackCycle.findFirst({
+      where: { id: cycleId, companyId },
       select: { id: true },
     });
-    if (!request) {
+    if (!cycle) {
       throw new NotFoundException('360 feedback cycle not found');
     }
   }
 
   async findCycle(id: string, companyId?: string | null) {
-    // SEC: scope by the cycle's company (resolved via its requests' subjects) so a
-    // caller cannot read another tenant's cycle / its request roster.
+    // SEC: scope by the cycle's company so a caller cannot read another tenant's
+    // cycle / its request roster.
     await this.assertCycleInCompany(id, companyId);
     const cycle = await this.prisma.threeSixtyFeedbackCycle.findUnique({
       where: { id },

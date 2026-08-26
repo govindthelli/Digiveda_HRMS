@@ -85,9 +85,13 @@ export class PayrollController {
     return this.payrollService.createPayrollRun(dto);
   }
 
+  // FINANCE_MANAGER is a read-only finance role that holds the `payroll:read`
+  // grant, but was excluded from every payroll controller — so its payroll pages
+  // rendered and then 403'd on each request. Read routes only; every mutating
+  // payroll route stays restricted to SUPER_ADMIN/FINANCE_ADMIN/HR_ADMIN.
   @Get('runs')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
   @ApiOperation({ summary: 'Get all payroll runs for a company' })
   @ApiQuery({ name: 'companyId', required: true })
   @ApiQuery({ name: 'year', required: false, type: Number })
@@ -401,7 +405,7 @@ export class PayrollController {
 
   @Get('pf-requests')
   @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN')
+  @Roles('HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN', 'FINANCE_MANAGER')
   @ApiOperation({ summary: 'List PF form requests' })
   @ApiQuery({ name: 'employeeId', required: false, type: String })
   @ApiQuery({ name: 'requestType', required: false, enum: PfRequestType })
@@ -436,7 +440,7 @@ export class PayrollController {
 
   @Get('gratuity-liability-report')
   @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN')
+  @Roles('HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN', 'FINANCE_MANAGER')
   @ApiOperation({ summary: 'Generate gratuity liability report for finance' })
   @ApiQuery({ name: 'companyId', required: true, type: String })
   getGratuityLiabilityReport(

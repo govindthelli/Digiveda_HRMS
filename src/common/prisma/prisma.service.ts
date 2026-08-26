@@ -35,6 +35,15 @@ type PrismaTransactionScopeClient<T> = Omit<T, PrismaTransactionDenyList>;
 type PrismaTransactionArrayResult<P extends Prisma.PrismaPromise<any>[]> = {
   [K in keyof P]: Awaited<P[K]>;
 };
+const RLS_SCOPE_TRANSACTION_OPTIONS = {
+  // maxWait = how long to QUEUE for a connection; raising it absorbs request bursts.
+  // timeout = how long a transaction may HOLD one. Deliberately left at Prisma's 5s default:
+  // raising it makes pool saturation worse, since one stalled request keeps its connection
+  // out of circulation for that much longer.
+  maxWait: Number(process.env.PRISMA_TRANSACTION_MAX_WAIT_MS || 15000),
+  timeout: Number(process.env.PRISMA_TRANSACTION_TIMEOUT_MS || 5000),
+};
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
@@ -63,6 +72,16 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   ) {
     super({
       log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
+      // Pass the datasource URL explicitly. Relying on the generated client's env("DATABASE_URL")
+      // silently ignored the `connection_limit` query parameter: the pool stayed pinned at
+      // Prisma's default (physical cores x 2 + 1 = 9 here) no matter what the URL asked for.
+      // Since runInDatabaseRlsScope holds one pooled connection per in-flight request (RLS needs
+      // a transaction-local GUC), a page firing ~10 requests at once exhausted those 9 and failed
+      // with P2028 "Unable to start a transaction in the given time" -> a random 500. Passing the
+      // URL here makes connection_limit take effect (verified: 18 concurrent transactions, 0
+      // failures). Tune with connection_limit in DATABASE_URL; keep it under Postgres
+      // max_connections across all app instances.
+      datasources: { db: { url: process.env.DATABASE_URL } },
     });
 
     return new Proxy(this, {
@@ -271,6 +290,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       );
     }
 
+    // runInDatabaseRlsScope wraps EVERY authenticated request in an interactive transaction --
+    // RLS needs `set_config(..., true)`, which is transaction-local -- so a pooled connection is
+    // held for the whole request. A page firing several calls at once (plus background jobs at
+    // boot) exhausts the pool and Prisma's 2s default maxWait fails one of them with P2028
+    // "Unable to start a transaction in the given time", surfacing as a random 500. Queue for
+    // longer instead. Passed per call: the client-level transactionOptions is not honoured here.
     return super.$transaction(async transactionClient => {
       const sessionSetup = Prisma.sql`
         SELECT
@@ -289,7 +314,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           () => Promise.resolve(callback())
         )
       );
-    });
+    }, RLS_SCOPE_TRANSACTION_OPTIONS);
   }
 
   /**
@@ -475,7 +500,13 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     };
   }
 
-  private async persistAuditLogFailover(payload: Record<string, unknown>) {
+  /**
+   * Durable last resort for an audit record the database rejected: object storage
+   * when configured, otherwise an append-only JSONL file. Public because the
+   * HTTP-level audit path (AuditLogsService.create) needs the same guarantee as
+   * the Prisma-middleware path above.
+   */
+  async persistAuditLogFailover(payload: Record<string, unknown>) {
     const storedInObjectStorage = await this.tryPersistAuditLogFailoverToObjectStorage(payload);
     if (storedInObjectStorage) {
       return;

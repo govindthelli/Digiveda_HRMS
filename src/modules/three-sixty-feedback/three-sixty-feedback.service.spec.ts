@@ -14,6 +14,7 @@ describe('ThreeSixtyFeedbackService', () => {
     threeSixtyFeedbackCycle: {
       create: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       findUnique: jest.fn(),
     },
     threeSixtyFeedbackRequest: {
@@ -139,19 +140,16 @@ describe('ThreeSixtyFeedbackService', () => {
       );
     });
 
-    it('scopes cycle listing to the caller company via subject employees', async () => {
-      prisma.employee.findMany.mockResolvedValue([{ id: 'e1' }, { id: 'e2' }]);
+    it('scopes cycle listing to the caller company by the cycle companyId', async () => {
       prisma.threeSixtyFeedbackCycle.findMany.mockResolvedValue([]);
 
       await service.findAllCycles(undefined, 'company-a');
 
-      expect(prisma.threeSixtyFeedbackCycle.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            requests: { some: { subjectEmployeeId: { in: ['e1', 'e2'] } } },
-          }),
-        })
-      );
+      const where = prisma.threeSixtyFeedbackCycle.findMany.mock.calls[0][0].where;
+      expect(where).toEqual({ companyId: 'company-a' });
+      // Regression: scoping through `requests` hid every freshly created cycle,
+      // which starts with none, from the HR admin who had just created it.
+      expect(where.requests).toBeUndefined();
     });
   });
 

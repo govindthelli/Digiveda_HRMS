@@ -12,6 +12,7 @@ import { Workbook } from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { getOptionalEnv, getRequiredBooleanEnv, getRequiredNumberEnv } from '../../config/env.util';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
+import { calendarDateInZone } from '../../common/utils/calendar-date.util';
 
 interface AttendanceSecurityPayload {
   employeeId: string;
@@ -262,10 +263,10 @@ export class AttendanceService {
    * server-local day.
    */
   private getZonedDayStart(instant: Date, timeZone: string): Date {
-    const parts = this.getZonedParts(instant, timeZone);
-    const offsetMinutes = this.getTimeZoneOffsetMinutes(instant, timeZone);
-    const midnightUtcGuess = Date.UTC(parts.year, parts.month - 1, parts.day, 0, 0, 0);
-    return new Date(midnightUtcGuess - offsetMinutes * 60000);
+    // Every caller uses this as the `attendance.date` key, which is `@db.Date` and
+    // therefore truncated in UTC. Returning the *instant* of local midnight (18:30Z
+    // the previous day in IST) stamped every row a day early — see calendar-date.util.
+    return calendarDateInZone(instant, timeZone);
   }
 
   /**

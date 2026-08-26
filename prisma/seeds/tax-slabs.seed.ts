@@ -1,8 +1,19 @@
 /**
- * Tax Slabs Seed Script - FY 2024-25
+ * Tax Slabs Seed Script
  *
- * Populates income tax slabs for old and new tax regimes
- * Based on India Income Tax Act provisions
+ * Populates income tax slabs for old and new tax regimes.
+ * Rate schedule below is the FY 2024-25 Income Tax Act provisions.
+ *
+ * The financial year is a parameter, NOT a fixed constant: calculateTax() throws
+ * "No tax slabs found for <regime> regime in FY <fy>" when the year being viewed has no
+ * slabs, which 500s/404s every tax projection on the Tax Declarations page. Seeding only
+ * one hardcoded year left every later year broken.
+ *
+ *   node -r ts-node/register prisma/seeds/tax-slabs.seed.ts            # current FY
+ *   TAX_SLAB_FINANCIAL_YEAR=2026-27 node -r ts-node/register prisma/seeds/tax-slabs.seed.ts
+ *
+ * IMPORTANT: rates are carried forward verbatim from FY 2024-25. Review them against the
+ * Finance Act for the year you are seeding before relying on the output for real payroll.
  */
 
 import { PrismaClient, TaxRegime } from '@prisma/client';
@@ -12,12 +23,25 @@ const prisma = new PrismaClient({
   datasources: { db: { url: process.env.DIRECT_URL || process.env.DATABASE_URL } },
 });
 
-async function seedTaxSlabs() {
-  console.log('🌱 Seeding tax slabs for FY 2024-25...');
+function getCurrentFinancialYear(): string {
+  const now = new Date();
+  const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+}
 
-  const financialYear = '2024-25';
-  const effectiveFrom = new Date('2024-04-01');
-  const effectiveTo = new Date('2025-03-31');
+async function seedTaxSlabs() {
+  const financialYear = (process.env.TAX_SLAB_FINANCIAL_YEAR || getCurrentFinancialYear()).trim();
+  const startYear = Number(financialYear.split('-')[0]);
+  if (!/^\d{4}-\d{2}$/.test(financialYear) || !Number.isFinite(startYear)) {
+    throw new Error(`Invalid financial year "${financialYear}". Expected format YYYY-YY, e.g. 2026-27.`);
+  }
+
+  console.log(`🌱 Seeding tax slabs for FY ${financialYear}...`);
+
+  // The service only returns slabs where effectiveFrom <= today <= effectiveTo, so these must
+  // track the seeded year rather than stay pinned to 2024-25.
+  const effectiveFrom = new Date(`${startYear}-04-01`);
+  const effectiveTo = new Date(`${startYear + 1}-03-31`);
 
   // New Tax Regime Slabs (FY 2024-25)
   const newRegimeSlabs = [

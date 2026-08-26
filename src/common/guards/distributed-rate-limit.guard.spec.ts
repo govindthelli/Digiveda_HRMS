@@ -14,6 +14,11 @@ describe('DistributedRateLimitGuard', () => {
   const distributedRateLimitService = {
     increment: jest.fn(),
   };
+  const prisma = {
+    refreshToken: {
+      findFirst: jest.fn(),
+    },
+  };
 
   beforeEach(() => {
     configService.get.mockImplementation((name: string) => {
@@ -34,9 +39,11 @@ describe('DistributedRateLimitGuard', () => {
       return values[name];
     });
     distributedRateLimitService.increment.mockReset();
+    prisma.refreshToken.findFirst.mockReset().mockResolvedValue(null);
     guard = new DistributedRateLimitGuard(
       configService as unknown as ConfigService,
-      distributedRateLimitService as unknown as DistributedRateLimitService
+      distributedRateLimitService as unknown as DistributedRateLimitService,
+      prisma as never
     );
   });
 
@@ -47,6 +54,8 @@ describe('DistributedRateLimitGuard', () => {
       originalUrl: string;
       url: string;
       method: string;
+      cookies: Record<string, unknown>;
+      body: Record<string, unknown>;
     }>
   ) {
     const headers = new Map<string, string>();
@@ -56,6 +65,8 @@ describe('DistributedRateLimitGuard', () => {
       originalUrl: requestOverrides?.originalUrl || '/employees',
       url: requestOverrides?.url || '/employees',
       method: requestOverrides?.method || 'GET',
+      cookies: requestOverrides?.cookies,
+      body: requestOverrides?.body,
     };
     const response = {
       setHeader: jest.fn((name: string, value: string) => {
@@ -268,5 +279,105 @@ describe('DistributedRateLimitGuard', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(response.setHeader).toHaveBeenCalledWith('X-RateLimit-Limit', '100');
     expect(response.setHeader).toHaveBeenCalledWith('X-RateLimit-Remaining', '99');
+  });
+
+  describe('/auth/refresh keying', () => {
+    // Routine session renewal used to consume the shared per-IP login budget, so a
+    // whole office behind one NAT contended for 5/min.
+    it('keys a recognised refresh token by its owner, not the caller IP', async () => {
+      distributedRateLimitService.increment.mockResolvedValue({
+        count: 1,
+        resetAt: Date.now() + 60000,
+      });
+      prisma.refreshToken.findFirst.mockResolvedValue({ userId: 'user-42' });
+      const { context } = createContext({
+        originalUrl: '/api/v1/auth/refresh',
+        url: '/api/v1/auth/refresh',
+        method: 'POST',
+        ip: '203.0.113.10',
+        cookies: { refreshToken: 'a-real-opaque-token' },
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+
+      expect(distributedRateLimitService.increment).toHaveBeenCalledWith(
+        'auth-refresh',
+        'refresh-user:user-42',
+        60000,
+        expect.objectContaining({ consistency: 'hard' })
+      );
+      // Looked up by SHA-256 of the presented value, never the raw token.
+      expect(prisma.refreshToken.findFirst.mock.calls[0][0].where.token).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    // The brute-force boundary: if an unknown token got its own bucket, an attacker
+    // would have an unlimited budget by varying the value each attempt.
+    it('falls back to the IP key when the token is not a stored one', async () => {
+      distributedRateLimitService.increment.mockResolvedValue({
+        count: 1,
+        resetAt: Date.now() + 60000,
+      });
+      prisma.refreshToken.findFirst.mockResolvedValue(null);
+      const { context } = createContext({
+        originalUrl: '/api/v1/auth/refresh',
+        url: '/api/v1/auth/refresh',
+        method: 'POST',
+        ip: '203.0.113.10',
+        cookies: { refreshToken: 'a-guessed-token' },
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+
+      expect(distributedRateLimitService.increment).toHaveBeenCalledWith(
+        'auth-refresh',
+        'ip:203.0.113.10',
+        60000,
+        expect.objectContaining({ consistency: 'hard' })
+      );
+    });
+
+    it('falls back to the IP key when no token is presented at all', async () => {
+      distributedRateLimitService.increment.mockResolvedValue({
+        count: 1,
+        resetAt: Date.now() + 60000,
+      });
+      const { context } = createContext({
+        originalUrl: '/api/v1/auth/refresh',
+        url: '/api/v1/auth/refresh',
+        method: 'POST',
+        ip: '203.0.113.10',
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(prisma.refreshToken.findFirst).not.toHaveBeenCalled();
+      expect(distributedRateLimitService.increment).toHaveBeenCalledWith(
+        'auth-refresh',
+        'ip:203.0.113.10',
+        60000,
+        expect.objectContaining({ consistency: 'hard' })
+      );
+    });
+
+    it('leaves /auth/login on the shared per-IP credential-guessing budget', async () => {
+      distributedRateLimitService.increment.mockResolvedValue({
+        count: 1,
+        resetAt: Date.now() + 60000,
+      });
+      const { context } = createContext({
+        originalUrl: '/api/v1/auth/login',
+        url: '/api/v1/auth/login',
+        method: 'POST',
+        ip: '203.0.113.10',
+        body: { refreshToken: 'irrelevant-here' },
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(distributedRateLimitService.increment).toHaveBeenCalledWith(
+        'auth',
+        'ip:203.0.113.10',
+        60000,
+        expect.objectContaining({ consistency: 'hard' })
+      );
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
@@ -49,6 +49,8 @@ interface CreateAuditLogDto {
 
 @Injectable()
 export class AuditLogsService {
+  private readonly logger = new Logger(AuditLogsService.name);
+
   constructor(private prisma: PrismaService) {}
 
   async create(data: CreateAuditLogDto) {
@@ -67,9 +69,29 @@ export class AuditLogsService {
       requestPath: data.requestPath,
       requestMethod: data.requestMethod,
     };
-    return this.prisma.runOutsideTransactionScope(() =>
-      this.prisma.auditLog.create({ data: createData })
-    );
+    // An audit write must never fail the operation that triggered it, and must
+    // never reject: the HTTP audit interceptor calls this fire-and-forget, so a
+    // rejection here surfaces as an unhandled rejection and kills the process on
+    // any transient database blip. Mirror the Prisma-middleware audit path and
+    // divert the record to the durable failover sink instead.
+    try {
+      return await this.prisma.runOutsideTransactionScope(() =>
+        this.prisma.auditLog.create({ data: createData })
+      );
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await this.prisma
+        .persistAuditLogFailover({
+          ...createData,
+          failedAt: new Date().toISOString(),
+          failureReason: reason,
+        })
+        .catch(() => undefined);
+      this.logger.error(
+        `Failed to persist audit log for ${data.module}.${data.action}; wrote failover record instead: ${reason}`
+      );
+      return null;
+    }
   }
 
   async findAll(filters: AuditFindFilters) {

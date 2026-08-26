@@ -14,6 +14,12 @@ import {
   resolvePermissionModuleKey,
 } from '../../common/utils/access-control.util';
 
+/** The role every employee gets; the floor a user-administering role must cover. */
+const BASELINE_ROLE_CODE = 'EMPLOYEE';
+
+/** Roles UsersController lets administer users — see its @Roles decorators. */
+const USER_ADMIN_ROLE_CODES = ['SUPER_ADMIN', 'ADMIN', 'HR_ADMIN'] as const;
+
 @Injectable()
 export class AccessControlBootstrapService implements OnModuleInit {
   private readonly logger = new Logger(AccessControlBootstrapService.name);
@@ -150,6 +156,8 @@ export class AccessControlBootstrapService implements OnModuleInit {
       });
     }
 
+    await this.ensureUserAdminsCoverBaseline(roleIdByCode, customizedRoleIds);
+
     this.logger.log('Controller-derived access-control permissions verified');
   }
 
@@ -232,6 +240,70 @@ export class AccessControlBootstrapService implements OnModuleInit {
   private readMetadataArray<T>(key: string, target: object): T[] | undefined {
     const value = Reflect.getMetadata(key, target);
     return Array.isArray(value) ? (value as T[]) : undefined;
+  }
+
+  /**
+   * Roles that may create users must hold at least the baseline role's permissions.
+   *
+   * UsersService applies a privilege ceiling: you may not grant a role carrying any
+   * permission you do not hold yourself. The controller-derived matrix gave EMPLOYEE
+   * read permissions on modules the admin roles never route to (documents, health,
+   * sso, webhooks, ...), so HR_ADMIN and ADMIN each ended up NOT being supersets of
+   * EMPLOYEE — and were therefore unable to create even a plain employee user. User
+   * administration was effectively dead for every role except a platform-global
+   * super admin.
+   *
+   * This grants the permission ROWS only. Route access is unaffected: RolesGuard
+   * still gates every endpoint independently, so an admin does not gain reach into
+   * a module merely by being able to hand out the baseline role.
+   */
+  /**
+   * Roles that may create users must hold at least the baseline role's permissions.
+   *
+   * UsersService applies a privilege ceiling: you may not grant a role carrying any
+   * permission you do not hold yourself. EMPLOYEE holds read permissions on modules
+   * the admin roles never route to (documents, health, sso, webhooks, ...), so
+   * HR_ADMIN and ADMIN were not supersets of EMPLOYEE and could not create even a
+   * plain employee user — user administration was dead for every role except a
+   * platform-global super admin.
+   *
+   * Reconciled against what the baseline role ACTUALLY HOLDS rather than against the
+   * controller-derived matrix: a permission can predate the current decorators (or
+   * come from the seed), and those are exactly the ones that tripped the ceiling.
+   *
+   * This inserts permission ROWS only. Route access is unaffected — RolesGuard still
+   * gates every endpoint independently, so an admin gains no reach into a module
+   * merely by being able to hand out the baseline role.
+   */
+  private async ensureUserAdminsCoverBaseline(
+    roleIdByCode: Map<string, string>,
+    customizedRoleIds: Set<string>
+  ) {
+    const baselineRoleId = roleIdByCode.get(BASELINE_ROLE_CODE);
+    if (!baselineRoleId) {
+      return;
+    }
+
+    const baselinePermissions = await this.prisma.rolePermission.findMany({
+      where: { roleId: baselineRoleId },
+      select: { permissionId: true },
+    });
+    if (baselinePermissions.length === 0) {
+      return;
+    }
+
+    const targetRoleIds = USER_ADMIN_ROLE_CODES.map(code => roleIdByCode.get(code)).filter(
+      (roleId): roleId is string => Boolean(roleId) && !customizedRoleIds.has(roleId as string)
+    );
+    if (targetRoleIds.length === 0) {
+      return;
+    }
+
+    const rows = targetRoleIds.flatMap(roleId =>
+      baselinePermissions.map(permission => ({ roleId, permissionId: permission.permissionId }))
+    );
+
+    await this.prisma.rolePermission.createMany({ data: rows, skipDuplicates: true });
   }
 
   private buildPermissionName(module: string, action: string) {

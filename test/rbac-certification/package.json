@@ -1,0 +1,6 @@
+{
+  "_comment": "Scopes ESM to the certification suite only. The backend package is CommonJS, but these specs use import.meta.url and top-level ESM semantics (they were authored against the Vite frontend). Playwright resolves module type from the nearest package.json, so this keeps them ESM without making the whole backend ESM.",
+  "name": "@hrms/rbac-certification",
+  "private": true,
+  "type": "module"
+}

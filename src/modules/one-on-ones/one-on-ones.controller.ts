@@ -39,8 +39,8 @@ const ONE_ON_ONE_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'];
 export class OneOnOnesController {
   constructor(private readonly oneOnOnesService: OneOnOnesService) {}
 
-  private resolveEmployeeActorId(user: AuthenticatedUser | null, explicitEmployeeId?: string) {
-    const resolved = (user?.employee?.id as string | undefined) || explicitEmployeeId;
+  private resolveEmployeeActorId(user: AuthenticatedUser | null) {
+    const resolved = user?.employee?.id as string | undefined;
     if (!resolved) {
       throw new BadRequestException('employeeId is required');
     }
@@ -74,13 +74,11 @@ export class OneOnOnesController {
   @ApiOperation({ summary: 'Create a new one-on-one meeting' })
   @ApiResponse({ status: 201, description: 'Meeting created successfully' })
   @ApiResponse({ status: 400, description: 'Bad request' })
-  create(
-    @Body() dto: CreateMeetingDto,
-    @Body('managerId') managerId: string,
-    @CurrentUser() user: AuthenticatedUser | null
-  ) {
-    const resolvedManagerId = this.resolveEmployeeActorId(user, managerId);
-    return this.oneOnOnesService.create(resolvedManagerId, dto);
+  create(@Body() dto: CreateMeetingDto, @CurrentUser() user: AuthenticatedUser | null) {
+    // The meeting's manager is always the authenticated actor: a body `managerId`
+    // could never reach here anyway (the global whitelisting ValidationPipe rejects
+    // any property CreateMeetingDto does not declare with a 400).
+    return this.oneOnOnesService.create(this.resolveEmployeeActorId(user), dto);
   }
 
   @Get()

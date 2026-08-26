@@ -28,10 +28,10 @@ FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d
 ARG DUMB_INIT_VERSION
 ARG CA_CERTIFICATES_VERSION
 
-COPY .tools/corepack/pnpm-8.14.0.tgz /tmp/corepack-pnpm.tgz
-RUN corepack enable \
-    && corepack install -g /tmp/corepack-pnpm.tgz \
-    && rm /tmp/corepack-pnpm.tgz
+# pnpm is provisioned by corepack, which resolves the exact version from the
+# `packageManager` field in package.json.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
 
 WORKDIR /app
 

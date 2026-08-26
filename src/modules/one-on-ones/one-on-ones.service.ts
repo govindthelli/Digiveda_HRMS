@@ -70,7 +70,9 @@ export class OneOnOnesService {
     // Only the meeting's manager (or HR) may mutate the record; the employee
     // participant must not overwrite the manager's private notes/agenda.
     if (action === 'manage' && !isManager) {
-      throw new ForbiddenException('Only the meeting manager or an HR admin can update this meeting');
+      throw new ForbiddenException(
+        'Only the meeting manager or an HR admin can update this meeting'
+      );
     }
 
     return { isManager };
@@ -83,10 +85,7 @@ export class OneOnOnesService {
    * their own id or a manager who reports (directly/indirectly) to them. HR admins
    * (and internal callers with no actor) keep tenant-wide oversight.
    */
-  private async assertActorCanReadManagerScope(
-    targetManagerId: string,
-    actor?: OneOnOneActor
-  ) {
+  private async assertActorCanReadManagerScope(targetManagerId: string, actor?: OneOnOneActor) {
     if (!actor || actor.isHrAdmin) {
       return;
     }
@@ -274,7 +273,7 @@ export class OneOnOnesService {
       },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
         },
         actionItems: true,
       },
@@ -326,7 +325,7 @@ export class OneOnOnesService {
         take,
         include: {
           employee: {
-            select: { id: true, firstName: true, lastName: true },
+            select: { id: true, firstName: true, lastName: true, employeeCode: true },
           },
           actionItems: true,
         },
@@ -351,7 +350,13 @@ export class OneOnOnesService {
       where: { id },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true, companyId: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            companyId: true,
+          },
         },
         actionItems: {
           orderBy: { createdAt: 'desc' },
@@ -384,7 +389,12 @@ export class OneOnOnesService {
     return meeting;
   }
 
-  async update(id: string, dto: UpdateMeetingDto, companyId?: string | null, actor?: OneOnOneActor) {
+  async update(
+    id: string,
+    dto: UpdateMeetingDto,
+    companyId?: string | null,
+    actor?: OneOnOneActor
+  ) {
     const existingMeeting = await this.findOne(id, companyId, actor);
     // Only the meeting's manager (or an HR admin) may mutate the record; the
     // employee participant must not overwrite the manager's private notes/agenda.
@@ -416,7 +426,7 @@ export class OneOnOnesService {
       },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
         },
       },
     });
@@ -612,7 +622,7 @@ export class OneOnOnesService {
       },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
         },
       },
       orderBy: { scheduledAt: 'asc' },

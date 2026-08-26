@@ -22,9 +22,7 @@ import {
   UpdateCertificationDto,
   UpdateEmployeeCertificationDto,
 } from './dto';
-
-const LEARNING_ADMIN_ROLES = ['MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN'];
-const LEARNER_ROLES = ['EMPLOYEE', ...LEARNING_ADMIN_ROLES];
+import { LEARNER_ROLES, LEARNING_ADMIN_ROLES } from '../../common/constants/learning-roles';
 
 @ApiTags('Certifications')
 @ApiBearerAuth('JWT-auth')

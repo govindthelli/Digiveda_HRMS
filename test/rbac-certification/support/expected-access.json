@@ -1,0 +1,1019 @@
+{
+  "_comment": "Expected role/route access for the RBAC certification suite. This is the suite OWN specification, not a copy of the web app internals: the two repos ship independently, so if frontend/web/src/lib/route-access.ts drifts from this, the certification run fails and that divergence is the finding. Regenerate deliberately, never to make a failing run go green.",
+  "roles": [
+    "ADMIN",
+    "EMPLOYEE",
+    "FINANCE_ADMIN",
+    "FINANCE_MANAGER",
+    "HR_ADMIN",
+    "HR_MANAGER",
+    "L&D_MANAGER",
+    "MANAGER",
+    "SUPER_ADMIN"
+  ],
+  "routes": [
+    "/analytics",
+    "/analytics/ai-assistants",
+    "/analytics/chatbot",
+    "/analytics/custom-dashboards",
+    "/analytics/executive",
+    "/analytics/hr-operations",
+    "/analytics/manager",
+    "/analytics/people",
+    "/analytics/predictive",
+    "/analytics/recommendations",
+    "/analytics/reports",
+    "/assets",
+    "/assets/facilities",
+    "/assets/inventory",
+    "/assets/requests",
+    "/attendance",
+    "/attendance/biometric",
+    "/attendance/client-visits",
+    "/attendance/dashboard",
+    "/attendance/late",
+    "/attendance/overtime",
+    "/attendance/policies",
+    "/attendance/regularization",
+    "/attendance/shifts",
+    "/attendance/wfh",
+    "/dashboard",
+    "/dashboard/recent-activity",
+    "/documents",
+    "/documents/letters",
+    "/documents/policies",
+    "/documents/vault",
+    "/employees",
+    "/engagement",
+    "/engagement/communication",
+    "/engagement/ideas",
+    "/engagement/mood-wellness",
+    "/engagement/recognition",
+    "/engagement/social",
+    "/engagement/surveys",
+    "/enterprise",
+    "/enterprise/api-platform",
+    "/enterprise/integrations",
+    "/enterprise/multi-entity",
+    "/enterprise/sso",
+    "/enterprise/webhooks",
+    "/expenses",
+    "/expenses/advances",
+    "/expenses/claims",
+    "/expenses/configuration",
+    "/expenses/corporate-cards",
+    "/expenses/travel",
+    "/helpdesk",
+    "/helpdesk/knowledge-base",
+    "/helpdesk/services",
+    "/helpdesk/tickets",
+    "/holidays",
+    "/learning",
+    "/learning/analytics",
+    "/learning/certifications",
+    "/learning/courses",
+    "/learning/my-learning",
+    "/learning/paths",
+    "/learning/skills",
+    "/learning/training",
+    "/leaves",
+    "/leaves/comp-off",
+    "/leaves/dashboard",
+    "/offboarding",
+    "/offboarding/alumni",
+    "/offboarding/clearances",
+    "/offboarding/documents",
+    "/offboarding/exit-interviews",
+    "/offboarding/resignations",
+    "/onboarding",
+    "/onboarding/dashboard",
+    "/onboarding/my-onboarding",
+    "/onboarding/templates",
+    "/organization/business-units",
+    "/organization/cost-centers",
+    "/organization/departments",
+    "/organization/designations",
+    "/organization/divisions",
+    "/organization/grades",
+    "/organization/locations",
+    "/organization/org-chart",
+    "/organization/positions",
+    "/organization/profit-centers",
+    "/organization/structure",
+    "/organization/teams",
+    "/payroll",
+    "/payroll/benefits",
+    "/payroll/compensation-planning",
+    "/payroll/loans",
+    "/payroll/payslips",
+    "/payroll/processing",
+    "/payroll/reimbursements",
+    "/payroll/salary-structures",
+    "/payroll/tax-declarations",
+    "/performance",
+    "/performance/360-feedback",
+    "/performance/feedback",
+    "/performance/goals",
+    "/performance/my-goals",
+    "/performance/my-review",
+    "/performance/one-on-ones",
+    "/performance/pip",
+    "/performance/reviews",
+    "/performance/succession",
+    "/performance/talent-matrix",
+    "/profile",
+    "/projects",
+    "/recruitment",
+    "/recruitment/analytics",
+    "/recruitment/applications",
+    "/recruitment/assessments",
+    "/recruitment/background-verification",
+    "/recruitment/candidates",
+    "/recruitment/interviews",
+    "/recruitment/job-postings",
+    "/recruitment/manpower-planning",
+    "/recruitment/offers",
+    "/recruitment/referrals",
+    "/recruitment/requisitions",
+    "/self-service",
+    "/settings/admin-config",
+    "/settings/company",
+    "/settings/compliance",
+    "/settings/roles",
+    "/settings/security",
+    "/settings/users"
+  ],
+  "allowedRolesByRoute": {
+    "/analytics": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/ai-assistants": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/chatbot": [
+      "ADMIN",
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/custom-dashboards": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/executive": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/hr-operations": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/manager": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/people": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/predictive": [
+      "ADMIN",
+      "FINANCE_ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/recommendations": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/analytics/reports": [
+      "ADMIN",
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/assets": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/assets/facilities": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/assets/inventory": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/assets/requests": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/biometric": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/client-visits": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/dashboard": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/late": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/overtime": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/policies": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/regularization": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/shifts": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/attendance/wfh": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/dashboard": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/dashboard/recent-activity": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/documents": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/documents/letters": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/documents/policies": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/documents/vault": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/employees": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement/communication": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement/ideas": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement/mood-wellness": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement/recognition": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement/social": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/engagement/surveys": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/enterprise": [
+      "SUPER_ADMIN"
+    ],
+    "/enterprise/api-platform": [
+      "SUPER_ADMIN"
+    ],
+    "/enterprise/integrations": [
+      "SUPER_ADMIN"
+    ],
+    "/enterprise/multi-entity": [
+      "SUPER_ADMIN"
+    ],
+    "/enterprise/sso": [
+      "SUPER_ADMIN"
+    ],
+    "/enterprise/webhooks": [
+      "SUPER_ADMIN"
+    ],
+    "/expenses": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/expenses/advances": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/expenses/claims": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/expenses/configuration": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/expenses/corporate-cards": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/expenses/travel": [
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/helpdesk": [
+      "ADMIN",
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/helpdesk/knowledge-base": [
+      "ADMIN",
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/helpdesk/services": [
+      "ADMIN",
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/helpdesk/tickets": [
+      "ADMIN",
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/holidays": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/analytics": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/certifications": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/courses": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/my-learning": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/paths": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/skills": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/learning/training": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/leaves": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/leaves/comp-off": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/leaves/dashboard": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/offboarding": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/offboarding/alumni": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/offboarding/clearances": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/offboarding/documents": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/offboarding/exit-interviews": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/offboarding/resignations": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/onboarding": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/onboarding/dashboard": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/onboarding/my-onboarding": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/onboarding/templates": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/organization/business-units": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/cost-centers": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/departments": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/designations": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/divisions": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/grades": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/locations": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/org-chart": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/positions": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/profit-centers": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/structure": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/organization/teams": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/payroll": [
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/benefits": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/compensation-planning": [
+      "FINANCE_ADMIN",
+      "HR_ADMIN",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/loans": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/payslips": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/processing": [
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/reimbursements": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/salary-structures": [
+      "FINANCE_ADMIN",
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/payroll/tax-declarations": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/360-feedback": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/feedback": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/goals": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/my-goals": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/my-review": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/one-on-ones": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/pip": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/reviews": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/succession": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/performance/talent-matrix": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/profile": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/projects": [
+      "EMPLOYEE",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/analytics": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/applications": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/assessments": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/background-verification": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/candidates": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/interviews": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/job-postings": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/manpower-planning": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/offers": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/referrals": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/recruitment/requisitions": [
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/self-service": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/settings/admin-config": [
+      "ADMIN",
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/settings/company": [
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ],
+    "/settings/compliance": [
+      "ADMIN",
+      "FINANCE_ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/settings/roles": [
+      "ADMIN",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/settings/security": [
+      "ADMIN",
+      "EMPLOYEE",
+      "FINANCE_ADMIN",
+      "FINANCE_MANAGER",
+      "HR_ADMIN",
+      "HR_MANAGER",
+      "L&D_MANAGER",
+      "MANAGER",
+      "SUPER_ADMIN"
+    ],
+    "/settings/users": [
+      "ADMIN",
+      "HR_ADMIN",
+      "SUPER_ADMIN"
+    ]
+  }
+}
