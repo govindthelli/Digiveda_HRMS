@@ -54,6 +54,11 @@ describe('SalaryStructuresService', () => {
       },
       $transaction: jest.fn(async (callback: any) => callback(tx)),
     };
+    tx.salaryComponent = prisma.salaryComponent;
+    tx.salaryStructureComponent = prisma.salaryStructureComponent;
+    tx.employeeSalary.update = prisma.employeeSalary.update;
+    tx.employeeSalary.findFirst = jest.fn();
+    tx.auditLog = { create: jest.fn() };
 
     service = new SalaryStructuresService(prisma);
   });
@@ -188,7 +193,7 @@ describe('SalaryStructuresService', () => {
       })
     );
 
-    prisma.salaryStructure.update.mockResolvedValue({ id: 's-1', isActive: false });
+    tx.salaryStructure.update.mockResolvedValue({ id: 's-1', isActive: false });
     await expect(service.deleteStructure('s-1')).resolves.toEqual({
       id: 's-1',
       isActive: false,

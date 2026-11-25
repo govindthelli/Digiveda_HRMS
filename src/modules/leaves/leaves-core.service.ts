@@ -4,9 +4,11 @@ import {
   NotFoundException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../common/prisma';
+import { isWeeklyOff } from '../attendance/attendance-status.util';
 import {
   CreateLeaveTypeDto,
   UpdateLeaveTypeDto,
@@ -34,6 +36,8 @@ import {
 import { getRequiredBooleanEnv, getRequiredNumberEnv } from '../../config/env.util';
 import { AdminConfigService } from '../admin-config/admin-config.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { DomainEventsService } from '../notifications/domain-events.service';
+import { AuthorizationService } from '../../common/authorization/authorization.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import {
@@ -52,6 +56,7 @@ interface LeaveDurationOptions {
   isHourly?: boolean;
   hours?: number;
   applySandwichRule?: boolean;
+  includeWeeklyOff?: boolean;
 }
 
 @Injectable()
@@ -75,7 +80,9 @@ export abstract class LeavesCoreService {
     protected prisma: PrismaService,
     protected readonly adminConfigService: AdminConfigService,
     protected readonly notificationsService: NotificationsService,
-    protected readonly webhooksService: WebhooksService
+    protected readonly webhooksService: WebhooksService,
+    @Optional() protected readonly domainEvents?: DomainEventsService,
+    @Optional() protected readonly authorization?: AuthorizationService
   ) {}
 
   protected normalizeDate(date: Date): Date {
@@ -787,6 +794,8 @@ export abstract class LeavesCoreService {
         restrictedDepartmentIds: dto.restrictedDepartmentIds,
         minTeamAvailabilityPercent: dto.minTeamAvailabilityPercent,
         blockHolidayAdjacency: dto.blockHolidayAdjacency ?? false,
+        sandwichRule: dto.sandwichRule ?? false,
+        excludeWeeklyOff: dto.excludeWeeklyOff ?? true,
         allowNegativeBalance: dto.allowNegativeBalance ?? false,
         maxNegativeDays: dto.maxNegativeDays,
         accrualCap: dto.accrualCap,
@@ -898,6 +907,8 @@ export abstract class LeavesCoreService {
       ...(dto.blockHolidayAdjacency !== undefined
         ? { blockHolidayAdjacency: dto.blockHolidayAdjacency }
         : {}),
+      ...(dto.sandwichRule !== undefined ? { sandwichRule: dto.sandwichRule } : {}),
+      ...(dto.excludeWeeklyOff !== undefined ? { excludeWeeklyOff: dto.excludeWeeklyOff } : {}),
       ...(dto.allowNegativeBalance !== undefined
         ? { allowNegativeBalance: dto.allowNegativeBalance }
         : {}),
@@ -1032,8 +1043,10 @@ export abstract class LeavesCoreService {
           isQuarterDay: dto.isQuarterDay ?? false,
           isHourly: dto.isHourly ?? false,
           hours: dto.hours,
-          applySandwichRule: this.applySandwichRule,
-        }
+          applySandwichRule: this.applySandwichRule || Boolean(leaveType.sandwichRule),
+          includeWeeklyOff: leaveType.excludeWeeklyOff === false,
+        },
+        employeeId
       );
 
       if (totalDays <= 0) {
@@ -1692,6 +1705,23 @@ export abstract class LeavesCoreService {
       throw new BadRequestException('This leave request has already been processed');
     }
 
+    if (this.domainEvents && result.employee?.companyId) {
+      await this.domainEvents.enqueue(this.prisma, {
+        companyId: result.employee.companyId,
+        eventKey: 'leave.status_changed',
+        idempotencyKey: `leave.status_changed:${result.id}:${result.status}`,
+        payload: {
+          recipientEmployeeIds: [result.employeeId],
+          entityType: 'leave_request',
+          entityId: result.id,
+          link: '/leaves',
+          channels: ['IN_APP'],
+          variables: { status: String(result.status), title: result.leaveType?.name || 'Leave' },
+        },
+      });
+      this.domainEvents.kick();
+    }
+
     if (result.status === 'APPROVED') {
       await this.sendLeaveNotifications(
         result.id,
@@ -1853,6 +1883,86 @@ export abstract class LeavesCoreService {
       ...b,
       leaveType: leaveTypes[i],
     }));
+  }
+
+  /**
+   * Read the year's balance and ledger. Does not create a balance row.
+   */
+  async getLeaveCard(employeeId: string, year?: number, user?: AuthenticatedUser) {
+    const targetYear = year ?? new Date().getFullYear();
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: {
+        id: true,
+        companyId: true,
+        reportingManagerId: true,
+        firstName: true,
+        lastName: true,
+        employeeCode: true,
+      },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+    if (user) {
+      const scope = resolveTenantScopeCompanyId(user);
+      assertRecordInTenant(scope, employee.companyId);
+      const roleCode = String(user.role?.code ?? '')
+        .trim()
+        .toUpperCase();
+      const isPrivileged = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'].includes(roleCode);
+      if (!isPrivileged && roleCode === 'MANAGER') {
+        const actorEmployee = user.id
+          ? await this.prisma.employee.findFirst({
+              where: { userId: user.id },
+              select: { id: true },
+            })
+          : null;
+        if (
+          !actorEmployee ||
+          (employee.id !== actorEmployee.id && employee.reportingManagerId !== actorEmployee.id)
+        ) {
+          throw new ForbiddenException('You can only view leave cards of your direct reports');
+        }
+      }
+    }
+
+    const balances = await this.prisma.leaveBalance.findMany({
+      where: { employeeId, year: targetYear },
+      include: {
+        leaveType: { select: { name: true, code: true } },
+        ledgerEntries: { orderBy: { createdAt: 'asc' } },
+      },
+      orderBy: { leaveType: { name: 'asc' } },
+    });
+
+    return {
+      year: targetYear,
+      employee: {
+        id: employee.id,
+        firstName: employee.firstName,
+        lastName: employee.lastName,
+        employeeCode: employee.employeeCode,
+      },
+      balances: balances.map(balance => ({
+        leaveType: balance.leaveType,
+        openingBalance: balance.openingBalance,
+        accrued: balance.accrued,
+        carryForwarded: balance.carryForwarded,
+        used: balance.used,
+        adjusted: balance.adjusted,
+        encashed: balance.encashed,
+        lapsed: balance.lapsed,
+        currentBalance: balance.currentBalance,
+        entries: balance.ledgerEntries.map(entry => ({
+          id: entry.id,
+          entryType: entry.entryType,
+          days: entry.days,
+          note: entry.note,
+          createdAt: entry.createdAt,
+        })),
+      })),
+    };
   }
 
   async getOrCreateBalance(employeeId: string, leaveTypeId: string, year: number) {
@@ -2254,12 +2364,28 @@ export abstract class LeavesCoreService {
     });
   }
 
+  protected async weeklyOffDays(employeeId?: string): Promise<string[] | undefined> {
+    if (!employeeId) return undefined;
+    const assignment = await this.prisma.employeeShift.findFirst({
+      where: {
+        employeeId,
+        isActive: true,
+      },
+      select: { shift: { select: { weekendRule: true } } },
+    });
+    const rule = assignment?.shift?.weekendRule;
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return undefined;
+    const days = (rule as { days?: unknown }).days;
+    return Array.isArray(days) ? days.filter((day): day is string => typeof day === 'string') : undefined;
+  }
+
   protected async calculateLeaveDays(
     fromDate: Date,
     toDate: Date,
     companyId: string,
     locationId: string | null,
-    isHalfDayOrOptions: boolean | LeaveDurationOptions
+    isHalfDayOrOptions: boolean | LeaveDurationOptions,
+    employeeId?: string
   ): Promise<number> {
     const options: LeaveDurationOptions =
       typeof isHalfDayOrOptions === 'boolean'
@@ -2297,16 +2423,16 @@ export abstract class LeavesCoreService {
 
     const holidayDates = new Set(holidays.map(h => h.date.toISOString().split('T')[0]));
 
+    const weekendDays = await this.weeklyOffDays(employeeId);
     let count = 0;
     const currentDate = new Date(fromDate);
 
     while (currentDate <= toDate) {
-      const dayOfWeek = currentDate.getDay();
       const dateStr = currentDate.toISOString().split('T')[0];
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const isWeekend = isWeeklyOff(currentDate, weekendDays);
       const isHoliday = holidayDates.has(dateStr);
 
-      if (options.applySandwichRule) {
+      if (options.applySandwichRule || options.includeWeeklyOff) {
         if (!isHoliday) {
           count++;
         }
@@ -2341,6 +2467,7 @@ export abstract class LeavesCoreService {
     isHourly: boolean;
     companyId: string;
     locationId: string | null;
+    employeeId: string;
   }): Promise<{ status: AttendanceStatus; dates: Date[] } | null> {
     if (leave.isHourly || leave.isQuarterDay) {
       return null;
@@ -2361,12 +2488,12 @@ export abstract class LeavesCoreService {
     });
     const holidaySet = new Set(holidays.map(h => h.date.toISOString().split('T')[0]));
 
+    const weekendDays = await this.weeklyOffDays(leave.employeeId);
     const dates: Date[] = [];
     const currentDate = new Date(leave.fromDate);
     while (currentDate <= leave.toDate) {
-      const dayOfWeek = currentDate.getDay();
       const dateStr = currentDate.toISOString().split('T')[0];
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const isWeekend = isWeeklyOff(currentDate, weekendDays);
       if (!isWeekend && !holidaySet.has(dateStr)) {
         dates.push(new Date(currentDate));
       }
@@ -2409,6 +2536,7 @@ export abstract class LeavesCoreService {
       isHourly: leave.isHourly,
       companyId: leave.employee.companyId,
       locationId: leave.employee.locationId,
+      employeeId: leave.employeeId,
     });
 
     if (!plan || plan.dates.length === 0) {

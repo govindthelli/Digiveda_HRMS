@@ -16,21 +16,28 @@ import {
   CreateCycleDto,
   CreateQuestionBankItemDto,
   CreateRequestDto,
+  EnrollSubjectsDto,
   GenerateGapAnalysisDto,
   NominateParticipantDto,
   SubmitResponseDto,
   UpdateQuestionBankItemDto,
 } from './dto';
-import { CurrentUser } from '../../common/decorators';
+import { CurrentUser, RequirePermission } from '../../common/decorators';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { resolveTenantScopeCompanyId } from '../../common/utils/tenant-scope.util';
 
-const FEEDBACK_360_ADMIN_ROLES = ['MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'] as const;
+const FEEDBACK_360_ADMIN_ROLES = [
+  'MANAGER',
+  'HR_ADMIN',
+  'HR_MANAGER',
+  'SUPER_ADMIN',
+  'ADMIN',
+] as const;
 const FEEDBACK_360_ACCESS_ROLES = ['EMPLOYEE', ...FEEDBACK_360_ADMIN_ROLES] as const;
 // HR roles that may approve any participant regardless of reporting line.
-const FEEDBACK_360_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'];
+const FEEDBACK_360_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN'];
 
 @ApiTags('360 Feedback')
 @ApiBearerAuth('JWT-auth')
@@ -131,6 +138,7 @@ export class ThreeSixtyFeedbackController {
   }
 
   @Get('cycles/:cycleId/question-bank')
+  @Roles(...FEEDBACK_360_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get question bank for a 360 feedback cycle' })
   @ApiResponse({ status: 200, description: 'Question bank retrieved successfully' })
   getQuestionBank(@Param('cycleId') cycleId: string, @CurrentUser() user: AuthenticatedUser | null) {
@@ -138,6 +146,7 @@ export class ThreeSixtyFeedbackController {
   }
 
   @Get('cycles/:cycleId/gap-analysis/:employeeId')
+  @Roles(...FEEDBACK_360_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get persisted 360 competency gap analysis for an employee' })
   @ApiResponse({ status: 200, description: 'Gap analysis retrieved successfully' })
   getGapAnalysis(
@@ -179,7 +188,26 @@ export class ThreeSixtyFeedbackController {
   }
 
   // Requests
+  @Post('cycles/:cycleId/enroll')
+  @ApiOperation({
+    summary:
+      'Enroll subjects in a 360 cycle and auto-assign self, manager, and optional direct reports',
+  })
+  @ApiResponse({ status: 201, description: 'Subjects enrolled successfully' })
+  enrollSubjects(
+    @Param('cycleId') cycleId: string,
+    @Body() dto: EnrollSubjectsDto,
+    @CurrentUser() user: AuthenticatedUser | null
+  ) {
+    return this.service.enrollSubjects(
+      cycleId,
+      dto,
+      resolveTenantScopeCompanyId(user ?? undefined)
+    );
+  }
+
   @Post('cycles/:cycleId/requests')
+  @RequirePermission('performance.360.request')
   @ApiOperation({ summary: 'Create a feedback request in a cycle' })
   @ApiResponse({ status: 201, description: 'Feedback request created successfully' })
   @ApiResponse({ status: 404, description: 'Cycle not found' })
@@ -193,6 +221,7 @@ export class ThreeSixtyFeedbackController {
 
   @Post('cycles/:cycleId/nominate')
   @Roles(...FEEDBACK_360_ACCESS_ROLES)
+  @RequirePermission('performance.360.request')
   @ApiOperation({ summary: 'Nominate 360 feedback participants' })
   @ApiResponse({ status: 201, description: 'Participant nominated successfully' })
   nominateParticipant(
@@ -205,7 +234,8 @@ export class ThreeSixtyFeedbackController {
       cycleId,
       nominatedById,
       dto,
-      resolveTenantScopeCompanyId(user ?? undefined)
+      resolveTenantScopeCompanyId(user ?? undefined),
+      { actorIsHrAdmin: this.viewerIsHrAdmin(user) }
     );
   }
 
@@ -249,6 +279,18 @@ export class ThreeSixtyFeedbackController {
     const reviewerEmployeeId = this.resolveEmployeeActorId(user);
     return this.service.getPendingRequests(
       reviewerEmployeeId,
+      resolveTenantScopeCompanyId(user ?? undefined)
+    );
+  }
+
+  @Get('my-participation')
+  @Roles(...FEEDBACK_360_ACCESS_ROLES)
+  @ApiOperation({ summary: 'Get 360 cycles where the authenticated employee is the subject' })
+  @ApiResponse({ status: 200, description: 'Participation retrieved successfully' })
+  getMyParticipation(@CurrentUser() user: AuthenticatedUser | null) {
+    const employeeId = this.resolveEmployeeActorId(user);
+    return this.service.getMyParticipation(
+      employeeId,
       resolveTenantScopeCompanyId(user ?? undefined)
     );
   }
@@ -299,6 +341,7 @@ export class ThreeSixtyFeedbackController {
 
   // Reports
   @Get('report/:cycleId/:employeeId')
+  @Roles(...FEEDBACK_360_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get 360 feedback report for an employee in a cycle' })
   @ApiResponse({ status: 200, description: 'Report retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Report not found' })

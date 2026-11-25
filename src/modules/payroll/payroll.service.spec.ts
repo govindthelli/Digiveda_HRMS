@@ -13,7 +13,12 @@ describe('PayrollService', () => {
     tx = {
       payslip: { create: jest.fn(), deleteMany: jest.fn(), findMany: jest.fn() },
       payslipItem: { createMany: jest.fn(), deleteMany: jest.fn() },
-      payrollRun: { update: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn() },
+      payrollRun: {
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+        findUnique: jest.fn(),
+      },
       auditLog: { create: jest.fn() },
       payrollStatutoryFiling: { deleteMany: jest.fn() },
       reimbursement: { updateMany: jest.fn() },
@@ -203,7 +208,7 @@ describe('PayrollService', () => {
 
   it('should create payroll run when no duplicate exists', async () => {
     prisma.payrollRun.findFirst.mockResolvedValue(null);
-    prisma.payrollRun.create.mockResolvedValue({ id: 'run-1' });
+    tx.payrollRun.create.mockResolvedValue({ id: 'run-1' });
 
     const dto = {
       companyId: 'company-1',
@@ -218,7 +223,7 @@ describe('PayrollService', () => {
     const result = await service.createPayrollRun(dto);
 
     expect(result.id).toBe('run-1');
-    expect(prisma.payrollRun.create).toHaveBeenCalledWith(
+    expect(tx.payrollRun.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           companyId: 'company-1',
@@ -416,7 +421,7 @@ describe('PayrollService', () => {
     });
     expect(tx.payslip.create).toHaveBeenCalled();
     expect(tx.payslipItem.createMany).toHaveBeenCalled();
-    expect(prisma.payrollRun.update).toHaveBeenCalledWith(
+    expect(tx.payrollRun.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'run-1' },
         data: expect.objectContaining({
@@ -915,7 +920,7 @@ describe('PayrollService', () => {
       lockedAt: null,
       payslips: [],
     });
-    prisma.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.APPROVED });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.APPROVED });
     await expect(service.approvePayroll('run-1', 'approver-1')).rejects.toBeInstanceOf(
       BadRequestException
     );
@@ -924,12 +929,13 @@ describe('PayrollService', () => {
       id: 'run-1',
       status: PayrollStatus.PROCESSED,
       lockedAt: new Date('2026-01-30'),
+      processedById: 'processor-1',
       payslips: [],
     });
 
     const result = await service.approvePayroll('run-1', 'approver-1');
     expect(result.status).toBe(PayrollStatus.APPROVED);
-    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           action: 'PAYROLL_APPROVED',
@@ -952,11 +958,12 @@ describe('PayrollService', () => {
     prisma.payrollRun.findUnique.mockResolvedValue({
       id: 'run-1',
       status: PayrollStatus.APPROVED,
+      approvedById: 'approver-1',
       payslips: [],
     });
-    prisma.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.PAID });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.PAID });
 
-    const result = await service.markAsPaid('run-1');
+    const result = await service.markAsPaid('run-1', 'payer-1');
     expect(result.status).toBe(PayrollStatus.PAID);
   });
 
@@ -973,13 +980,22 @@ describe('PayrollService', () => {
       status: PayrollStatus.PROCESSED,
       payslips: [],
     });
-    prisma.payrollRun.update.mockResolvedValue({
+    tx.payrollRun.update.mockResolvedValue({
       id: 'run-1',
       status: PayrollStatus.CANCELLED,
     });
+    tx.payrollAdvanceRecovery.findMany.mockResolvedValue([]);
+    tx.payrollLoanRecovery = {
+      findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    };
+    tx.payslip.updateMany = jest.fn().mockResolvedValue({ count: 0 });
 
     const result = await service.cancelPayroll('run-1');
     expect(result.status).toBe(PayrollStatus.CANCELLED);
+    expect(tx.payrollLoanRecovery.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { payrollRunId: 'run-1' } })
+    );
   });
 
   it('should return employee payslips and filter by year', async () => {

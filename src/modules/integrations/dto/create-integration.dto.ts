@@ -65,6 +65,8 @@ export enum IntegrationProviderDto {
   STRIPE = 'STRIPE',
   RAZORPAY = 'RAZORPAY',
   CUSTOM = 'CUSTOM',
+  LINKEDIN = 'LINKEDIN',
+  ZWAYAM_AMPLIFY = 'ZWAYAM_AMPLIFY',
 }
 
 export enum IntegrationCategoryDto {
@@ -79,6 +81,7 @@ export enum IntegrationCategoryDto {
   PAYROLL = 'PAYROLL',
   STORAGE = 'STORAGE',
   CUSTOM = 'CUSTOM',
+  JOB_PORTAL = 'JOB_PORTAL',
 }
 
 export class CreateIntegrationDto {

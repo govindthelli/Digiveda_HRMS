@@ -1,8 +1,12 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
+import {
+  AuthorizationService,
+  PermissionGrant,
+} from '../../../common/authorization/authorization.service';
 import { PrismaService } from '../../../common/prisma';
 import { getEffectiveRoleCode } from '../../../common/utils/access-control.util';
 
@@ -59,7 +63,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   constructor(
     private configService: ConfigService,
-    private prisma: PrismaService
+    private prisma: PrismaService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
@@ -173,13 +178,31 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException('User role is deactivated');
       }
 
-      const permissions = user.role.permissions
+      let permissions = user.role.permissions
         .map(rp => rp.permission?.code)
         .filter((code): code is string => typeof code === 'string' && code.length > 0);
 
       const effectiveCode = getEffectiveRoleCode(user.role);
       const resolvedCompanyId =
         user.companyId ?? user.employee?.companyId ?? payload.companyId ?? null;
+
+      let permissionGrants: PermissionGrant[] = [];
+      if (this.authorizationService) {
+        try {
+          permissionGrants = await this.authorizationService.loadGrantsForUser(
+            user.id,
+            resolvedCompanyId
+          );
+          permissions = [
+            ...new Set([
+              ...permissions,
+              ...this.authorizationService.permissionCodesFromGrants(permissionGrants),
+            ]),
+          ];
+        } catch {
+          permissionGrants = [];
+        }
+      }
 
       // PLATFORM-GLOBAL super admin ONLY. The isSuperAdmin flag disables BOTH the Prisma
       // tenant-isolation middleware (tenant-context.interceptor -> tenant-isolation.middleware)
@@ -206,6 +229,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           effectiveCode,
         },
         permissions,
+        permissionGrants,
         companyId: resolvedCompanyId,
         employee: user.employee,
         isSuperAdmin, // platform-global tenant-isolation bypass (tenant-unbound super admin only)

@@ -129,4 +129,24 @@ export class JobRequisitionsController {
   hold(@Param('id') id: string) {
     return this.jobRequisitionsService.hold(id);
   }
+
+  @Post(':id/send-back')
+  @ApiOperation({ summary: 'Send a pending requisition back to draft with a comment' })
+  sendBack(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: RejectRequisitionDto
+  ) {
+    const employeeId = req.user.employee?.id;
+    if (!employeeId) {
+      throw new BadRequestException('Employee context missing on authenticated user');
+    }
+    return this.jobRequisitionsService.sendBack(id, dto.reason, employeeId, req.user);
+  }
+
+  @Post(':id/resume')
+  @ApiOperation({ summary: 'Resume a requisition that is on hold' })
+  resume(@Param('id') id: string) {
+    return this.jobRequisitionsService.resume(id);
+  }
 }

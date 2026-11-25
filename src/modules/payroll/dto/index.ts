@@ -571,6 +571,34 @@ export class ReversePayrollDto {
   reason?: string;
 }
 
+export class PayrollMakerCheckerDto {
+  @ApiPropertyOptional({
+    description:
+      'Super admin only: reason for approving or paying a run you already processed or approved (audit trail)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  overrideReason?: string;
+}
+
+export class CancelPayrollDto {
+  @ApiPropertyOptional({ description: 'Reason for cancelling the run (audit trail)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
+export class PayrollUnlockRequestDto {
+  @ApiProperty({ description: 'Why the locked run must be reopened (audit trail)' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  reason!: string;
+}
+
 // ============================================
 // FULL & FINAL DTOs
 // ============================================

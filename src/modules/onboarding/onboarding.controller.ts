@@ -18,6 +18,7 @@ import { OnboardingActorContext, OnboardingService } from './onboarding.service'
 import {
   StartOnboardingDto,
   UpdateOnboardingDto,
+  UpdateJoiningDto,
   UpdateOnboardingTaskDto,
   SubmitDocumentDto,
   VerifyDocumentDto,
@@ -50,7 +51,7 @@ import {
   CompleteMeetGreetDto,
 } from './dto';
 import { OnboardingStatus } from '@prisma/client';
-import { CurrentUser, Public, Roles } from '../../common/decorators';
+import { CurrentUser, Public, RequirePermission, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 
@@ -209,6 +210,18 @@ export class OnboardingController {
     @CurrentUser() user?: AuthenticatedUser | null
   ) {
     return this.onboardingService.update(id, dto, this.toActorContext(user ?? null));
+  }
+
+  @Patch(':id/joining')
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('onboarding.task.assign')
+  @ApiOperation({ summary: 'Change the joining date or mark no-show / stopped' })
+  updateJoining(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateJoiningDto,
+    @CurrentUser() user?: AuthenticatedUser | null
+  ) {
+    return this.onboardingService.updateJoining(id, dto, this.toActorContext(user ?? null));
   }
 
   @Patch(':id/complete')
@@ -731,6 +744,7 @@ export class OnboardingController {
   // Buddy Assignment Endpoints
   @Post('buddy/assign')
   @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('onboarding.task.assign')
   @ApiOperation({ summary: 'Assign a buddy to an employee' })
   assignBuddy(@Body() dto: AssignBuddyDto, @CurrentUser() user?: AuthenticatedUser | null) {
     return this.onboardingService.assignBuddy(

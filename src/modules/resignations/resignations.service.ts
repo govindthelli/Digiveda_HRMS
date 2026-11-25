@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import {
   DEFAULT_APP_LOCALE,
   formatLocaleDate,
@@ -32,8 +33,14 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRIVILEGED_RESIGNATION_SUBMITTER_ROLES = new Set(['SUPER_ADMIN', 'HR_ADMIN', 'HR_MANAGER']);
+/**
+ * Roles that read a colleague's resignation in the payroll F&F workspace through
+ * the finance view (Q3): settlement-relevant fields stay, the exit interview,
+ * exit survey and approver comments are removed.
+ */
+const FNF_FINANCE_VIEW_ROLES = new Set(['FINANCE_ADMIN']);
 
-type ResignationActor = {
+export type ResignationActor = {
   userId?: string;
   employeeId?: string;
   roleCode?: string;
@@ -41,6 +48,50 @@ type ResignationActor = {
   activeCompanyId?: string | null;
   isSuperAdmin?: boolean;
 };
+
+/**
+ * The request-user fields read by `toResignationActor`. Both the common
+ * `AuthenticatedUser` and the narrower request-user type declared in
+ * `ResignationsController` satisfy it.
+ */
+type ResignationActorSource = {
+  id?: string;
+  isSuperAdmin?: unknown;
+  companyId?: string | null;
+  activeCompanyId?: unknown;
+  role?: { code?: string } | null;
+  employee?: { id?: string; companyId?: string | null; activeCompanyId?: unknown } | null;
+};
+
+const optionalString = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value : undefined;
+
+const optionalBoolean = (value: unknown): boolean | undefined =>
+  typeof value === 'boolean' ? value : undefined;
+
+/**
+ * Build the actor context used for resignation authorization and tenant
+ * scoping from an authenticated request user. Resignation models have no
+ * companyId column and are not covered by the tenant-isolation middleware, so
+ * this context is the only thing keeping the data scoped to the caller's
+ * company. Shared by `ResignationsController` and the payroll F&F wrappers so
+ * both build the same actor.
+ */
+export function toResignationActor(
+  user?: AuthenticatedUser | ResignationActorSource | null
+): ResignationActor {
+  return {
+    userId: user?.id,
+    employeeId: user?.employee?.id,
+    roleCode: user?.role?.code,
+    companyId: user?.employee?.companyId ?? user?.companyId,
+    activeCompanyId:
+      optionalString(user?.activeCompanyId) ??
+      optionalString(user?.employee?.activeCompanyId) ??
+      user?.employee?.companyId,
+    isSuperAdmin: optionalBoolean(user?.isSuperAdmin),
+  };
+}
 
 @Injectable()
 export class ResignationsService {
@@ -230,6 +281,41 @@ export class ResignationsService {
     return rest;
   }
 
+  /**
+   * Strip the HR-confidential fields from a colleague's resignation for a
+   * finance reader of the payroll F&F workspace (Q3). The notice-buyout and
+   * waiver figures stay because the settlement depends on them; the exit
+   * interview, exit survey and approver comments are removed.
+   */
+  private redactResignationForFinance<
+    T extends {
+      exitInterview?: unknown;
+      exitSurvey?: unknown;
+      approverComments?: unknown;
+    },
+  >(resignation: T): Omit<T, 'exitInterview' | 'exitSurvey' | 'approverComments'> {
+    const {
+      exitInterview: _exitInterview,
+      exitSurvey: _exitSurvey,
+      approverComments: _approverComments,
+      ...rest
+    } = resignation;
+    return rest;
+  }
+
+  /**
+   * The F&F entry points require a caller. Elsewhere in this service a missing
+   * actor means "internal caller, unscoped, full access"; these methods must
+   * never fall back to that.
+   */
+  private assertActorPresent(
+    actor: ResignationActor | null | undefined
+  ): asserts actor is ResignationActor {
+    if (!actor) {
+      throw new ForbiddenException('Caller context is required to access resignations');
+    }
+  }
+
   /** HR/super-admin OR the resigning employee themselves (e.g. withdraw, exit survey). */
   private assertOwnerOrManageAccess(resignation: { employeeId: string }, actor?: ResignationActor) {
     if (!actor || actor.isSuperAdmin) {
@@ -367,7 +453,14 @@ export class ResignationsService {
     return resignation;
   }
 
-  async findByEmployee(employeeId: string, actor?: ResignationActor) {
+  /**
+   * Load an employee's full, unredacted resignation after scoping it to the
+   * actor's company. Does no owner or manage check: callers decide which view
+   * the actor gets. A missing row and a row in another company both give the
+   * same 404, so the response does not reveal that the other company's row
+   * exists.
+   */
+  private async loadByEmployee(employeeId: string, actor?: ResignationActor) {
     const scopeCompanyId = this.resolveScopeCompanyId(actor);
     const resignation = await this.prisma.resignation.findUnique({
       where: { employeeId },
@@ -396,6 +489,12 @@ export class ResignationsService {
       throw new NotFoundException(`Resignation for employee ${employeeId} not found`);
     }
 
+    return resignation;
+  }
+
+  async findByEmployee(employeeId: string, actor?: ResignationActor) {
+    const resignation = await this.loadByEmployee(employeeId, actor);
+
     // Restrict to HR/super-admin or the resigning employee themselves.
     this.assertOwnerOrManageAccess({ employeeId }, actor);
 
@@ -406,6 +505,83 @@ export class ResignationsService {
     }
 
     return resignation;
+  }
+
+  /**
+   * The resignation part of the payroll F&F offboarding workspace.
+   *
+   * Order of checks: company scope first (403 without company context, 404 for
+   * a missing row or another company's row), then the view:
+   * - HR / tenant SUPER_ADMIN / platform isSuperAdmin: full view.
+   * - The resigning employee (any role, owner wins): owner view, the same body
+   *   as `GET /resignations/employee/{own}`.
+   * - FINANCE_ADMIN on a colleague: finance view.
+   * - Anyone else: 403.
+   *
+   * `noticeCalculation` is computed on the unredacted row and has the same
+   * shape as `getNoticeCalculation()`. For the owner it keeps `isNoticeWaived`,
+   * as `GET /resignations/{id}/notice-calculation` already does.
+   */
+  async getFnfWorkspaceView(employeeId: string, actor: ResignationActor) {
+    this.assertActorPresent(actor);
+    const row = await this.loadByEmployee(employeeId, actor);
+    const resignation = this.toFnfWorkspaceResignationView(row, actor);
+    const noticeCalculation = this.calculateNoticeSummary(
+      row.submissionDate,
+      row.noticePeriodDays,
+      row.approvedLWD || row.requestedLWD,
+      Boolean(row.isNoticeWaived)
+    );
+
+    return { resignation, noticeCalculation };
+  }
+
+  private toFnfWorkspaceResignationView<
+    T extends {
+      employeeId: string;
+      exitInterview?: unknown;
+      exitSurvey?: unknown;
+      approverComments?: unknown;
+      isNoticeBuyout?: unknown;
+      noticeBuyoutAmount?: unknown;
+      isNoticeWaived?: unknown;
+    },
+  >(resignation: T, actor: ResignationActor) {
+    if (this.hasManageAccess(actor)) {
+      return resignation;
+    }
+
+    if (actor.employeeId && actor.employeeId === resignation.employeeId) {
+      return this.redactResignationForOwner(resignation);
+    }
+
+    const roleCode = String(actor.roleCode || '')
+      .trim()
+      .toUpperCase();
+    if (FNF_FINANCE_VIEW_ROLES.has(roleCode)) {
+      return this.redactResignationForFinance(resignation);
+    }
+
+    throw new ForbiddenException('You are not allowed to view this resignation');
+  }
+
+  /**
+   * Company-scope check for a resignation id, with no owner or manage check.
+   * Gives 403 when a tenant-bound actor has no company context and 404 when the
+   * row is missing or belongs to another company. Callers run it before a
+   * manage check so another company's resignation answers 404, not 403.
+   */
+  async assertResignationInScope(resignationId: string, actor: ResignationActor): Promise<void> {
+    this.assertActorPresent(actor);
+    const scopeCompanyId = this.resolveScopeCompanyId(actor);
+    const resignation = await this.prisma.resignation.findUnique({
+      where: { id: resignationId },
+      select: { id: true, employee: { select: { companyId: true } } },
+    });
+
+    if (!resignation || (scopeCompanyId && resignation.employee?.companyId !== scopeCompanyId)) {
+      throw new NotFoundException(`Resignation with ID ${resignationId} not found`);
+    }
   }
 
   async update(id: string, dto: UpdateResignationDto, actor?: ResignationActor) {

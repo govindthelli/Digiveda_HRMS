@@ -7,15 +7,23 @@ import {
 import { PrismaService } from '../../common/prisma';
 import { ShiftsService } from '../shifts/shifts.service';
 import { CheckInDto, CheckOutDto, AttendanceFilterDto } from './dto';
+import { createHash } from 'crypto';
 import { CheckInMethod, Prisma } from '@prisma/client';
 import { Workbook } from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { getOptionalEnv, getRequiredBooleanEnv, getRequiredNumberEnv } from '../../config/env.util';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
-import { calendarDateInZone } from '../../common/utils/calendar-date.util';
+import { calendarDateInZone, shiftAttendanceDate } from '../../common/utils/calendar-date.util';
+import {
+  assessLocationCoordinates,
+  calculateDistanceMeters,
+  describeGeoIssues,
+  pointInPolygon as pointInPolygonUtil,
+} from './attendance-geo.util';
 
 interface AttendanceSecurityPayload {
   employeeId: string;
+  companyId?: string;
   method?: string;
   deviceId?: string;
   biometricDeviceId?: string;
@@ -68,16 +76,29 @@ export class AttendanceService {
   private readonly requirePrivateIp = getRequiredBooleanEnv('ATTENDANCE_REQUIRE_PRIVATE_IP');
 
   /**
-   * When enabled, GPS-class check-ins/outs MUST present a locationId + verified
-   * coordinates and pass the geofence server-side. This closes the bypass where a
-   * forged client simply omits locationId/coordinates to skip geofencing entirely
-   * (the client-supplied anti-fraud booleans are untrusted hints, not gates).
-   * Optional + default-off to preserve existing behavior where no policy applies.
+   * Legacy explicit GPS geofence flag. Combined with ATTENDANCE_STRICT_SETUP
+   * (default on): GPS punches must send location + coordinates and pass the
+   * server geofence. Set ATTENDANCE_STRICT_SETUP=false to restore the old
+   * skip-when-omitted behaviour unless this flag is true.
    */
-  private readonly requireGeofenceForGps =
-    String(getOptionalEnv('ATTENDANCE_REQUIRE_GEOFENCE_FOR_GPS') || '')
+  private isRequireGeofenceForGpsEnabled() {
+    return (
+      String(getOptionalEnv('ATTENDANCE_REQUIRE_GEOFENCE_FOR_GPS') || '')
+        .trim()
+        .toLowerCase() === 'true'
+    );
+  }
+
+  private isStrictSetupEnabled() {
+    const raw = String(process.env.ATTENDANCE_STRICT_SETUP ?? 'true')
       .trim()
-      .toLowerCase() === 'true';
+      .toLowerCase();
+    return raw !== 'false' && raw !== '0' && raw !== 'off';
+  }
+
+  private isGeofenceRequired() {
+    return this.isStrictSetupEnabled() || this.isRequireGeofenceForGpsEnabled();
+  }
 
   constructor(
     private prisma: PrismaService,
@@ -153,21 +174,7 @@ export class AttendanceService {
    * Returns distance in meters
    */
   private calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 6371000; // Earth's radius in meters
-    const dLat = this.toRad(lat2 - lat1);
-    const dLon = this.toRad(lon2 - lon1);
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(this.toRad(lat1)) *
-        Math.cos(this.toRad(lat2)) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  }
-
-  private toRad(deg: number): number {
-    return deg * (Math.PI / 180);
+    return calculateDistanceMeters(lat1, lon1, lat2, lon2);
   }
 
   private readonly defaultAttendanceTimeZone = 'Asia/Kolkata';
@@ -305,18 +312,7 @@ export class AttendanceService {
     longitude: number,
     polygon: Array<{ latitude: number; longitude: number }>
   ): boolean {
-    let inside = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const xi = polygon[i].longitude;
-      const yi = polygon[i].latitude;
-      const xj = polygon[j].longitude;
-      const yj = polygon[j].latitude;
-      const intersect =
-        yi > latitude !== yj > latitude &&
-        longitude < ((xj - xi) * (latitude - yi)) / (yj - yi + Number.EPSILON) + xi;
-      if (intersect) inside = !inside;
-    }
-    return inside;
+    return pointInPolygonUtil(latitude, longitude, polygon);
   }
 
   private extractPolygonPoints(raw: unknown): Array<{ latitude: number; longitude: number }> {
@@ -481,11 +477,25 @@ export class AttendanceService {
     return distanceMeters / 1000 / (elapsedMinutes / 60);
   }
 
-  private validateSecuritySignals(
+  private async flagPunch(
+    companyId: string | undefined,
+    employeeId: string,
+    alertType: 'OUT_OF_FENCE' | 'LOW_ACCURACY' | 'MOCK_LOCATION' | 'IMPOSSIBLE_TRAVEL' | 'DEVICE_NOT_BOUND',
+    message: string
+  ) {
+    if (!companyId) return;
+    const alertDate = calendarDateInZone(new Date(), this.defaultAttendanceTimeZone);
+    await this.prisma.attendanceAlert.create({
+      data: { companyId, employeeId, alertType, severity: 'HIGH', alertDate, message },
+    });
+  }
+
+  private async validateSecuritySignals(
     payload: AttendanceSecurityPayload,
     mode: 'check-in' | 'check-out'
   ) {
     if (payload.isMockLocation) {
+      await this.flagPunch(payload.companyId, payload.employeeId, 'MOCK_LOCATION', `Mock location detected on ${mode}.`);
       throw new BadRequestException(`Mock location detected. ${mode} not allowed.`);
     }
 
@@ -514,6 +524,12 @@ export class AttendanceService {
       payload.locationAccuracyMeters !== undefined &&
       payload.locationAccuracyMeters > this.maxAllowedLocationAccuracyMeters
     ) {
+      await this.flagPunch(
+        payload.companyId,
+        payload.employeeId,
+        'LOW_ACCURACY',
+        `Low location accuracy (${payload.locationAccuracyMeters}m) on ${mode}.`
+      );
       throw new BadRequestException(
         `Low location accuracy (${payload.locationAccuracyMeters}m). ${mode} blocked for fraud safety.`
       );
@@ -562,13 +578,73 @@ export class AttendanceService {
     }
   }
 
-  private async enforceDeviceBinding(employeeId: string, deviceId?: string): Promise<void> {
+  async punchFromKiosk(input: {
+    employeeCode: string;
+    kioskToken: string;
+    mode: 'check-in' | 'check-out';
+    photo: string;
+    latitude: number;
+    longitude: number;
+    locationAccuracyMeters?: number;
+    remarks?: string;
+  }) {
+    const tokenHash = createHash('sha256').update(input.kioskToken).digest('hex');
+    const kiosk = await this.prisma.attendanceKiosk.findFirst({
+      where: { tokenHash, revokedAt: null },
+      select: { companyId: true },
+    });
+    if (!kiosk) throw new BadRequestException('Kiosk token is not valid');
+    const employee = await this.prisma.employee.findFirst({
+      where: { companyId: kiosk.companyId, employeeCode: input.employeeCode.trim(), isActive: true },
+      select: { id: true, locationId: true },
+    });
+    if (!employee) throw new NotFoundException('Employee code was not found for this kiosk');
+    const payload = {
+      employeeId: employee.id,
+      kioskToken: input.kioskToken,
+      photo: input.photo,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      locationAccuracyMeters: input.locationAccuracyMeters,
+      locationId: employee.locationId || undefined,
+      method: 'GPS' as const,
+      swipeMethod: 'SELFIE' as const,
+      remarks: input.remarks,
+    };
+    return input.mode === 'check-out'
+      ? this.checkOut(payload as AttendanceCheckOutRequest)
+      : this.checkIn(payload as AttendanceCheckInRequest);
+  }
+
+  private async assertKioskToken(employeeId: string, token?: string) {
+    if (!token) return;
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { companyId: true },
+    });
+    if (!employee?.companyId) throw new BadRequestException('Kiosk token is not valid');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const kiosk = await this.prisma.attendanceKiosk.findFirst({
+      where: { companyId: employee.companyId, tokenHash, revokedAt: null },
+      select: { id: true },
+    });
+    if (!kiosk) throw new BadRequestException('Kiosk token is not valid');
+  }
+
+  private async enforceDeviceBinding(employeeId: string, deviceId?: string, companyId?: string): Promise<void> {
     if (!deviceId) return;
 
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { attendanceDeviceUnlockedAt: true },
+    });
     const previous = await this.prisma.attendance.findFirst({
       where: {
         employeeId,
         OR: [{ checkInDevice: { not: null } }, { checkOutDevice: { not: null } }],
+        ...(employee?.attendanceDeviceUnlockedAt
+          ? { updatedAt: { gt: employee.attendanceDeviceUnlockedAt } }
+          : {}),
       },
       orderBy: { updatedAt: 'desc' },
       select: { checkInDevice: true, checkOutDevice: true },
@@ -576,6 +652,7 @@ export class AttendanceService {
 
     const boundDevice = previous?.checkInDevice || previous?.checkOutDevice;
     if (boundDevice && boundDevice !== deviceId) {
+      await this.flagPunch(companyId, employeeId, 'DEVICE_NOT_BOUND', 'Punch device does not match the bound device.');
       throw new BadRequestException(
         `Device mismatch detected. Bound device does not match current device.`
       );
@@ -616,7 +693,8 @@ export class AttendanceService {
     employeeId: string,
     latitude: number | undefined,
     longitude: number | undefined,
-    now: Date
+    now: Date,
+    companyId?: string
   ): Promise<void> {
     if (latitude === undefined || longitude === undefined) return;
 
@@ -651,6 +729,12 @@ export class AttendanceService {
     );
 
     if (speed > this.teleportationSpeedThresholdKmh) {
+      await this.flagPunch(
+        companyId,
+        employeeId,
+        'IMPOSSIBLE_TRAVEL',
+        `Location anomaly detected (${speed.toFixed(1)} km/h).`
+      );
       throw new BadRequestException(
         `Location anomaly detected (${speed.toFixed(1)} km/h). Attendance blocked for fraud safety.`
       );
@@ -800,9 +884,9 @@ export class AttendanceService {
       }
     }
 
-    this.validateSecuritySignals(effectivePayload, mode);
-    await this.enforceDeviceBinding(payload.employeeId, effectivePayload.deviceId);
-    await this.enforceTravelAnomaly(payload.employeeId, payload.latitude, payload.longitude, now);
+    await this.validateSecuritySignals(effectivePayload, mode);
+    await this.enforceDeviceBinding(payload.employeeId, effectivePayload.deviceId, payload.companyId);
+    await this.enforceTravelAnomaly(payload.employeeId, payload.latitude, payload.longitude, now, payload.companyId);
     const normalizedIp = this.normalizeIpAddress(payload.ipAddress);
     await this.enforceIpConsistency(payload.employeeId, normalizedIp, now);
 
@@ -835,15 +919,36 @@ export class AttendanceService {
       where: { id: locationId },
     });
 
-    if (!location || !location.latitude || !location.longitude) {
-      throw new BadRequestException('Location not found or geo-coordinates not configured');
+    if (!location) {
+      throw new BadRequestException('Location not found');
+    }
+
+    if (location.geoFenceEnabled === false) {
+      return {
+        isWithinFence: true,
+        distance: 0,
+        allowedRadius: location.radiusMeters,
+        isWithinPolygon: undefined,
+        zone: floorZoneName || null,
+      };
+    }
+
+    const assessed = assessLocationCoordinates({
+      latitude: location.latitude,
+      longitude: location.longitude,
+      radiusMeters: location.radiusMeters,
+      minRadiusMeters: 50,
+    });
+    if (!assessed.ok || assessed.latitude === undefined || assessed.longitude === undefined) {
+      await this.flagUnconfiguredLocation(location.companyId, location.id, location.name);
+      throw new BadRequestException(describeGeoIssues(assessed.issues));
     }
 
     const distance = this.calculateDistance(
       latitude,
       longitude,
-      Number(location.latitude),
-      Number(location.longitude)
+      assessed.latitude,
+      assessed.longitude
     );
 
     const polygonPoints = this.extractPolygonPoints(location.polygonGeoJson);
@@ -888,7 +993,7 @@ export class AttendanceService {
     const normalized = String(method || '')
       .trim()
       .toUpperCase();
-    return normalized === '' || normalized === 'GPS' || normalized === 'MOBILE_DATA';
+    return normalized === '' || normalized === 'GPS' || normalized === 'MOBILE_DATA' || normalized === 'GEOMARK';
   }
 
   /**
@@ -905,7 +1010,7 @@ export class AttendanceService {
     floorZoneName: string | undefined,
     mode: 'check-in' | 'check-out'
   ): Promise<void> {
-    if (!this.requireGeofenceForGps || !this.isGpsClassMethod(method)) {
+    if (!this.isGeofenceRequired() || !this.isGpsClassMethod(method)) {
       return;
     }
     if (!locationId || latitude === undefined || longitude === undefined) {
@@ -917,6 +1022,75 @@ export class AttendanceService {
     if (!geoFenceResult.isWithinFence) {
       throw new BadRequestException(
         `You are ${geoFenceResult.distance}m away from office. Allowed radius is ${geoFenceResult.allowedRadius}m`
+      );
+    }
+  }
+
+  private async flagUnconfiguredLocation(
+    companyId: string,
+    locationId: string,
+    locationName: string
+  ) {
+    const today = calendarDateInZone(new Date(), this.defaultAttendanceTimeZone);
+    const existing = await this.prisma.attendanceAlert.findMany({
+      where: {
+        companyId,
+        alertType: 'GEO_FENCE_UNCONFIGURED',
+        isResolved: false,
+        alertDate: today,
+      },
+      select: { metadata: true },
+    });
+    if (
+      existing.some(row => {
+        const metadata = row.metadata as { locationId?: string } | null;
+        return metadata?.locationId === locationId;
+      })
+    ) {
+      return;
+    }
+    await this.prisma.attendanceAlert.create({
+      data: {
+        companyId,
+        alertType: 'GEO_FENCE_UNCONFIGURED',
+        severity: 'HIGH',
+        alertDate: today,
+        message: `Office "${locationName}" is missing a usable geo-fence. GPS punches are blocked until HR sets coordinates or explicitly turns geo-fence off.`,
+        metadata: { locationId, locationName },
+      },
+    });
+  }
+
+  private async enforceSelfieRequirement(
+    companyId: string,
+    photo: string | undefined,
+    mode: 'check-in' | 'check-out'
+  ) {
+    if (!this.isStrictSetupEnabled()) {
+      return;
+    }
+    const policy = await this.prisma.attendancePolicy.findUnique({
+      where: { companyId },
+      select: { requireSelfieOnPunch: true },
+    });
+    if (policy?.requireSelfieOnPunch && !photo) {
+      throw new BadRequestException(
+        `A live selfie is required for ${mode}. Capture a photo and try again.`
+      );
+    }
+  }
+
+  private async enforceGpsAccuracy(
+    method: string | undefined,
+    accuracyMeters: number | undefined,
+    mode: 'check-in' | 'check-out'
+  ) {
+    if (!this.isGeofenceRequired() || !this.isGpsClassMethod(method)) {
+      return;
+    }
+    if (accuracyMeters === undefined) {
+      throw new BadRequestException(
+        `GPS accuracy is required for ${mode}. Enable high-accuracy location and retry.`
       );
     }
   }
@@ -936,12 +1110,14 @@ export class AttendanceService {
       ipAddress,
       remarks,
     } = checkInDto;
+    await this.assertKioskToken(employeeId, checkInDto.kioskToken);
     const now = new Date();
     // Bucket the attendance day in the employee's (location/company) timezone, not
     // the server's local timezone, so a near-midnight check-in maps to the correct
     // calendar day in multi-region tenants.
     const timeZone = await this.resolveEmployeeTimeZone(employeeId);
-    const today = this.getZonedDayStart(now, timeZone);
+    const shift = await this.shiftsService.getEmployeeCurrentShift(employeeId);
+    const today = shiftAttendanceDate(now, timeZone, shift);
 
     // Check if already checked in today (an open session blocks duplicate check-in)
     const existingAttendance = await this.prisma.attendance.findUnique({
@@ -973,11 +1149,14 @@ export class AttendanceService {
       throw new NotFoundException('Employee not found');
     }
 
+    const punchLocationId = locationId || employee.location?.id;
+    await this.enforceSelfieRequirement(employee.companyId, photo, 'check-in');
+
     // Enforce mandatory server-side geofencing for GPS-class check-ins when the
     // deployment policy requires it (cannot be skipped by omitting coordinates).
     await this.enforceMandatoryGeofence(
       method,
-      locationId,
+      punchLocationId,
       latitude,
       longitude,
       checkInDto.floorZoneName,
@@ -985,24 +1164,40 @@ export class AttendanceService {
     );
 
     // Verify geo-fence if location is provided
-    if (locationId && latitude !== undefined && longitude !== undefined) {
+    if (punchLocationId && latitude !== undefined && longitude !== undefined) {
       const geoFenceResult = await this.verifyGeoFence(
         latitude,
         longitude,
-        locationId,
+        punchLocationId,
         checkInDto.floorZoneName
       );
 
       if (!geoFenceResult.isWithinFence) {
-        throw new BadRequestException(
-          `You are ${geoFenceResult.distance}m away from office. Allowed radius is ${geoFenceResult.allowedRadius}m`
+        const outsidePolicy = await this.prisma.attendancePolicy.findUnique({
+          where: { companyId: employee.companyId },
+          select: { outsidePunchRequiresRemark: true },
+        });
+        await this.flagPunch(
+          employee.companyId,
+          employeeId,
+          'OUT_OF_FENCE',
+          `Outside the office by ${geoFenceResult.distance} m on check-in.`
         );
+        const remarkOk = Boolean(outsidePolicy?.outsidePunchRequiresRemark && String(remarks || '').trim().length >= 10);
+        if (!remarkOk) {
+          throw new BadRequestException(
+            `You are ${geoFenceResult.distance}m away from office. Allowed radius is ${geoFenceResult.allowedRadius}m`
+          );
+        }
       }
     }
+
+    await this.enforceGpsAccuracy(method, checkInDto.locationAccuracyMeters, 'check-in');
 
     const checkInSecurity = await this.runAntiFraudChecks(
       {
         employeeId,
+        companyId: employee.companyId,
         method,
         deviceId,
         biometricDeviceId: checkInDto.biometricDeviceId,
@@ -1033,8 +1228,6 @@ export class AttendanceService {
     const effectiveCheckInMethod = checkInSecurity.method || method || 'GPS';
     const effectiveCheckInDevice = checkInSecurity.deviceId || deviceId;
 
-    // Get employee's current shift
-    const shift = await this.shiftsService.getEmployeeCurrentShift(employeeId);
     const attendancePolicy = await this.prisma.attendancePolicy.findUnique({
       where: { companyId: employee.companyId },
     });
@@ -1140,6 +1333,12 @@ export class AttendanceService {
         checkInNfcToken: checkInDto.nfcToken,
         checkInBeaconId: checkInDto.bluetoothBeaconId,
         checkInRemarks: remarks,
+        reverseGeocodedAddress: [employee.location?.addressLine1, employee.location?.city, employee.location?.name].filter(Boolean).join(', ') || null,
+        locationVerificationLogs: {
+          accuracyMeters: checkInDto.locationAccuracyMeters ?? null,
+          latitude: latitude ?? null,
+          longitude: longitude ?? null,
+        },
         status: 'PRESENT',
         isLateArrival,
         lateMinutes,
@@ -1207,13 +1406,16 @@ export class AttendanceService {
       ipAddress,
       remarks,
     } = checkOutDto;
+    await this.assertKioskToken(employeeId, checkOutDto.kioskToken);
     // Resolve the attendance day in the employee timezone (see checkIn) so the
     // open session is found on the correct calendar day near midnight.
     const timeZone = await this.resolveEmployeeTimeZone(employeeId);
-    const today = this.getZonedDayStart(new Date(), timeZone);
+    const openShift = await this.shiftsService.getEmployeeCurrentShift(employeeId);
+    const today = shiftAttendanceDate(new Date(), timeZone, openShift);
 
-    // Find today's attendance
-    const attendance = (await this.prisma.attendance.findUnique({
+    // Find the open punch on the shift day. A night shift checked in before midnight
+    // is stored on the previous calendar day.
+    let attendance = (await this.prisma.attendance.findUnique({
       where: {
         employeeId_date: {
           employeeId,
@@ -1222,6 +1424,14 @@ export class AttendanceService {
       },
       include: { shift: true },
     })) as AttendanceWithShift | null;
+
+    if (!attendance?.checkInTime) {
+      const previous = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+      attendance = (await this.prisma.attendance.findUnique({
+        where: { employeeId_date: { employeeId, date: previous } },
+        include: { shift: true },
+      })) as AttendanceWithShift | null;
+    }
 
     if (!attendance) {
       throw new BadRequestException('No check-in found for today');
@@ -1232,23 +1442,33 @@ export class AttendanceService {
     }
 
     const now = new Date();
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { id: true, companyId: true, location: true },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+
+    const punchLocationId = locationId || employee.location?.id;
+    await this.enforceSelfieRequirement(employee.companyId, photo, 'check-out');
 
     // Enforce mandatory server-side geofencing for GPS-class check-outs when the
     // deployment policy requires it (cannot be skipped by omitting coordinates).
     await this.enforceMandatoryGeofence(
       method,
-      locationId,
+      punchLocationId,
       latitude,
       longitude,
       checkOutDto.floorZoneName,
       'check-out'
     );
 
-    if (locationId && latitude !== undefined && longitude !== undefined) {
+    if (punchLocationId && latitude !== undefined && longitude !== undefined) {
       const geoFenceResult = await this.verifyGeoFence(
         latitude,
         longitude,
-        locationId,
+        punchLocationId,
         checkOutDto.floorZoneName
       );
       if (!geoFenceResult.isWithinFence) {
@@ -1257,6 +1477,8 @@ export class AttendanceService {
         );
       }
     }
+
+    await this.enforceGpsAccuracy(method, checkOutDto.locationAccuracyMeters, 'check-out');
 
     const checkOutSecurity = await this.runAntiFraudChecks(
       {

@@ -9,6 +9,10 @@ describe('CandidatesService', () => {
       findFirst: jest.Mock;
       create: jest.Mock;
       findMany: jest.Mock;
+      count: jest.Mock;
+    };
+    jobApplication: {
+      findUnique: jest.Mock;
     };
   };
   let configService: { get: jest.Mock };
@@ -20,6 +24,10 @@ describe('CandidatesService', () => {
         findFirst: jest.fn(),
         create: jest.fn(),
         findMany: jest.fn(),
+        count: jest.fn(),
+      },
+      jobApplication: {
+        findUnique: jest.fn(),
       },
     };
 
@@ -86,5 +94,36 @@ describe('CandidatesService', () => {
       'Retention policy auto-anonymization'
     );
     expect(result.processed).toBe(2);
+  });
+
+  it('scopes findAll to the actor company', async () => {
+    prisma.candidate.findMany.mockResolvedValue([]);
+    prisma.candidate.count.mockResolvedValue(0);
+
+    await service.findAll(
+      { page: 1, limit: 20 } as any,
+      { id: 'user-1', companyId: 'company-1', employee: { companyId: 'company-1' } } as any
+    );
+
+    expect(prisma.candidate.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ companyId: 'company-1' }),
+      })
+    );
+  });
+
+  it('loads an application for offer creation from the owning module', async () => {
+    prisma.jobApplication.findUnique.mockResolvedValue({
+      id: 'app-1',
+      requisition: { companyId: 'company-1' },
+    });
+
+    const result = await service.getApplicationForOffer('app-1', {
+      id: 'user-1',
+      companyId: 'company-1',
+      employee: { companyId: 'company-1' },
+    } as any);
+
+    expect(result.id).toBe('app-1');
   });
 });

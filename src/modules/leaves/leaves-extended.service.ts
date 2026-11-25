@@ -87,6 +87,13 @@ export abstract class LeavesExtendedService extends LeavesCoreService {
     }
     assertRecordInTenant(scope, target.companyId);
 
+    if (this.authorization && user) {
+      await this.authorization.assertPermission(user, 'leave.request.read', {
+        employeeId,
+        companyId: target.companyId,
+      });
+    }
+
     // A plain MANAGER (not HR/super-admin) may only read direct reports' history.
     const roleCode = String(user?.role?.code ?? '')
       .trim()
@@ -125,33 +132,75 @@ export abstract class LeavesExtendedService extends LeavesCoreService {
     const roleCode = managerUser?.role?.code ?? '';
     const isHrRole = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'].includes(roleCode);
 
-    if (isHrRole) {
-      return this.prisma.leaveRequest.findMany({
-        where: {
-          status: 'PENDING',
-          employee: { companyId: managerEmployee.companyId },
-        },
-        include: {
-          employee: { select: { firstName: true, lastName: true, employeeCode: true } },
-          leaveType: true,
-        },
-        orderBy: { createdAt: 'asc' },
-      });
-    }
+    const rows = isHrRole
+      ? await this.prisma.leaveRequest.findMany({
+          where: {
+            status: 'PENDING',
+            employee: { companyId: managerEmployee.companyId },
+          },
+          include: {
+            employee: { select: { firstName: true, lastName: true, employeeCode: true } },
+            leaveType: true,
+          },
+          orderBy: { createdAt: 'asc' },
+          take: 100,
+        })
+      : await this.prisma.leaveRequest.findMany({
+          where: {
+            status: 'PENDING',
+            OR: [
+              { employee: { reportingManagerId: managerEmployee.id } },
+              { approverId: managerEmployee.id },
+            ],
+          },
+          include: {
+            employee: { select: { firstName: true, lastName: true, employeeCode: true } },
+            leaveType: true,
+          },
+          orderBy: { createdAt: 'asc' },
+          take: 100,
+        });
+    return this.attachAvailableDays(rows);
+  }
 
-    // Managers: pending leaves from direct reports
-    return this.prisma.leaveRequest.findMany({
-      where: {
-        status: 'PENDING',
-        employee: {
-          reportingManagerId: managerEmployee.id,
+  async forwardLeave(userId: string, leaveId: string, dto: { employeeCode: string; reason: string }) {
+    const actor = await this.prisma.employee.findFirst({ where: { userId } });
+    if (!actor) throw new NotFoundException('Manager employee record not found');
+    const request = await this.prisma.leaveRequest.findFirst({
+      where: { id: leaveId, status: 'PENDING', employee: { companyId: actor.companyId } },
+      include: { employee: { select: { reportingManagerId: true } } },
+    });
+    if (!request) throw new NotFoundException('Leave request not found');
+    const actorUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { role: true },
+    });
+    const isHr = ['ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'].includes(actorUser?.role?.code || '');
+    const canForward =
+      isHr || request.employee.reportingManagerId === actor.id || request.approverId === actor.id;
+    if (!canForward) throw new ForbiddenException('You cannot forward this leave');
+    const target = await this.prisma.employee.findFirst({
+      where: { companyId: actor.companyId, employeeCode: dto.employeeCode.trim(), isActive: true },
+    });
+    if (!target) throw new NotFoundException('Employee not found');
+    if (target.id === request.employeeId) {
+      throw new BadRequestException('A leave cannot be forwarded to the person who asked for it');
+    }
+    const prior =
+      request.workflowMeta && typeof request.workflowMeta === 'object' && !Array.isArray(request.workflowMeta)
+        ? request.workflowMeta
+        : {};
+    return this.prisma.leaveRequest.update({
+      where: { id: leaveId },
+      data: {
+        approverId: target.id,
+        workflowMeta: {
+          ...prior,
+          forwardedToEmployeeId: target.id,
+          forwardedToCode: target.employeeCode,
+          forwardReason: dto.reason.trim(),
         },
       },
-      include: {
-        employee: { select: { firstName: true, lastName: true, employeeCode: true } },
-        leaveType: true,
-      },
-      orderBy: { createdAt: 'asc' },
     });
   }
 
@@ -400,8 +449,29 @@ export abstract class LeavesExtendedService extends LeavesCoreService {
       displayColor: this.getLeaveTypeColor(leave.leaveType?.code),
     }));
 
+    const shifts = await this.prisma.employeeShift.findMany({
+      where: { employeeId: { in: reporteeIds }, isActive: true },
+      select: { employeeId: true, shift: { select: { weekendRule: true } } },
+    });
+    const weeklyOffByEmployee = new Map(
+      shifts.map(row => {
+        const rule = row.shift?.weekendRule;
+        const days =
+          rule && typeof rule === 'object' && !Array.isArray(rule)
+            ? (rule as { days?: unknown }).days
+            : undefined;
+        const names = Array.isArray(days)
+          ? days.filter((day): day is string => typeof day === 'string')
+          : ['SATURDAY', 'SUNDAY'];
+        return [row.employeeId, names.join(', ')] as const;
+      })
+    );
+
     return {
-      teamMembers: directReports,
+      teamMembers: directReports.map(member => ({
+        ...member,
+        weeklyOff: weeklyOffByEmployee.get(member.id) || 'SATURDAY, SUNDAY',
+      })),
       leaves: coloredLeaves,
       conflicts,
       capacityPlanning,
@@ -1057,6 +1127,16 @@ export abstract class LeavesExtendedService extends LeavesCoreService {
     const fromYear = dto.fromYear ?? new Date().getFullYear() - 1;
     const toYear = dto.toYear ?? fromYear + 1;
 
+    if (dto.companyId) {
+      const locked = await this.prisma.leaveYearLock.findUnique({
+        where: { companyId_year: { companyId: dto.companyId, year: toYear } },
+        select: { id: true },
+      });
+      if (locked) {
+        throw new BadRequestException(`Year ${toYear} is locked. Carry-forward will not run.`);
+      }
+    }
+
     const leaveTypes = await this.prisma.leaveType.findMany({
       where: {
         isActive: true,
@@ -1157,6 +1237,249 @@ export abstract class LeavesExtendedService extends LeavesCoreService {
 
     return { fromYear, toYear, processed };
   }
+
+  /**
+   * Same carry-forward numbers as the year-end job, without creating balances.
+   */
+  async previewCarryForward(user: AuthenticatedUser, fromYear?: number, toYear?: number) {
+    const companyId = user.employee?.companyId || user.companyId;
+    if (!companyId) {
+      throw new ForbiddenException('A company is required to preview year-end');
+    }
+    const sourceYear = fromYear ?? new Date().getFullYear() - 1;
+    const targetYear = toYear ?? sourceYear + 1;
+    const leaveTypes = await this.prisma.leaveType.findMany({
+      where: { isActive: true, allowCarryForward: true, companyId },
+      select: { id: true, name: true, code: true, maxCarryForwardDays: true },
+    });
+    const typeIds = leaveTypes.map(leaveType => leaveType.id);
+    if (typeIds.length === 0) {
+      return { fromYear: sourceYear, toYear: targetYear, rows: [] };
+    }
+    const [balances, carried] = await Promise.all([
+      this.prisma.leaveBalance.findMany({
+        where: { leaveTypeId: { in: typeIds }, year: sourceYear, employee: { companyId } },
+        include: {
+          employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+        },
+      }),
+      this.prisma.leaveBalanceLedger.findMany({
+        where: { leaveTypeId: { in: typeIds }, year: targetYear, entryType: 'CARRY_FORWARD' },
+        select: { employeeId: true, leaveTypeId: true },
+      }),
+    ]);
+    const carriedKeys = new Set(carried.map(row => `${row.employeeId}:${row.leaveTypeId}`));
+    const typeById = new Map(leaveTypes.map(leaveType => [leaveType.id, leaveType]));
+    const rows = balances.flatMap(previous => {
+      const leaveType = typeById.get(previous.leaveTypeId);
+      if (!leaveType) return [];
+      const closingDays = Number(previous.currentBalance);
+      const maxCarry = Number(leaveType.maxCarryForwardDays ?? closingDays);
+      const carryDays = Number(Math.max(0, Math.min(closingDays, maxCarry)).toFixed(2));
+      const alreadyCarried = carriedKeys.has(`${previous.employeeId}:${previous.leaveTypeId}`);
+      if (carryDays <= 0 && !alreadyCarried) return [];
+      return [
+        {
+          employeeId: previous.employee.id,
+          employeeName: `${previous.employee.firstName} ${previous.employee.lastName}`,
+          employeeCode: previous.employee.employeeCode,
+          leaveType: leaveType.name,
+          leaveTypeCode: leaveType.code,
+          closingDays,
+          carryDays,
+          alreadyCarried,
+        },
+      ];
+    });
+    return { fromYear: sourceYear, toYear: targetYear, rows };
+  }
+
+  async listLeaveSchemes(user: AuthenticatedUser) {
+    const companyId = this.companyOf(user);
+    return this.prisma.leaveScheme.findMany({
+      where: { companyId, isActive: true },
+      orderBy: { name: 'asc' },
+      include: {
+        types: { include: { leaveType: { select: { id: true, name: true, code: true } } } },
+        assignments: {
+          include: {
+            department: { select: { id: true, name: true } },
+            grade: { select: { id: true, name: true } },
+            employee: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async createLeaveScheme(
+    user: AuthenticatedUser,
+    dto: { name: string; code: string; description?: string }
+  ) {
+    const companyId = this.companyOf(user);
+    return this.prisma.leaveScheme.create({
+      data: {
+        companyId,
+        name: dto.name.trim(),
+        code: dto.code.trim().toUpperCase(),
+        description: dto.description?.trim() || null,
+      },
+    });
+  }
+
+  async addLeaveSchemeType(user: AuthenticatedUser, schemeId: string, leaveTypeId: string) {
+    const companyId = this.companyOf(user);
+    const scheme = await this.prisma.leaveScheme.findFirst({
+      where: { id: schemeId, companyId },
+      select: { id: true },
+    });
+    if (!scheme) throw new NotFoundException('Leave scheme not found');
+    const leaveType = await this.prisma.leaveType.findFirst({
+      where: { id: leaveTypeId, companyId },
+      select: { id: true },
+    });
+    if (!leaveType) throw new NotFoundException('Leave type not found');
+    return this.prisma.leaveSchemeType.upsert({
+      where: { schemeId_leaveTypeId: { schemeId, leaveTypeId } },
+      create: { companyId, schemeId, leaveTypeId },
+      update: {},
+    });
+  }
+
+  async assignLeaveScheme(
+    user: AuthenticatedUser,
+    schemeId: string,
+    dto: { departmentId?: string; gradeId?: string; employeeId?: string }
+  ) {
+    const companyId = this.companyOf(user);
+    const targets = [dto.departmentId, dto.gradeId, dto.employeeId].filter(Boolean);
+    if (targets.length !== 1) {
+      throw new BadRequestException('Choose one department, grade, or person');
+    }
+    const scheme = await this.prisma.leaveScheme.findFirst({
+      where: { id: schemeId, companyId },
+      select: { id: true },
+    });
+    if (!scheme) throw new NotFoundException('Leave scheme not found');
+    if (dto.departmentId) {
+      const department = await this.prisma.department.findFirst({
+        where: { id: dto.departmentId, companyId },
+        select: { id: true },
+      });
+      if (!department) throw new NotFoundException('Department not found');
+    }
+    if (dto.gradeId) {
+      const grade = await this.prisma.grade.findFirst({
+        where: { id: dto.gradeId, companyId },
+        select: { id: true },
+      });
+      if (!grade) throw new NotFoundException('Grade not found');
+    }
+    if (dto.employeeId) {
+      const employee = await this.prisma.employee.findFirst({
+        where: { id: dto.employeeId, companyId },
+        select: { id: true },
+      });
+      if (!employee) throw new NotFoundException('Employee not found');
+    }
+    return this.prisma.leaveSchemeAssignment.create({
+      data: {
+        companyId,
+        schemeId,
+        departmentId: dto.departmentId,
+        gradeId: dto.gradeId,
+        employeeId: dto.employeeId,
+      },
+    });
+  }
+
+  async grantLeaveDays(
+    user: AuthenticatedUser,
+    dto: { employeeId: string; leaveTypeId: string; year: number; days: number; reason: string }
+  ) {
+    const reason = dto.reason.trim();
+    if (reason.length < 10) {
+      throw new BadRequestException('A reason of at least 10 characters is required');
+    }
+    if (!Number.isFinite(dto.days) || dto.days === 0 || Math.abs(dto.days) > 30) {
+      throw new BadRequestException('Grant days must be between -30 and 30, and not zero');
+    }
+    const companyId = this.companyOf(user);
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: dto.employeeId, companyId },
+      select: { id: true },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+    const leaveType = await this.prisma.leaveType.findFirst({
+      where: { id: dto.leaveTypeId, companyId },
+      select: { id: true },
+    });
+    if (!leaveType) throw new NotFoundException('Leave type not found');
+    return this.prisma.$transaction(tx =>
+      this.applyBalanceDelta(tx, employee.id, leaveType.id, dto.year, dto.days, 'ADJUSTMENT', reason)
+    );
+  }
+
+  async getLeaveYearLock(user: AuthenticatedUser, year: number) {
+    const companyId = this.companyOf(user);
+    const lock = await this.prisma.leaveYearLock.findUnique({
+      where: { companyId_year: { companyId, year } },
+      select: { year: true, lockedAt: true },
+    });
+    return { year, locked: Boolean(lock), lockedAt: lock?.lockedAt ?? null };
+  }
+
+  async lockLeaveYear(user: AuthenticatedUser, year: number) {
+    const companyId = this.companyOf(user);
+    const actor = user.id
+      ? await this.prisma.employee.findFirst({
+          where: { userId: user.id, companyId },
+          select: { id: true },
+        })
+      : null;
+    return this.prisma.leaveYearLock.upsert({
+      where: { companyId_year: { companyId, year } },
+      create: { companyId, year, lockedByEmployeeId: actor?.id },
+      update: {},
+      select: { year: true, lockedAt: true },
+    });
+  }
+
+  private async attachAvailableDays<T extends { employeeId: string; leaveTypeId: string; fromDate: Date }>(
+    rows: T[]
+  ) {
+    if (rows.length === 0) return rows;
+    const balances = await this.prisma.leaveBalance.findMany({
+      where: {
+        OR: rows.map(row => ({
+          employeeId: row.employeeId,
+          leaveTypeId: row.leaveTypeId,
+          year: row.fromDate.getUTCFullYear(),
+        })),
+      },
+      select: { employeeId: true, leaveTypeId: true, year: true, currentBalance: true },
+    });
+    const available = new Map(
+      balances.map(row => [
+        `${row.employeeId}:${row.leaveTypeId}:${row.year}`,
+        Number(row.currentBalance),
+      ])
+    );
+    return rows.map(row => ({
+      ...row,
+      availableDays:
+        available.get(
+          `${row.employeeId}:${row.leaveTypeId}:${row.fromDate.getUTCFullYear()}`
+        ) ?? null,
+    }));
+  }
+
+  private companyOf(user: AuthenticatedUser) {
+    const companyId = user.employee?.companyId || user.companyId;
+    if (!companyId) throw new ForbiddenException('A company is required');
+    return companyId;
+  }
+
 
   async processLeaveLapse(dto: ProcessLeaveLapseDto) {
     const referenceDate = dto.referenceDate

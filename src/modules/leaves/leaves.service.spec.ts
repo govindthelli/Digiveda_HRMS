@@ -95,6 +95,9 @@ describe('LeavesService', () => {
       holiday: {
         findMany: jest.fn(),
       },
+      employeeShift: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       attendance: {
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
@@ -853,6 +856,24 @@ describe('LeavesService', () => {
     );
 
     expect(days).toBe(4);
+  });
+
+  it('should exclude the shift weekly off instead of assuming Saturday and Sunday', async () => {
+    prisma.holiday.findMany.mockResolvedValue([]);
+    prisma.employeeShift.findFirst.mockResolvedValue({
+      shift: { weekendRule: { days: ['FRIDAY'] } },
+    });
+
+    const days = await (service as any).calculateLeaveDays(
+      new Date('2026-03-05T00:00:00.000Z'),
+      new Date('2026-03-06T00:00:00.000Z'),
+      'company-1',
+      'loc-1',
+      false,
+      'emp-1'
+    );
+
+    expect(days).toBe(1);
   });
 
   describe('leave attendance sync', () => {

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -22,6 +23,8 @@ import {
   sendIntegrationJsonRequest,
 } from '../../common/utils/outbound-integration.util';
 import { AdminConfigService } from '../admin-config/admin-config.service';
+import { JobPortalPostingsService } from '../job-portals/job-portal-postings.service';
+import { buildCareerApplyUrl } from './career-apply-url';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   BulkBoardSyncDto,
@@ -62,7 +65,8 @@ export class JobPostingsService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly adminConfigService: AdminConfigService,
-    private readonly notificationsService: NotificationsService
+    private readonly notificationsService: NotificationsService,
+    @Optional() private readonly portalPostings?: JobPortalPostingsService
   ) {}
 
   async create(
@@ -152,32 +156,57 @@ export class JobPostingsService {
     });
   }
 
+  async listInternal(companyId: string) {
+    return this.prisma.jobPosting.findMany({
+      where: {
+        companyId,
+        status: JobPostingStatus.PUBLISHED,
+        sourceChannels: { array_contains: 'INTERNAL' },
+      },
+      orderBy: { publishedAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        slug: true,
+        publishedAt: true,
+        careerPortalEnabled: true,
+      },
+    });
+  }
+
   async findOne(id: string, actor: JobPostingActorContext) {
     return this.findPostingForActor(id, actor);
   }
 
   async update(id: string, dto: UpdateJobPostingDto, actor: JobPostingActorContext) {
-    await this.findPostingForActor(id, actor);
+    const before = this.snapshotPosting(await this.findPostingForActor(id, actor));
 
-    return this.prisma.jobPosting.update({
-      where: { id },
-      data: {
-        title: dto.title,
-        description: dto.description,
-        careerPortalEnabled: dto.careerPortalEnabled,
-        seoTitle: dto.seoTitle,
-        seoDescription: dto.seoDescription,
-        applicationFormSchema: this.toJsonValue(dto.applicationFormSchema),
-        branding: this.toJsonValue(dto.branding),
-        sourceChannels: this.toJsonValue(dto.sourceChannels),
-        status: dto.status,
-      },
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.jobPosting.update({
+        where: { id },
+        data: {
+          title: dto.title,
+          description: dto.description,
+          careerPortalEnabled: dto.careerPortalEnabled,
+          seoTitle: dto.seoTitle,
+          seoDescription: dto.seoDescription,
+          applicationFormSchema: this.toJsonValue(dto.applicationFormSchema),
+          branding: this.toJsonValue(dto.branding),
+          sourceChannels: this.toJsonValue(dto.sourceChannels),
+          status: dto.status,
+        },
+      });
+      const warnings = await this.syncPortalQueue(tx, before, updated);
+      return warnings.length > 0 ? { ...updated, warnings } : updated;
     });
   }
 
   async publish(id: string, actor: JobPostingActorContext) {
     const posting = await this.findPostingForActor(id, actor);
 
+    // Republishing a job does not send it to portals again. HR publishes to
+    // portals explicitly. A previous unpublish only queued closes.
     if (posting.status === JobPostingStatus.PUBLISHED) {
       return posting;
     }
@@ -193,27 +222,70 @@ export class JobPostingsService {
   }
 
   async unpublish(id: string, actor: JobPostingActorContext) {
-    await this.findPostingForActor(id, actor);
-
-    return this.prisma.jobPosting.update({
-      where: { id },
-      data: {
-        status: JobPostingStatus.UNPUBLISHED,
-        unpublishedAt: new Date(),
-      },
+    const before = this.snapshotPosting(await this.findPostingForActor(id, actor));
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.jobPosting.update({
+        where: { id },
+        data: {
+          status: JobPostingStatus.UNPUBLISHED,
+          unpublishedAt: new Date(),
+        },
+      });
+      const warnings = await this.syncPortalQueue(tx, before, updated);
+      return warnings.length > 0 ? { ...updated, warnings } : updated;
     });
   }
 
   async archive(id: string, actor: JobPostingActorContext) {
-    await this.findPostingForActor(id, actor);
-
-    return this.prisma.jobPosting.update({
-      where: { id },
-      data: {
-        status: JobPostingStatus.ARCHIVED,
-        archivedAt: new Date(),
-      },
+    const before = this.snapshotPosting(await this.findPostingForActor(id, actor));
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.jobPosting.update({
+        where: { id },
+        data: {
+          status: JobPostingStatus.ARCHIVED,
+          archivedAt: new Date(),
+        },
+      });
+      const warnings = await this.syncPortalQueue(tx, before, updated);
+      return warnings.length > 0 ? { ...updated, warnings } : updated;
     });
+  }
+
+  private snapshotPosting(posting: {
+    id: string;
+    companyId: string;
+    status: JobPostingStatus;
+    title: string;
+    description: string;
+    slug: string;
+    requisitionId: string;
+  }) {
+    return {
+      id: posting.id,
+      companyId: posting.companyId,
+      status: posting.status,
+      title: posting.title,
+      description: posting.description,
+      slug: posting.slug,
+      requisitionId: posting.requisitionId,
+    };
+  }
+
+  private async syncPortalQueue(
+    tx: Prisma.TransactionClient,
+    before: { id: string; companyId: string; status: JobPostingStatus; title: string; description: string; slug: string; requisitionId: string },
+    updated: { id: string; companyId: string; status: JobPostingStatus; title: string; description: string; slug: string; requisitionId: string }
+  ): Promise<string[]> {
+    if (!this.portalPostings) return [];
+    const warnings: string[] = [];
+    const removed = updated.status === JobPostingStatus.UNPUBLISHED || updated.status === JobPostingStatus.ARCHIVED;
+    if (removed && before.status !== updated.status) {
+      warnings.push(...await this.portalPostings.closeForUnpublishedJob(tx, updated));
+    }
+    if (before.status === JobPostingStatus.PUBLISHED && updated.status === JobPostingStatus.PUBLISHED) {
+      warnings.push(...await this.portalPostings.queueContentUpdate(tx, before, updated));
+    }
+    return warnings;
   }
 
   async syncToBoard(id: string, dto: SyncJobBoardDto, actor: JobPostingActorContext) {
@@ -1252,13 +1324,7 @@ export class JobPostingsService {
   }
 
   private getCareerApplyUrl(slug: string) {
-    const webBaseUrl = String(process.env.WEB_URL || process.env.APP_BASE_URL || '')
-      .trim()
-      .replace(/\/$/, '');
-    if (!webBaseUrl) {
-      throw new BadRequestException('WEB_URL or APP_BASE_URL must be configured for career links');
-    }
-    return `${webBaseUrl}/careers/${slug}`;
+    return buildCareerApplyUrl(slug);
   }
 
   private async resolvePostingBranding(companyId: string, rawBranding: unknown) {

@@ -213,7 +213,7 @@ export class EmployeesController {
 
   @Get('stats')
   @UseGuards(RolesGuard)
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'HR_MANAGER')
   @ApiOperation({ summary: 'Get headcount statistics' })
   @ApiQuery({ name: 'companyId', required: true })
   @ApiResponse({ status: 200, description: 'Headcount statistics' })

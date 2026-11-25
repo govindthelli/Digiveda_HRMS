@@ -95,6 +95,24 @@ export class LocationsController {
     return normalized || undefined;
   }
 
+  @Post(':id/assign-department')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  @ApiOperation({ summary: 'Assign this location to employees in one department' })
+  assignDepartment(
+    @Param('id') id: string,
+    @Body() body: { departmentId?: string },
+    @CurrentUser() user: AuthenticatedUser | null
+  ) {
+    const departmentId = String(body?.departmentId || '').trim();
+    if (!departmentId) throw new BadRequestException('Department is required');
+    return this.locationsService.assignByDepartment(
+      id,
+      this.resolveCompanyId(undefined, user),
+      departmentId
+    );
+  }
+
   @Post()
   @UseGuards(RolesGuard)
   @Roles('SUPER_ADMIN', 'HR_ADMIN')

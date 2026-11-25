@@ -37,6 +37,30 @@ export function resolveTenantScopeCompanyId(user?: AuthenticatedUser): string | 
 }
 
 /**
+ * Fail-closed variant of `resolveTenantScopeCompanyId`.
+ *
+ *  - Returns the caller's company when one resolves.
+ *  - Returns `null` (no scope filter) ONLY for platform super-admins
+ *    (`user.isSuperAdmin === true`, tenant-unbound), the single break-glass.
+ *  - Throws `ForbiddenException(message)` for every other caller with no
+ *    resolved company, including a tenant SUPER_ADMIN role holder and a
+ *    missing user, so a missing scope never means "unscoped".
+ */
+export function requireTenantScopeCompanyId(
+  user: AuthenticatedUser | undefined,
+  message: string
+): string | null {
+  const companyId = resolveTenantScopeCompanyId(user);
+  if (companyId !== null) {
+    return companyId;
+  }
+  if (user?.isSuperAdmin === true) {
+    return null;
+  }
+  throw new ForbiddenException(message);
+}
+
+/**
  * Reconcile a caller-supplied companyId against the actor's own tenant — the
  * canonical fix for "caller-supplied companyId" IDOR and the "omitted param
  * broadens scope to all tenants" bug class.

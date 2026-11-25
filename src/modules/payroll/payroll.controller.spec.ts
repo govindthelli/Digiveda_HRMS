@@ -39,9 +39,9 @@ describe('PayrollController', () => {
     const dto = { companyId: 'company-1', month: 3, year: 2026 } as any;
     service.createPayrollRun.mockResolvedValue({ id: 'run-1' } as any);
 
-    const result = await controller.createPayrollRun(dto);
+    const result = await controller.createPayrollRun(dto, { user: { id: 'user-1' } } as any);
 
-    expect(service.createPayrollRun).toHaveBeenCalledWith(dto);
+    expect(service.createPayrollRun).toHaveBeenCalledWith(dto, 'user-1');
     expect(result).toEqual({ id: 'run-1' });
   });
 
@@ -61,7 +61,9 @@ describe('PayrollController', () => {
     const result = await controller.getMyPayslips({ user: { id: 'user-1' } } as any, 2026);
 
     expect(prisma.employee.findFirst).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
-    expect(service.findEmployeePayslips).toHaveBeenCalledWith('emp-1', 2026);
+    expect(service.findEmployeePayslips).toHaveBeenCalledWith('emp-1', 2026, {
+      releasedOnly: true,
+    });
     expect(result).toEqual([{ id: 'payslip-1' }]);
   });
 

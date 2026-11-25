@@ -97,6 +97,7 @@ export class AttendancePoliciesService {
             ? new Prisma.Decimal(dto.overtimeApprovalThresholdHours)
             : undefined,
         autoEscalationRules: dto.autoEscalationRules as Prisma.InputJsonValue,
+        requireSelfieOnPunch: dto.requireSelfieOnPunch,
       },
       create: {
         companyId: dto.companyId,
@@ -131,6 +132,7 @@ export class AttendancePoliciesService {
             ? new Prisma.Decimal(dto.overtimeApprovalThresholdHours)
             : null,
         autoEscalationRules: dto.autoEscalationRules as Prisma.InputJsonValue,
+        requireSelfieOnPunch: dto.requireSelfieOnPunch ?? false,
       },
     });
   }

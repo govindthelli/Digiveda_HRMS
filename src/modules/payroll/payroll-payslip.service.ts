@@ -122,13 +122,21 @@ type PayrollProcessingJobSnapshot = {
 };
 
 import { PayrollRunService } from './payroll-run.service';
+import { PAYSLIP_RELEASED_RUN_STATUSES } from './payroll-governance';
 
 export abstract class PayrollPayslipService extends PayrollRunService {
-  async findEmployeePayslips(employeeId: string, year?: number) {
+  async findEmployeePayslips(
+    employeeId: string,
+    year?: number,
+    options?: { releasedOnly?: boolean }
+  ) {
     return this.prisma.payslip.findMany({
       where: {
         employeeId,
         ...(year && { year }),
+        ...(options?.releasedOnly && {
+          payrollRun: { status: { in: [...PAYSLIP_RELEASED_RUN_STATUSES] } },
+        }),
       },
       include: {
         payrollRun: { select: { payDate: true } },
@@ -495,6 +503,12 @@ export abstract class PayrollPayslipService extends PayrollRunService {
     }
   ) {
     const run = await this.findPayrollRunById(payrollRunId);
+
+    if (run.status !== PayrollStatus.APPROVED) {
+      throw new BadRequestException(
+        `Bank file can only be generated for an APPROVED payroll run (current status: ${run.status})`
+      );
+    }
 
     if (run.payslips.length === 0) {
       throw new BadRequestException('Cannot generate bank file for payroll run without payslips');

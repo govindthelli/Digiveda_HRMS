@@ -759,28 +759,7 @@ export abstract class PayrollSharedService {
       });
     }
 
-    await this.revertAdvanceRecoveriesInTransaction(tx, payrollRunId);
-
-    await tx.reimbursement.updateMany({
-      where: {
-        paidInPayrollId: payrollRunId,
-      },
-      data: {
-        status: ReimbursementStatus.APPROVED,
-        paidAt: null,
-        paidInPayrollId: null,
-      },
-    });
-
-    await tx.overtimeRequest.updateMany({
-      where: {
-        payoutReference: payrollRunId,
-      },
-      data: {
-        payoutProcessed: false,
-        payoutReference: null,
-      },
-    });
+    await this.revertRunSideEffectsInTransaction(tx, payrollRunId);
 
     await tx.payslip.deleteMany({
       where: { payrollRunId },
@@ -808,10 +787,128 @@ export abstract class PayrollSharedService {
         releasedAt: null,
         approvedAt: null,
         approvedById: null,
+        paidById: null,
+        unlockRequestedById: null,
+        unlockRequestedAt: null,
+        unlockReason: null,
         exceptionSummary: options.exceptionSummary ?? Prisma.JsonNull,
         notes: options.appendNote
           ? [currentRun.notes, options.appendNote].filter(Boolean).join('\n')
           : currentRun.notes,
+      },
+    });
+  }
+
+  /**
+   * Undo everything a processed run wrote outside its own payslips. Must run before the
+   * payslips are deleted: payroll_loan_recoveries cascade-delete with them.
+   */
+  protected async revertRunSideEffectsInTransaction(
+    tx: Prisma.TransactionClient,
+    payrollRunId: string
+  ) {
+    await this.revertAdvanceRecoveriesInTransaction(tx, payrollRunId);
+    await this.revertLoanRecoveriesInTransaction(tx, payrollRunId);
+
+    await tx.reimbursement.updateMany({
+      where: {
+        paidInPayrollId: payrollRunId,
+      },
+      data: {
+        status: ReimbursementStatus.APPROVED,
+        paidAt: null,
+        paidInPayrollId: null,
+      },
+    });
+
+    await tx.overtimeRequest.updateMany({
+      where: {
+        payoutReference: payrollRunId,
+      },
+      data: {
+        payoutProcessed: false,
+        payoutReference: null,
+      },
+    });
+  }
+
+  protected async revertLoanRecoveriesInTransaction(
+    tx: Prisma.TransactionClient,
+    payrollRunId: string
+  ) {
+    const recoveries = await tx.payrollLoanRecovery.findMany({
+      where: { payrollRunId },
+      select: { loanId: true, amount: true },
+    });
+
+    const amountByLoanId = new Map<string, number>();
+    for (const recovery of recoveries) {
+      amountByLoanId.set(
+        recovery.loanId,
+        (amountByLoanId.get(recovery.loanId) ?? 0) + Number(recovery.amount)
+      );
+    }
+
+    for (const [loanId, amount] of amountByLoanId) {
+      const loan = await tx.loan.findUnique({
+        where: { id: loanId },
+        select: { id: true, totalRepaid: true, remainingAmount: true, status: true },
+      });
+      if (!loan) {
+        continue;
+      }
+
+      const nextTotalRepaid = this.roundCurrency(Math.max(0, Number(loan.totalRepaid) - amount));
+      const nextRemaining = this.roundCurrency(Number(loan.remainingAmount) + amount);
+      const repaymentStatuses: LoanStatus[] = [LoanStatus.REPAYING, LoanStatus.CLOSED];
+      const nextStatus = !repaymentStatuses.includes(loan.status)
+        ? loan.status
+        : nextTotalRepaid <= 0
+          ? LoanStatus.DISBURSED
+          : nextRemaining > 0
+            ? LoanStatus.REPAYING
+            : LoanStatus.CLOSED;
+
+      await tx.loan.update({
+        where: { id: loan.id },
+        data: {
+          totalRepaid: nextTotalRepaid,
+          remainingAmount: nextRemaining,
+          status: nextStatus,
+        },
+      });
+    }
+
+    await tx.payrollLoanRecovery.deleteMany({
+      where: { payrollRunId },
+    });
+  }
+
+  protected async writePayrollAudit(
+    client: Prisma.TransactionClient | PrismaService,
+    entry: {
+      companyId: string | null;
+      userId?: string | null;
+      action: string;
+      entityId: string;
+      entityType?: string;
+      oldValue?: Record<string, unknown> | null;
+      newValue?: Record<string, unknown> | null;
+    }
+  ) {
+    await client.auditLog.create({
+      data: {
+        companyId: entry.companyId,
+        userId: entry.userId?.trim() || null,
+        action: entry.action,
+        module: 'PAYROLL',
+        entityId: entry.entityId,
+        entityType: entry.entityType ?? 'PAYROLL_RUN',
+        oldValue: (entry.oldValue ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+        newValue: {
+          ...(entry.newValue ?? {}),
+          at: new Date().toISOString(),
+        } as Prisma.InputJsonValue,
       },
     });
   }

@@ -164,7 +164,14 @@ export class JobApplicationsService {
         orderBy: { createdAt: 'desc' },
         include: {
           candidate: {
-            select: { id: true, firstName: true, lastName: true, email: true, skills: true },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              skills: true,
+              source: true,
+            },
           },
           requisition: {
             select: { id: true, title: true, requisitionCode: true, companyId: true },

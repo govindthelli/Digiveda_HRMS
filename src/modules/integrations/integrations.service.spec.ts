@@ -11,6 +11,7 @@ describe('IntegrationsService', () => {
       update: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
       delete: jest.fn(),
     },
     integrationSyncLog: {
@@ -49,6 +50,80 @@ describe('IntegrationsService', () => {
         },
       } as any)
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('validates job-portal provider mode and Zwayam apiKey', async () => {
+    await expect(
+      service.create({
+        name: 'Zwayam',
+        provider: 'ZWAYAM_AMPLIFY' as any,
+        category: 'JOB_PORTAL' as any,
+        companyId: 'company-1',
+        config: { adapterMode: 'SANDBOX' },
+      } as any)
+    ).rejects.toThrow('apiKey');
+
+    await expect(
+      service.create({
+        name: 'Zwayam',
+        provider: 'ZWAYAM_AMPLIFY' as any,
+        category: 'JOB_PORTAL' as any,
+        companyId: 'company-1',
+        config: { apiKey: 'secret', adapterMode: 'INVALID' },
+      } as any)
+    ).rejects.toThrow('adapterMode');
+  });
+
+  it('exposes LinkedIn and Zwayam job-portal catalog metadata', () => {
+    const providers = service.getAvailableProviders().data;
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'LINKEDIN', category: 'JOB_PORTAL' }),
+        expect.objectContaining({
+          key: 'ZWAYAM_AMPLIFY',
+          category: 'JOB_PORTAL',
+          requiredFields: ['apiKey', 'adapterMode'],
+        }),
+      ])
+    );
+    expect(service.getCategories().data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: 'JOB_PORTAL' })])
+    );
+  });
+
+  it('redacts job-portal apiKey while preserving configured state', () => {
+    const redacted = (service as any).redactIntegrationSecrets({
+      provider: 'ZWAYAM_AMPLIFY',
+      category: 'JOB_PORTAL',
+      config: { apiKey: 'ciphertext', adapterMode: 'SANDBOX' },
+    });
+    expect(redacted.config.apiKey).toEqual({ configured: true });
+    expect(redacted.config.adapterMode).toBe('SANDBOX');
+  });
+
+  it('rejects a second active LinkedIn job-portal integration but not social configs', async () => {
+    prisma.integrationConfig.findFirst.mockResolvedValueOnce({ id: 'existing' });
+    await expect(
+      service.create({
+        name: 'LinkedIn Feed 2',
+        provider: 'LINKEDIN' as any,
+        category: 'JOB_PORTAL' as any,
+        companyId: 'company-1',
+        config: { adapterMode: 'PRODUCTION' },
+      } as any)
+    ).rejects.toThrow('Only one active LinkedIn');
+
+    prisma.integrationConfig.findFirst.mockResolvedValueOnce(null);
+    prisma.integrationConfig.create.mockResolvedValue({ id: 'social' });
+    await expect(
+      service.create({
+        name: 'LinkedIn Social',
+        provider: 'CUSTOM' as any,
+        category: 'COMMUNICATION' as any,
+        companyId: 'company-1',
+        config: { baseUrl: 'https://social.example.test' },
+      } as any)
+    ).resolves.toEqual(expect.objectContaining({ message: 'Integration created successfully' }));
   });
 
   it('creates integration with pending setup status', async () => {

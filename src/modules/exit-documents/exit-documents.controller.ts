@@ -17,7 +17,11 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { resolveTenantScopeCompanyId } from '../../common/utils/tenant-scope.util';
-import { ExitDocumentsService, ExitDocumentActorContext } from './exit-documents.service';
+import {
+  ExitDocumentsService,
+  ExitDocumentActorContext,
+  toExitDocumentActorContext,
+} from './exit-documents.service';
 import {
   CreateExitDocumentDto,
   UpdateExitDocumentDto,
@@ -211,16 +215,6 @@ export class ExitDocumentsController {
    * URLs for exit-document artifacts (mirrors the letters controller).
    */
   private toActorContext(user?: AuthenticatedUser): ExitDocumentActorContext {
-    const companyId =
-      (typeof user?.activeCompanyId === 'string' && user.activeCompanyId) ||
-      (typeof user?.employee?.companyId === 'string' && user.employee.companyId) ||
-      (typeof user?.companyId === 'string' && user.companyId) ||
-      undefined;
-
-    return {
-      userId: typeof user?.id === 'string' ? user.id : undefined,
-      companyId: companyId || undefined,
-      sessionId: typeof user?.sessionId === 'string' ? user.sessionId : undefined,
-    };
+    return toExitDocumentActorContext(user);
   }
 }

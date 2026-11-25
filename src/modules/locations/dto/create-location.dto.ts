@@ -95,6 +95,20 @@ export class CreateLocationDto {
   longitude?: number;
 
   @ApiPropertyOptional({
+    description:
+      'When false, GPS punches skip the geo-fence for this office. Default true; the only safe way to allow punches without coordinates.',
+    default: true,
+  })
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === ''
+      ? undefined
+      : value === true || value === 'true' || value === '1'
+  )
+  @IsBoolean({ message: 'Geo-fence enabled flag must be a boolean' })
+  @IsOptional()
+  geoFenceEnabled?: boolean;
+
+  @ApiPropertyOptional({
     example: 100,
     description: 'Geo-fence radius in meters',
     minimum: 50,

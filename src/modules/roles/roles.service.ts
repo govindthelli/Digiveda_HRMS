@@ -24,7 +24,7 @@ export class RolesService {
   constructor(private prisma: PrismaService) {}
 
   async create(createRoleDto: CreateRoleDto, actor: RoleActor = {}) {
-    const { name, code, description, permissionIds } = createRoleDto;
+    const { name, code, description, permissionIds, permissionScopes } = createRoleDto;
     const companyId = this.requireWritableCompanyId(actor);
 
     // Check if role code already exists
@@ -55,7 +55,9 @@ export class RolesService {
         });
 
         if (permissionIds !== undefined) {
-          await this.replaceRolePermissions(tx, createdRole.id, permissionIds, actor);
+          await this.replaceRolePermissions(tx, createdRole.id, permissionIds, actor, {
+            permissionScopes,
+          });
         }
 
         return createdRole;
@@ -155,7 +157,7 @@ export class RolesService {
       }
     }
 
-    const { permissionIds, ...roleData } = updateRoleDto;
+    const { permissionIds, permissionScopes, ...roleData } = updateRoleDto;
 
     try {
       await this.prisma.$transaction(async tx => {
@@ -171,7 +173,7 @@ export class RolesService {
         }
 
         if (permissionIds !== undefined) {
-          await this.replaceRolePermissions(tx, id, permissionIds, actor);
+          await this.replaceRolePermissions(tx, id, permissionIds, actor, { permissionScopes });
         }
       });
     } catch (error) {
@@ -233,7 +235,13 @@ export class RolesService {
   ) {
     await this.prisma.$transaction(async tx => {
       await this.requireMutableRole(id, actor, undefined, tx);
-      await this.replaceRolePermissions(tx, id, assignPermissionsDto.permissionIds, actor);
+      await this.replaceRolePermissions(
+        tx,
+        id,
+        assignPermissionsDto.permissionIds,
+        actor,
+        assignPermissionsDto
+      );
     });
 
     return this.findOne(id, actor);
@@ -243,7 +251,11 @@ export class RolesService {
     tx: Prisma.TransactionClient | PrismaService,
     roleId: string,
     permissionIds: string[],
-    actor: RoleActor
+    actor: RoleActor,
+    scopeSource?: {
+      grants?: Array<{ permissionId: string; scope?: string }>;
+      permissionScopes?: Record<string, string>;
+    }
   ) {
     const uniquePermissionIds = Array.from(new Set(permissionIds));
     if (uniquePermissionIds.length > 0) {
@@ -270,10 +282,26 @@ export class RolesService {
       return;
     }
 
+    const scopeByPermission = new Map<string, string>();
+    for (const grant of scopeSource?.grants || []) {
+      if (grant.permissionId && grant.scope) {
+        scopeByPermission.set(grant.permissionId, grant.scope);
+      }
+    }
+    for (const [permissionId, scope] of Object.entries(scopeSource?.permissionScopes || {})) {
+      scopeByPermission.set(permissionId, scope);
+    }
+
     await tx.rolePermission.createMany({
       data: uniquePermissionIds.map(permissionId => ({
         roleId,
         permissionId,
+        scope: (scopeByPermission.get(permissionId) || 'COMPANY') as
+          | 'OWN'
+          | 'TEAM'
+          | 'DEPARTMENT'
+          | 'LOCATION'
+          | 'COMPANY',
       })),
     });
   }
@@ -441,5 +469,119 @@ export class RolesService {
     return {
       OR: [{ companyId }, { companyId: null, isSystem: true }],
     };
+  }
+
+  async listRoleAssignments(actor: RoleActor = {}) {
+    const companyId = this.requireWritableCompanyId(actor);
+    return this.prisma.userRoleAssignment.findMany({
+      where: { companyId },
+      include: {
+        user: { select: { id: true, email: true } },
+        role: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  }
+
+  async assignExtraRole(
+    dto: {
+      userId: string;
+      roleId: string;
+      startsAt?: string;
+      endsAt?: string;
+      reason?: string;
+    },
+    actor: RoleActor = {}
+  ) {
+    const companyId = this.requireWritableCompanyId(actor);
+    await this.requireMutableRole(dto.roleId, actor);
+    const user = await this.prisma.user.findFirst({
+      where: { id: dto.userId, ...(companyId ? { companyId } : {}) },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    return this.prisma.userRoleAssignment.create({
+      data: {
+        userId: dto.userId,
+        roleId: dto.roleId,
+        companyId,
+        startsAt: dto.startsAt ? new Date(dto.startsAt) : new Date(),
+        endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
+        assignedById: actor.id,
+        reason: dto.reason,
+      },
+    });
+  }
+
+  async revokeExtraRole(assignmentId: string, actor: RoleActor = {}) {
+    const companyId = this.requireWritableCompanyId(actor);
+    const assignment = await this.prisma.userRoleAssignment.findFirst({
+      where: { id: assignmentId, companyId },
+    });
+    if (!assignment) {
+      throw new NotFoundException('Role assignment not found');
+    }
+    return this.prisma.userRoleAssignment.update({
+      where: { id: assignmentId },
+      data: { isActive: false, endsAt: new Date() },
+    });
+  }
+
+  async listDelegations(actor: RoleActor = {}) {
+    const companyId = this.requireWritableCompanyId(actor);
+    return this.prisma.roleDelegation.findMany({
+      where: { companyId },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  }
+
+  async createDelegation(
+    dto: {
+      granteeUserId: string;
+      roleId?: string;
+      permissionId?: string;
+      startsAt: string;
+      endsAt: string;
+      reason?: string;
+    },
+    actor: RoleActor = {}
+  ) {
+    const companyId = this.requireWritableCompanyId(actor);
+    if (!dto.roleId && !dto.permissionId) {
+      throw new BadRequestException('roleId or permissionId is required');
+    }
+    if (!actor.id) {
+      throw new BadRequestException('Actor is required');
+    }
+    return this.prisma.roleDelegation.create({
+      data: {
+        grantorUserId: actor.id,
+        granteeUserId: dto.granteeUserId,
+        roleId: dto.roleId,
+        permissionId: dto.permissionId,
+        companyId,
+        startsAt: new Date(dto.startsAt),
+        endsAt: new Date(dto.endsAt),
+        reason: dto.reason,
+      },
+    });
+  }
+
+  async revokeDelegation(delegationId: string, actor: RoleActor = {}) {
+    const companyId = this.requireWritableCompanyId(actor);
+    const delegation = await this.prisma.roleDelegation.findFirst({
+      where: { id: delegationId, companyId },
+    });
+    if (!delegation) {
+      throw new NotFoundException('Delegation not found');
+    }
+    return this.prisma.roleDelegation.update({
+      where: { id: delegationId },
+      data: { isActive: false },
+    });
   }
 }

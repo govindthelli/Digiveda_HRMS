@@ -20,7 +20,7 @@ import {
   ProjectTaskStatus,
   TimesheetEntryStatus,
 } from '@prisma/client';
-import { CurrentUser, Roles } from '../../common/decorators';
+import { CurrentUser, Roles, RequirePermission } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import {
@@ -51,6 +51,17 @@ import {
 } from './dto';
 import { ProjectsActorContext, ProjectsService } from './projects.service';
 
+const PROJECT_MEMBER_ROLES = [
+  'EMPLOYEE',
+  'MANAGER',
+  'HR_MANAGER',
+  'HR_ADMIN',
+  'SUPER_ADMIN',
+] as const;
+const PROJECT_SETUP_ROLES = ['MANAGER', 'HR_ADMIN', 'SUPER_ADMIN'] as const;
+const TIMESHEET_REVIEW_ROLES = ['MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN'] as const;
+const PROJECT_REPORT_ROLES = ['MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN'] as const;
+
 @ApiTags('Projects & Timesheets')
 @ApiBearerAuth()
 @UseGuards(RolesGuard)
@@ -59,7 +70,7 @@ export class ProjectsController {
   constructor(private readonly service: ProjectsService) {}
 
   @Post()
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Create project' })
   createProject(@Body() dto: CreateProjectDto, @CurrentUser() user: AuthenticatedUser | null) {
     return this.service.createProject({
@@ -69,7 +80,7 @@ export class ProjectsController {
   }
 
   @Get()
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List projects' })
   @ApiQuery({ name: 'companyId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: ProjectLifecycleStatus })
@@ -82,28 +93,30 @@ export class ProjectsController {
     @Query('page', new ParseIntPipe({ optional: true })) page?: number,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number
   ) {
+    const companyId = this.resolveCompanyId(requestedCompanyId, user ?? null);
     return this.service.findProjects(
-      this.resolveCompanyId(requestedCompanyId, user ?? null),
+      companyId,
       status,
-      this.toPagination(page, limit)
+      this.toPagination(page, limit),
+      this.toActorContext(user ?? null, companyId)
     );
   }
 
   @Get('hierarchy')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Project hierarchy tree' })
   @ApiQuery({ name: 'companyId', required: false })
   getProjectHierarchy(
     @Query('companyId') requestedCompanyId: string | undefined,
     @CurrentUser() user?: AuthenticatedUser | null
   ) {
-    return this.service.findProjectHierarchy(
-      this.resolveCompanyId(requestedCompanyId, user ?? null)
-    );
+    const companyId = this.resolveCompanyId(requestedCompanyId, user ?? null);
+    return this.service.findProjectHierarchy(companyId, this.toActorContext(user ?? null, companyId));
   }
 
   @Post(':projectId/tasks')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
+  @RequirePermission('project.assignment.create')
   @ApiOperation({ summary: 'Create project task' })
   createProjectTask(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -117,7 +130,7 @@ export class ProjectsController {
   }
 
   @Get(':projectId/tasks')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List project tasks' })
   @ApiQuery({ name: 'status', required: false, enum: ProjectTaskStatus })
   @ApiQuery({ name: 'assigneeEmployeeId', required: false })
@@ -141,7 +154,7 @@ export class ProjectsController {
   }
 
   @Patch(':projectId/tasks/:taskId')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Update project task' })
   updateProjectTask(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -153,7 +166,7 @@ export class ProjectsController {
   }
 
   @Post(':projectId/milestones')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Create project milestone' })
   createProjectMilestone(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -167,7 +180,7 @@ export class ProjectsController {
   }
 
   @Get(':projectId/milestones')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List project milestones' })
   @ApiQuery({ name: 'status', required: false, enum: ProjectMilestoneStatus })
   @ApiQuery({ name: 'page', required: false, type: Number })
@@ -188,7 +201,7 @@ export class ProjectsController {
   }
 
   @Patch(':projectId/milestones/:milestoneId')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Update project milestone' })
   updateProjectMilestone(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -205,7 +218,7 @@ export class ProjectsController {
   }
 
   @Post(':projectId/resources')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Create project resource allocation' })
   createProjectResourceAllocation(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -219,7 +232,7 @@ export class ProjectsController {
   }
 
   @Get(':projectId/resources')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List project resource allocations' })
   @ApiQuery({ name: 'status', required: false, enum: ProjectResourceStatus })
   @ApiQuery({ name: 'page', required: false, type: Number })
@@ -240,7 +253,7 @@ export class ProjectsController {
   }
 
   @Patch(':projectId/resources/:allocationId')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Update project resource allocation' })
   updateProjectResourceAllocation(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -257,7 +270,7 @@ export class ProjectsController {
   }
 
   @Post(':projectId/budget-allocations')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Create project budget allocation' })
   createProjectBudgetAllocation(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -271,7 +284,7 @@ export class ProjectsController {
   }
 
   @Get(':projectId/budget-allocations')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List project budget allocations' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
@@ -289,7 +302,7 @@ export class ProjectsController {
   }
 
   @Patch(':projectId/budget-allocations/:allocationId')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Update project budget allocation' })
   updateProjectBudgetAllocation(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -306,7 +319,7 @@ export class ProjectsController {
   }
 
   @Get(':projectId/tracking')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Project tracking summary' })
   getProjectTracking(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -316,7 +329,7 @@ export class ProjectsController {
   }
 
   @Post('timesheets')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Create timesheet entry' })
   createTimesheetEntry(
     @Body() dto: CreateTimesheetEntryDto,
@@ -333,7 +346,7 @@ export class ProjectsController {
   }
 
   @Post('timesheets/weekly')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Create weekly timesheet entries atomically' })
   createWeeklyTimesheetEntries(
     @Body() dto: CreateWeeklyTimesheetEntriesDto,
@@ -350,7 +363,7 @@ export class ProjectsController {
   }
 
   @Get('timesheets/list')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List timesheet entries' })
   @ApiQuery({ name: 'companyId', required: false })
   @ApiQuery({ name: 'employeeId', required: false })
@@ -379,7 +392,7 @@ export class ProjectsController {
   }
 
   @Patch('timesheets/:id')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Update timesheet entry' })
   updateTimesheetEntry(
     @Param('id', ParseUUIDPipe) id: string,
@@ -390,7 +403,7 @@ export class ProjectsController {
   }
 
   @Post('timesheets/:id/submit')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Submit a draft/rejected timesheet entry for approval' })
   submitTimesheetEntry(
     @Param('id', ParseUUIDPipe) id: string,
@@ -401,7 +414,7 @@ export class ProjectsController {
   }
 
   @Post('timesheets/:id/review')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...TIMESHEET_REVIEW_ROLES)
   @ApiOperation({ summary: 'Approve/reject/request revision for a submitted timesheet entry' })
   reviewTimesheetEntry(
     @Param('id', ParseUUIDPipe) id: string,
@@ -412,7 +425,7 @@ export class ProjectsController {
   }
 
   @Post('timesheets/timer/start')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Start timesheet timer' })
   startTimer(@Body() dto: StartTimesheetTimerDto, @CurrentUser() user: AuthenticatedUser | null) {
     const companyId = this.resolveCompanyId(dto.companyId, user);
@@ -426,14 +439,14 @@ export class ProjectsController {
   }
 
   @Post('timesheets/timer/stop')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Stop timesheet timer and create draft entry' })
   stopTimer(@Body() dto: StopTimesheetTimerDto, @CurrentUser() user: AuthenticatedUser | null) {
     return this.service.stopTimer(dto, this.toActorContext(user));
   }
 
   @Post('timesheets/copy-previous-week')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Copy previous week timesheets into current week as drafts' })
   copyPreviousWeek(
     @Body() dto: CopyPreviousWeekDto,
@@ -450,14 +463,14 @@ export class ProjectsController {
   }
 
   @Post('timesheets/lock-periods')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Create timesheet lock period' })
   createTimesheetLockPeriod(@Body() dto: CreateTimesheetLockPeriodDto) {
     return this.service.createTimesheetLockPeriod(dto);
   }
 
   @Get('timesheets/lock-periods')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List timesheet lock periods' })
   @ApiQuery({ name: 'companyId', required: true })
   @ApiQuery({ name: 'isLocked', required: false, type: Boolean })
@@ -477,7 +490,7 @@ export class ProjectsController {
   }
 
   @Patch('timesheets/lock-periods/:id')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Update timesheet lock period' })
   updateTimesheetLockPeriod(
     @Param('id', ParseUUIDPipe) id: string,
@@ -487,7 +500,7 @@ export class ProjectsController {
   }
 
   @Post('timesheets/favorites')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Create timesheet favorite template' })
   createTimesheetFavorite(
     @Body() dto: CreateTimesheetFavoriteDto,
@@ -504,7 +517,7 @@ export class ProjectsController {
   }
 
   @Get('timesheets/favorites')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List timesheet favorite templates' })
   @ApiQuery({ name: 'companyId', required: false })
   @ApiQuery({ name: 'employeeId', required: false })
@@ -530,7 +543,7 @@ export class ProjectsController {
   }
 
   @Patch('timesheets/favorites/:id')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Update timesheet favorite template' })
   updateTimesheetFavorite(
     @Param('id', ParseUUIDPipe) id: string,
@@ -541,7 +554,7 @@ export class ProjectsController {
   }
 
   @Get('timesheets/compliance')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Timesheet compliance summary for current month' })
   @ApiQuery({ name: 'companyId', required: false })
   @ApiQuery({ name: 'employeeId', required: false })
@@ -562,7 +575,7 @@ export class ProjectsController {
   }
 
   @Get('reports/project-time-analysis')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_REPORT_ROLES)
   @ApiOperation({ summary: 'Project time analysis report' })
   getProjectTimeAnalysis(
     @Query() query: TimesheetReportQueryDto,
@@ -579,7 +592,7 @@ export class ProjectsController {
   }
 
   @Get('reports/resource-utilization')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_REPORT_ROLES)
   @ApiOperation({ summary: 'Resource utilization report' })
   getResourceUtilizationReport(
     @Query() query: TimesheetReportQueryDto,
@@ -596,7 +609,7 @@ export class ProjectsController {
   }
 
   @Get('reports/billing')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_REPORT_ROLES)
   @ApiOperation({ summary: 'Billing report' })
   getBillingReport(
     @Query() query: TimesheetReportQueryDto,
@@ -613,7 +626,7 @@ export class ProjectsController {
   }
 
   @Get('dashboard/summary')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Projects and timesheets dashboard summary' })
   @ApiQuery({ name: 'companyId', required: false })
   getDashboard(
@@ -625,7 +638,7 @@ export class ProjectsController {
   }
 
   @Get(':id')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'Get project by ID' })
   findProjectById(
     @Param('id', ParseUUIDPipe) id: string,
@@ -635,7 +648,7 @@ export class ProjectsController {
   }
 
   @Patch(':id')
-  @Roles('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Update project' })
   updateProject(
     @Param('id', ParseUUIDPipe) id: string,
@@ -711,6 +724,7 @@ export class ProjectsController {
       companyId:
         companyId || String(user?.employee?.companyId || user?.companyId || '').trim() || undefined,
       employeeId: this.actorEmployeeId(user),
+      userId: user?.id,
       roleCode: this.roleCodeFor(user),
       isSuperAdmin: this.isSuperAdmin(user),
     };

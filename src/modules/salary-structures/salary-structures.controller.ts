@@ -42,8 +42,8 @@ export class SalaryStructuresController {
   @Post('components')
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Create a new salary component' })
-  createComponent(@Body() dto: CreateSalaryComponentDto) {
-    return this.service.createComponent(dto);
+  createComponent(@Body() dto: CreateSalaryComponentDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.createComponent(dto, user?.id);
   }
 
   @Get('components')
@@ -68,15 +68,19 @@ export class SalaryStructuresController {
   @Put('components/:id')
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Update a salary component' })
-  updateComponent(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSalaryComponentDto) {
-    return this.service.updateComponent(id, dto);
+  updateComponent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSalaryComponentDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.service.updateComponent(id, dto, user?.id);
   }
 
   @Delete('components/:id')
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Delete (soft) a salary component' })
-  deleteComponent(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.deleteComponent(id);
+  deleteComponent(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.deleteComponent(id, user?.id);
   }
 
   // ============================================
@@ -86,8 +90,8 @@ export class SalaryStructuresController {
   @Post('structures')
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Create a new salary structure' })
-  createStructure(@Body() dto: CreateSalaryStructureDto) {
-    return this.service.createStructure(dto);
+  createStructure(@Body() dto: CreateSalaryStructureDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.createStructure(dto, user?.id);
   }
 
   @Get('structures')
@@ -112,15 +116,19 @@ export class SalaryStructuresController {
   @Put('structures/:id')
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Update a salary structure' })
-  updateStructure(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSalaryStructureDto) {
-    return this.service.updateStructure(id, dto);
+  updateStructure(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSalaryStructureDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.service.updateStructure(id, dto, user?.id);
   }
 
   @Delete('structures/:id')
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Delete (soft) a salary structure' })
-  deleteStructure(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.deleteStructure(id);
+  deleteStructure(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.deleteStructure(id, user?.id);
   }
 
   // ============================================
@@ -132,9 +140,10 @@ export class SalaryStructuresController {
   @ApiOperation({ summary: 'Add a component to a salary structure' })
   addComponentToStructure(
     @Param('id', ParseUUIDPipe) structureId: string,
-    @Body() dto: AddStructureComponentDto
+    @Body() dto: AddStructureComponentDto,
+    @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.service.addComponentToStructure(structureId, dto);
+    return this.service.addComponentToStructure(structureId, dto, user?.id);
   }
 
   @Put('structures/:structureId/components/:componentId')
@@ -143,9 +152,10 @@ export class SalaryStructuresController {
   updateStructureComponent(
     @Param('structureId', ParseUUIDPipe) structureId: string,
     @Param('componentId', ParseUUIDPipe) componentId: string,
-    @Body() dto: AddStructureComponentDto
+    @Body() dto: AddStructureComponentDto,
+    @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.service.updateStructureComponent(structureId, componentId, dto);
+    return this.service.updateStructureComponent(structureId, componentId, dto, user?.id);
   }
 
   @Delete('structures/:structureId/components/:componentId')
@@ -153,9 +163,10 @@ export class SalaryStructuresController {
   @ApiOperation({ summary: 'Remove a component from a salary structure' })
   removeComponentFromStructure(
     @Param('structureId', ParseUUIDPipe) structureId: string,
-    @Param('componentId', ParseUUIDPipe) componentId: string
+    @Param('componentId', ParseUUIDPipe) componentId: string,
+    @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.service.removeComponentFromStructure(structureId, componentId);
+    return this.service.removeComponentFromStructure(structureId, componentId, user?.id);
   }
 
   // ============================================
@@ -166,7 +177,7 @@ export class SalaryStructuresController {
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
   @ApiOperation({ summary: 'Assign or update salary for an employee' })
   assignSalary(@Body() dto: AssignEmployeeSalaryDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.service.assignSalary(dto, resolveTenantScopeCompanyId(user));
+    return this.service.assignSalary(dto, resolveTenantScopeCompanyId(user), user?.id);
   }
 
   @Get('employee-salary')
@@ -219,7 +230,12 @@ export class SalaryStructuresController {
     @Body() dto: UpdateEmployeeSalaryDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.service.updateEmployeeSalary(id, dto, resolveTenantScopeCompanyId(user));
+    return this.service.updateEmployeeSalary(
+      id,
+      dto,
+      resolveTenantScopeCompanyId(user),
+      user?.id
+    );
   }
 
   // ============================================

@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { DomainEventsService } from '../notifications/domain-events.service';
 import { PrismaService } from '../../common/prisma';
 import { OneOnOneTalkingPointSource, Prisma } from '@prisma/client';
 import { assertRecordInTenant } from '../../common/utils/tenant-scope.util';
@@ -25,7 +27,10 @@ interface OneOnOneActor {
 
 @Injectable()
 export class OneOnOnesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly domainEvents?: DomainEventsService
+  ) {}
 
   /**
    * A one-on-one meeting carries the manager's confidential `privateNotes`. The
@@ -280,6 +285,30 @@ export class OneOnOnesService {
     });
 
     await this.createStructuredTalkingPoints(meeting.id, dto, agendaTemplate);
+    if (this.domainEvents) {
+      const companyId = (
+        await this.prisma.employee.findUnique({
+          where: { id: dto.employeeId },
+          select: { companyId: true },
+        })
+      )?.companyId;
+      if (companyId) {
+        await this.domainEvents.enqueue(this.prisma, {
+          companyId,
+          eventKey: 'one_on_one.scheduled',
+          idempotencyKey: `one_on_one.scheduled:${meeting.id}`,
+          payload: {
+            recipientEmployeeIds: [dto.employeeId],
+            actorEmployeeId: managerId,
+            entityType: 'one_on_one',
+            entityId: meeting.id,
+            link: '/performance/one-on-ones',
+            variables: { title: meeting.title || 'One-on-one meeting' },
+          },
+        });
+        this.domainEvents.kick();
+      }
+    }
     return meeting;
   }
 
@@ -542,8 +571,8 @@ export class OneOnOnesService {
     });
   }
 
-  async getTalkingPoints(meetingId: string, companyId?: string | null) {
-    await this.findOne(meetingId, companyId);
+  async getTalkingPoints(meetingId: string, companyId?: string | null, actor?: OneOnOneActor) {
+    await this.findOne(meetingId, companyId, actor);
     return this.prisma.oneOnOneTalkingPoint.findMany({
       where: { meetingId },
       orderBy: { createdAt: 'asc' },
@@ -579,8 +608,12 @@ export class OneOnOnesService {
     });
   }
 
-  async getFeedbackDiscussions(meetingId: string, companyId?: string | null) {
-    await this.findOne(meetingId, companyId);
+  async getFeedbackDiscussions(
+    meetingId: string,
+    companyId?: string | null,
+    actor?: OneOnOneActor
+  ) {
+    await this.findOne(meetingId, companyId, actor);
     return this.prisma.oneOnOneFeedbackDiscussion.findMany({
       where: { meetingId },
       include: { feedback: true },
@@ -656,8 +689,8 @@ export class OneOnOnesService {
     });
   }
 
-  async getCalendarEvent(id: string, companyId?: string | null) {
-    const meeting = await this.findOne(id, companyId);
+  async getCalendarEvent(id: string, companyId?: string | null, actor?: OneOnOneActor) {
+    const meeting = await this.findOne(id, companyId, actor);
 
     const startDate = new Date(meeting.scheduledAt);
     const endDate = new Date(startDate);

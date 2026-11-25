@@ -43,12 +43,15 @@ import {
   UpdateTimesheetLockPeriodDto,
 } from './dto';
 import { getRequiredNumberEnv } from '../../config/env.util';
+import { Optional } from '@nestjs/common';
+import { DomainEventsService } from '../notifications/domain-events.service';
 
 type NumericLike = Prisma.Decimal | number | string | null | undefined;
 
 export type ProjectsActorContext = {
   companyId?: string;
   employeeId?: string;
+  userId?: string;
   roleCode?: string | null;
   isSuperAdmin?: boolean;
 };
@@ -69,7 +72,10 @@ export class ProjectsService {
   private static readonly MAX_LIST_TAKE = 200;
   private static readonly MAX_REPORT_ROWS = 50000;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly domainEvents?: DomainEventsService
+  ) {}
 
   /**
    * Resolve { skip, take } for a list query. Always returns a bounded `take`: an explicit
@@ -129,16 +135,112 @@ export class ProjectsService {
       return true;
     }
 
+    return this.normalizeRoleCode(actor) === 'HR_ADMIN';
+  }
+
+  private isTeamTimesheetReviewer(actor?: ProjectsActorContext): boolean {
     const roleCode = this.normalizeRoleCode(actor);
-    return roleCode === 'HR_ADMIN' || roleCode === 'HR_MANAGER';
+    return roleCode === 'MANAGER' || roleCode === 'HR_MANAGER';
   }
 
   private canViewCompanyWideTimesheetData(actor?: ProjectsActorContext): boolean {
-    if (this.isPrivilegedProjectsActor(actor)) {
-      return true;
+    return this.isPrivilegedProjectsActor(actor);
+  }
+
+  private canSeeAllCompanyProjects(actor?: ProjectsActorContext): boolean {
+    return (
+      this.canViewCompanyWideTimesheetData(actor) || this.normalizeRoleCode(actor) === 'MANAGER'
+    );
+  }
+
+  private async resolveVisibleProjectWhere(
+    companyId: string,
+    actor?: ProjectsActorContext
+  ): Promise<{
+    companyId: string;
+    OR?: Array<Record<string, unknown>>;
+  }> {
+    if (!actor || this.canSeeAllCompanyProjects(actor)) {
+      return { companyId };
     }
 
-    return this.normalizeRoleCode(actor) === 'MANAGER';
+    const actorEmployeeId = String(actor.employeeId || '').trim();
+    if (!actorEmployeeId) {
+      return {
+        companyId,
+        OR: [{ id: { in: [] as string[] } }],
+      };
+    }
+
+    if (this.isTeamTimesheetReviewer(actor)) {
+      const teamIds = await this.listTeamEmployeeIds(companyId, actorEmployeeId);
+      return {
+        companyId,
+        OR: [
+          { managerEmployeeId: actorEmployeeId },
+          { resourceAllocations: { some: { employeeId: { in: teamIds } } } },
+          { timesheets: { some: { employeeId: { in: teamIds } } } },
+        ],
+      };
+    }
+
+    return {
+      companyId,
+      OR: [
+        { resourceAllocations: { some: { employeeId: actorEmployeeId } } },
+        { timesheets: { some: { employeeId: actorEmployeeId } } },
+      ],
+    };
+  }
+
+  private async listTeamEmployeeIds(
+    companyId: string,
+    managerEmployeeId: string
+  ): Promise<string[]> {
+    const reportees = await this.prisma.employee.findMany({
+      where: { companyId, reportingManagerId: managerEmployeeId },
+      select: { id: true },
+    });
+    return [managerEmployeeId, ...reportees.map(row => row.id)];
+  }
+
+  private async resolveTimesheetEmployeeWhere(
+    requestedEmployeeId: string | undefined,
+    actor: ProjectsActorContext | undefined,
+    companyId: string
+  ): Promise<{ employeeId?: string | { in: string[] } }> {
+    const normalizedRequested = String(requestedEmployeeId || '').trim() || undefined;
+    if (!actor) {
+      return normalizedRequested ? { employeeId: normalizedRequested } : {};
+    }
+
+    if (this.canViewCompanyWideTimesheetData(actor)) {
+      return normalizedRequested ? { employeeId: normalizedRequested } : {};
+    }
+
+    if (this.isTeamTimesheetReviewer(actor)) {
+      const actorEmployeeId = this.requireActorEmployeeId(
+        actor,
+        'Employee profile is required to access team timesheet records'
+      );
+      const teamIds = await this.listTeamEmployeeIds(companyId, actorEmployeeId);
+      if (normalizedRequested) {
+        if (!teamIds.includes(normalizedRequested)) {
+          throw new ForbiddenException('You can only access timesheet records for your team');
+        }
+        return { employeeId: normalizedRequested };
+      }
+      return { employeeId: { in: teamIds } };
+    }
+
+    const actorEmployeeId = this.requireActorEmployeeId(
+      actor,
+      'Employee profile is required to access your timesheet records'
+    );
+    if (normalizedRequested && normalizedRequested !== actorEmployeeId) {
+      throw new ForbiddenException('You can only access your own timesheet records');
+    }
+    return { employeeId: actorEmployeeId };
   }
 
   private requireActorEmployeeId(
@@ -199,27 +301,10 @@ export class ProjectsService {
     return actorEmployeeId;
   }
 
-  private resolveEmployeeFilter(
-    requestedEmployeeId: string | undefined,
-    actor?: ProjectsActorContext
-  ): string | undefined {
-    const normalizedRequested = String(requestedEmployeeId || '').trim() || undefined;
-    if (!actor) {
-      return normalizedRequested;
-    }
-
-    if (this.canViewCompanyWideTimesheetData(actor)) {
-      return normalizedRequested;
-    }
-
-    const actorEmployeeId = this.requireActorEmployeeId(
-      actor,
-      'Employee profile is required to access your timesheet records'
-    );
-    if (normalizedRequested && normalizedRequested !== actorEmployeeId) {
-      throw new ForbiddenException('You can only access your own timesheet records');
-    }
-    return actorEmployeeId;
+  private employeeIdWhere(
+    clause: { employeeId?: string | { in: string[] } }
+  ): { employeeId?: string | { in: string[] } } {
+    return clause.employeeId ? { employeeId: clause.employeeId } : {};
   }
 
   private ensureTimesheetEntryAccess(
@@ -615,12 +700,15 @@ export class ProjectsService {
   async findProjects(
     companyId: string,
     status?: ProjectLifecycleStatus,
-    pagination?: PaginationInput
+    pagination?: PaginationInput,
+    actor?: ProjectsActorContext
   ) {
+    this.assertCompanyAccess(companyId, actor);
     const { skip, take } = this.resolveListBounds(pagination);
+    const visibilityWhere = await this.resolveVisibleProjectWhere(companyId, actor);
     return this.prisma.project.findMany({
       where: {
-        companyId,
+        ...visibilityWhere,
         ...(status ? { status } : {}),
       },
       include: {
@@ -640,9 +728,11 @@ export class ProjectsService {
     });
   }
 
-  async findProjectHierarchy(companyId: string) {
+  async findProjectHierarchy(companyId: string, actor?: ProjectsActorContext) {
+    this.assertCompanyAccess(companyId, actor);
+    const visibilityWhere = await this.resolveVisibleProjectWhere(companyId, actor);
     const projects = await this.prisma.project.findMany({
-      where: { companyId },
+      where: visibilityWhere,
       orderBy: [{ name: 'asc' }],
     });
 
@@ -760,6 +850,21 @@ export class ProjectsService {
     });
 
     await this.syncProjectAggregates(projectId);
+    if (this.domainEvents && task.assigneeEmployeeId && task.companyId) {
+      await this.domainEvents.enqueue(this.prisma, {
+        companyId: task.companyId,
+        eventKey: 'project.assigned',
+        idempotencyKey: `project.assigned:${task.id}:${task.assigneeEmployeeId}`,
+        payload: {
+          recipientEmployeeIds: [task.assigneeEmployeeId],
+          entityType: 'project_task',
+          entityId: task.id,
+          link: '/projects',
+          variables: { title: task.title },
+        },
+      });
+      this.domainEvents.kick();
+    }
     return task;
   }
 
@@ -1329,12 +1434,12 @@ export class ProjectsService {
     pagination?: PaginationInput
   ) {
     this.assertCompanyAccess(companyId, actor);
-    const scopedEmployeeId = this.resolveEmployeeFilter(employeeId, actor);
+    const employeeWhere = await this.resolveTimesheetEmployeeWhere(employeeId, actor, companyId);
     const { skip, take } = this.resolveListBounds(pagination);
     return this.prisma.timesheetEntry.findMany({
       where: {
         companyId,
-        ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+        ...this.employeeIdWhere(employeeWhere),
         ...(status ? { status } : {}),
         ...(projectId ? { projectId } : {}),
       },
@@ -1715,7 +1820,18 @@ export class ProjectsService {
       throw new NotFoundException('Timesheet entry not found');
     }
     this.assertCompanyAccess(entry.companyId, actor);
-    if (!this.canViewCompanyWideTimesheetData(actor)) {
+    if (this.canViewCompanyWideTimesheetData(actor)) {
+      // Company HR/admin may review anyone except themselves (checked below).
+    } else if (this.isTeamTimesheetReviewer(actor)) {
+      const actorEmployeeId = this.requireActorEmployeeId(
+        actor,
+        'Employee profile is required to review timesheet entries'
+      );
+      const teamIds = await this.listTeamEmployeeIds(entry.companyId, actorEmployeeId);
+      if (!teamIds.includes(entry.employeeId) || entry.employeeId === actorEmployeeId) {
+        throw new ForbiddenException('You can only review timesheet entries for your team.');
+      }
+    } else {
       throw new ForbiddenException(
         'Only managers and administrators can review timesheet entries.'
       );
@@ -2045,11 +2161,15 @@ export class ProjectsService {
     const periodStart =
       dateFrom ?? new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), 1));
     const periodEnd = dateTo ?? current;
-    const scopedEmployeeId = this.resolveEmployeeFilter(query.employeeId, actor);
+    const employeeWhere = await this.resolveTimesheetEmployeeWhere(
+      query.employeeId,
+      actor,
+      query.companyId
+    );
 
     const where = {
       companyId: query.companyId,
-      ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+      ...this.employeeIdWhere(employeeWhere),
       workDate: { gte: periodStart, lte: periodEnd },
     };
 
@@ -2071,8 +2191,10 @@ export class ProjectsService {
         this.prisma.timesheetEntry.count({
           where: { ...where, status: TimesheetEntryStatus.LOCKED },
         }),
-        scopedEmployeeId
-          ? Promise.resolve(1)
+        employeeWhere.employeeId
+          ? Promise.resolve(
+              typeof employeeWhere.employeeId === 'string' ? 1 : employeeWhere.employeeId.in.length
+            )
           : this.prisma.employee.count({ where: { companyId: query.companyId, isActive: true } }),
       ]);
 
@@ -2113,7 +2235,11 @@ export class ProjectsService {
 
   async getProjectTimeAnalysis(query: TimesheetReportQueryDto, actor?: ProjectsActorContext) {
     this.assertCompanyAccess(query.companyId, actor);
-    const scopedEmployeeId = this.resolveEmployeeFilter(query.employeeId, actor);
+    const employeeWhere = await this.resolveTimesheetEmployeeWhere(
+      query.employeeId,
+      actor,
+      query.companyId
+    );
     const { dateFrom, dateTo } = this.buildReportDateRange(query);
     const rows = await this.prisma.timesheetEntry.findMany({
       where: {
@@ -2124,7 +2250,7 @@ export class ProjectsService {
           notIn: [TimesheetEntryStatus.REJECTED, TimesheetEntryStatus.REVISION_REQUESTED],
         },
         ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+        ...this.employeeIdWhere(employeeWhere),
         ...(dateFrom || dateTo
           ? {
               workDate: {
@@ -2182,13 +2308,17 @@ export class ProjectsService {
 
   async getResourceUtilizationReport(query: TimesheetReportQueryDto, actor?: ProjectsActorContext) {
     this.assertCompanyAccess(query.companyId, actor);
-    const scopedEmployeeId = this.resolveEmployeeFilter(query.employeeId, actor);
+    const employeeWhere = await this.resolveTimesheetEmployeeWhere(
+      query.employeeId,
+      actor,
+      query.companyId
+    );
     const { dateFrom, dateTo } = this.buildReportDateRange(query);
     const allocations = await this.prisma.projectResourceAllocation.findMany({
       where: {
         companyId: query.companyId,
         ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+        ...this.employeeIdWhere(employeeWhere),
       },
       orderBy: [{ projectId: 'asc' }, { employeeId: 'asc' }],
       take: ProjectsService.MAX_REPORT_ROWS,
@@ -2198,7 +2328,7 @@ export class ProjectsService {
       where: {
         companyId: query.companyId,
         ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+        ...this.employeeIdWhere(employeeWhere),
         ...(dateFrom || dateTo
           ? {
               workDate: {
@@ -2277,7 +2407,11 @@ export class ProjectsService {
 
   async getBillingReport(query: TimesheetReportQueryDto, actor?: ProjectsActorContext) {
     this.assertCompanyAccess(query.companyId, actor);
-    const scopedEmployeeId = this.resolveEmployeeFilter(query.employeeId, actor);
+    const employeeWhere = await this.resolveTimesheetEmployeeWhere(
+      query.employeeId,
+      actor,
+      query.companyId
+    );
     const { dateFrom, dateTo } = this.buildReportDateRange(query);
     const billableEntries = await this.prisma.timesheetEntry.findMany({
       where: {
@@ -2285,7 +2419,7 @@ export class ProjectsService {
         isBillable: true,
         status: { in: [TimesheetEntryStatus.APPROVED, TimesheetEntryStatus.LOCKED] },
         ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+        ...this.employeeIdWhere(employeeWhere),
         ...(dateFrom || dateTo
           ? {
               workDate: {
@@ -2305,7 +2439,7 @@ export class ProjectsService {
       where: {
         companyId: query.companyId,
         ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}),
+        ...this.employeeIdWhere(employeeWhere),
         hourlyRate: { not: null },
       },
       select: {
@@ -2381,19 +2515,20 @@ export class ProjectsService {
 
   async getDashboard(companyId: string, actor?: ProjectsActorContext) {
     this.assertCompanyAccess(companyId, actor);
-    const scopedEmployeeId = this.canViewCompanyWideTimesheetData(actor)
-      ? undefined
-      : this.resolveEmployeeFilter(undefined, actor);
+    const employeeWhere = await this.resolveTimesheetEmployeeWhere(undefined, actor, companyId);
+    const projectWhere = await this.resolveVisibleProjectWhere(companyId, actor);
     const [projects, activeProjects, timesheetHours, entriesByStatus] = await Promise.all([
-      this.prisma.project.count({ where: { companyId } }),
-      this.prisma.project.count({ where: { companyId, status: ProjectLifecycleStatus.ACTIVE } }),
+      this.prisma.project.count({ where: projectWhere }),
+      this.prisma.project.count({
+        where: { ...projectWhere, status: ProjectLifecycleStatus.ACTIVE },
+      }),
       this.prisma.timesheetEntry.aggregate({
-        where: { companyId, ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}) },
+        where: { companyId, ...this.employeeIdWhere(employeeWhere) },
         _sum: { hours: true },
       }),
       this.prisma.timesheetEntry.groupBy({
         by: ['status'],
-        where: { companyId, ...(scopedEmployeeId ? { employeeId: scopedEmployeeId } : {}) },
+        where: { companyId, ...this.employeeIdWhere(employeeWhere) },
         _count: { _all: true },
       }),
     ]);

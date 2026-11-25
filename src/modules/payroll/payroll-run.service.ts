@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -133,9 +134,57 @@ type PayrollProcessingJobSnapshot = {
 };
 
 import { PayrollSharedService } from './payroll-shared.service';
+import {
+  PayrollActor,
+  UNKNOWN_PAYROLL_ACTOR,
+  canOverrideMakerChecker,
+  toPayrollActor,
+} from './payroll-governance';
 
 export abstract class PayrollRunService extends PayrollSharedService {
-  async createPayrollRun(dto: CreatePayrollRunDto) {
+  /**
+   * Maker-checker: the actor may not perform `step` on a run they already acted on as
+   * `previousUserId`. Only a super admin may override, and only with a non-blank reason.
+   * A missing `previousUserId` (runs from before it was recorded) is unknown and could be
+   * the actor, so it needs the same override.
+   */
+  private resolveMakerChecker(
+    actor: PayrollActor,
+    previousUserId: string | null | undefined,
+    step: string,
+    overrideReason?: string
+  ): { makerCheckerOverride: boolean; reason: string | null } {
+    const reason = overrideReason?.trim() || null;
+    if (!previousUserId) {
+      if (!canOverrideMakerChecker(actor)) {
+        throw new ForbiddenException(
+          `No user is recorded for the earlier step of this payroll run, so a super admin must ${step.split(' and ')[1]} it, with a reason.`
+        );
+      }
+      if (!reason) {
+        throw new BadRequestException(
+          'A reason is required because no user is recorded for the earlier step of this payroll run'
+        );
+      }
+      return { makerCheckerOverride: true, reason };
+    }
+    if (!actor.userId || previousUserId !== actor.userId) {
+      return { makerCheckerOverride: false, reason };
+    }
+    if (!canOverrideMakerChecker(actor)) {
+      throw new ForbiddenException(
+        `The same user cannot ${step} this payroll run. Another authorised user must do it.`
+      );
+    }
+    if (!reason) {
+      throw new BadRequestException(
+        `A reason is required to override maker-checker and ${step} this payroll run yourself`
+      );
+    }
+    return { makerCheckerOverride: true, reason };
+  }
+
+  async createPayrollRun(dto: CreatePayrollRunDto, actorId?: string) {
     const payPeriodStart = new Date(dto.payPeriodStart);
     const payPeriodEnd = new Date(dto.payPeriodEnd);
     const cycleType = dto.cycleType ?? PayrollCycleType.MONTHLY;
@@ -163,20 +212,41 @@ export abstract class PayrollRunService extends PayrollSharedService {
       throw new BadRequestException('offCycleType is required for OFF_CYCLE payroll');
     }
 
-    return this.prisma.payrollRun.create({
-      data: {
+    return this.prisma.$transaction(async tx => {
+      const created = await tx.payrollRun.create({
+        data: {
+          companyId: dto.companyId,
+          month: dto.month,
+          year: dto.year,
+          cycleType,
+          customCycleDays: dto.customCycleDays,
+          offCycleType: dto.offCycleType,
+          payPeriodStart,
+          payPeriodEnd,
+          payDate: new Date(dto.payDate),
+          notes: dto.notes,
+          status: PayrollStatus.DRAFT,
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
         companyId: dto.companyId,
-        month: dto.month,
-        year: dto.year,
-        cycleType,
-        customCycleDays: dto.customCycleDays,
-        offCycleType: dto.offCycleType,
-        payPeriodStart,
-        payPeriodEnd,
-        payDate: new Date(dto.payDate),
-        notes: dto.notes,
-        status: PayrollStatus.DRAFT,
-      },
+        userId: actorId,
+        action: 'PAYROLL_RUN_CREATED',
+        entityId: created.id,
+        newValue: {
+          status: PayrollStatus.DRAFT,
+          cycleType,
+          month: dto.month,
+          year: dto.year,
+          payPeriodStart: dto.payPeriodStart,
+          payPeriodEnd: dto.payPeriodEnd,
+          payDate: dto.payDate,
+          offCycleType: dto.offCycleType ?? null,
+        },
+      });
+
+      return created;
     });
   }
 
@@ -271,7 +341,8 @@ export abstract class PayrollRunService extends PayrollSharedService {
       advanceRecoveryByEmployeeId?: Record<string, number>;
       leaveWithoutPayDaysByEmployeeId?: Record<string, number>;
       note?: string;
-    }
+    },
+    actorId?: string
   ) {
     const run = await this.findPayrollRunById(payrollRunId);
     if (run.status === PayrollStatus.APPROVED || run.status === PayrollStatus.PAID) {
@@ -281,12 +352,28 @@ export abstract class PayrollRunService extends PayrollSharedService {
     const corrections = this.sanitizeCorrectionsPayload(payload);
     const note = payload.note ? `Correction note: ${payload.note}` : null;
 
-    return this.prisma.payrollRun.update({
-      where: { id: payrollRunId },
-      data: {
-        manualCorrections: corrections as Prisma.InputJsonValue,
-        notes: [run.notes, note].filter(Boolean).join('\n'),
-      },
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.payrollRun.update({
+        where: { id: payrollRunId },
+        data: {
+          manualCorrections: corrections as Prisma.InputJsonValue,
+          notes: [run.notes, note].filter(Boolean).join('\n'),
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: actorId,
+        action: 'PAYROLL_CORRECTIONS_SAVED',
+        entityId: run.id,
+        oldValue: { manualCorrections: (run.manualCorrections as unknown) ?? null },
+        newValue: {
+          manualCorrections: corrections as unknown,
+          reason: payload.note?.trim() || null,
+        },
+      });
+
+      return updated;
     });
   }
 
@@ -673,22 +760,41 @@ export abstract class PayrollRunService extends PayrollSharedService {
     }
 
     // Final update outside of batch transactions
-    await this.prisma.payrollRun.update({
-      where: { id: payrollRunId },
-      data: {
-        status: PayrollStatus.PROCESSED,
-        totalEmployees: allEntries.length,
-        totalGross: computation.totals.totalGross,
-        totalDeductions: computation.totals.totalDeductions,
-        totalNet: computation.totals.totalNet,
-        totalPF: computation.totals.totalPF,
-        totalESI: computation.totals.totalESI,
-        totalPT: computation.totals.totalPT,
-        totalTDS: computation.totals.totalTDS,
-        processedAt: new Date(),
-        processedById: options?.processedById?.trim() || null,
-        exceptionSummary: this.summarizePayrollExceptions(exceptions),
-      },
+    const processedById = options?.processedById?.trim() || null;
+    await this.prisma.$transaction(async tx => {
+      await tx.payrollRun.update({
+        where: { id: payrollRunId },
+        data: {
+          status: PayrollStatus.PROCESSED,
+          totalEmployees: allEntries.length,
+          totalGross: computation.totals.totalGross,
+          totalDeductions: computation.totals.totalDeductions,
+          totalNet: computation.totals.totalNet,
+          totalPF: computation.totals.totalPF,
+          totalESI: computation.totals.totalESI,
+          totalPT: computation.totals.totalPT,
+          totalTDS: computation.totals.totalTDS,
+          processedAt: new Date(),
+          processedById,
+          exceptionSummary: this.summarizePayrollExceptions(exceptions),
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: processedById,
+        action: 'PAYROLL_PROCESSED',
+        entityId: run.id,
+        oldValue: { status: run.status },
+        newValue: {
+          status: PayrollStatus.PROCESSED,
+          totalEmployees: allEntries.length,
+          totalGross: computation.totals.totalGross,
+          totalDeductions: computation.totals.totalDeductions,
+          totalNet: computation.totals.totalNet,
+          exceptionCount: exceptions.length,
+        },
+      });
     });
 
     const processed = {
@@ -916,7 +1022,7 @@ export abstract class PayrollRunService extends PayrollSharedService {
     };
   }
 
-  async lockPayroll(id: string) {
+  async lockPayroll(id: string, actorId?: string) {
     const run = await this.findPayrollRunById(id);
 
     if (run.status !== PayrollStatus.PROCESSED) {
@@ -926,15 +1032,110 @@ export abstract class PayrollRunService extends PayrollSharedService {
       throw new BadRequestException('Payroll is already locked');
     }
 
-    return this.prisma.payrollRun.update({
-      where: { id },
-      data: {
-        lockedAt: new Date(),
-      },
+    const lockedAt = new Date();
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.payrollRun.update({
+        where: { id },
+        data: { lockedAt },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: actorId,
+        action: 'PAYROLL_LOCKED',
+        entityId: run.id,
+        oldValue: { status: run.status, lockedAt: null },
+        newValue: { status: run.status, lockedAt: lockedAt.toISOString() },
+      });
+
+      return updated;
     });
   }
 
-  async approvePayroll(id: string, approverId: string) {
+  async requestPayrollUnlock(id: string, requestedById: string, reason: string) {
+    const trimmedReason = reason?.trim();
+    if (!trimmedReason) {
+      throw new BadRequestException('A reason is required to unlock a payroll run');
+    }
+
+    const run = await this.findPayrollRunById(id);
+    if (run.status !== PayrollStatus.PROCESSED || !run.lockedAt) {
+      throw new BadRequestException('Only a locked, processed payroll run can be unlocked');
+    }
+    if (run.unlockRequestedById) {
+      throw new BadRequestException('An unlock request is already waiting for a second approver');
+    }
+
+    const requestedAt = new Date();
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.payrollRun.update({
+        where: { id },
+        data: {
+          unlockRequestedById: requestedById,
+          unlockRequestedAt: requestedAt,
+          unlockReason: trimmedReason,
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: requestedById,
+        action: 'PAYROLL_UNLOCK_REQUESTED',
+        entityId: run.id,
+        oldValue: { lockedAt: run.lockedAt?.toISOString() ?? null },
+        newValue: { reason: trimmedReason, requestedAt: requestedAt.toISOString() },
+      });
+
+      return updated;
+    });
+  }
+
+  async approvePayrollUnlock(id: string, approverId: string) {
+    const run = await this.findPayrollRunById(id);
+    if (run.status !== PayrollStatus.PROCESSED || !run.lockedAt) {
+      throw new BadRequestException('Only a locked, processed payroll run can be unlocked');
+    }
+    if (!run.unlockRequestedById) {
+      throw new BadRequestException('No unlock request is waiting for approval');
+    }
+    if (run.unlockRequestedById === approverId) {
+      throw new ForbiddenException(
+        'A second user must approve the unlock. You requested it yourself.'
+      );
+    }
+
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.payrollRun.update({
+        where: { id },
+        data: {
+          lockedAt: null,
+          unlockRequestedById: null,
+          unlockRequestedAt: null,
+          unlockReason: null,
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: approverId,
+        action: 'PAYROLL_UNLOCKED',
+        entityId: run.id,
+        oldValue: { status: run.status, lockedAt: run.lockedAt?.toISOString() ?? null },
+        newValue: {
+          status: run.status,
+          lockedAt: null,
+          reason: run.unlockReason,
+          requestedById: run.unlockRequestedById,
+          requestedAt: run.unlockRequestedAt?.toISOString() ?? null,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async approvePayroll(id: string, actorInput: PayrollActor | string, overrideReason?: string) {
+    const actor = toPayrollActor(actorInput);
     const run = await this.findPayrollRunById(id);
 
     if (run.status !== PayrollStatus.PROCESSED) {
@@ -944,46 +1145,73 @@ export abstract class PayrollRunService extends PayrollSharedService {
       throw new BadRequestException('Payroll must be locked before approval');
     }
 
-    const updatedRun = await this.prisma.payrollRun.update({
-      where: { id },
-      data: {
-        status: PayrollStatus.APPROVED,
-        approvedAt: new Date(),
-        approvedById: approverId,
-      },
-    });
+    const check = this.resolveMakerChecker(actor, run.processedById, 'process and approve', overrideReason);
+    const approvedAt = new Date();
 
-    await this.prisma.auditLog.create({
-      data: {
+    return this.prisma.$transaction(async tx => {
+      const updatedRun = await tx.payrollRun.update({
+        where: { id },
+        data: {
+          status: PayrollStatus.APPROVED,
+          approvedAt,
+          approvedById: actor.userId,
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
         companyId: run.companyId,
-        userId: approverId,
+        userId: actor.userId,
         action: 'PAYROLL_APPROVED',
-        module: 'PAYROLL',
         entityId: run.id,
-        entityType: 'PAYROLL_RUN',
+        oldValue: { status: run.status, processedById: run.processedById ?? UNKNOWN_PAYROLL_ACTOR },
         newValue: {
           status: PayrollStatus.APPROVED,
-          approvedAt: new Date().toISOString(),
+          approvedAt: approvedAt.toISOString(),
+          makerCheckerOverride: check.makerCheckerOverride,
+          reason: check.reason,
         },
-      },
-    });
+      });
 
-    return updatedRun;
+      return updatedRun;
+    });
   }
 
-  async markAsPaid(id: string) {
+  async markAsPaid(id: string, actorInput?: PayrollActor | string, overrideReason?: string) {
+    const actor = toPayrollActor(actorInput);
     const run = await this.findPayrollRunById(id);
 
     if (run.status !== PayrollStatus.APPROVED) {
       throw new BadRequestException('Only approved payrolls can be marked as paid');
     }
 
-    return this.prisma.payrollRun.update({
-      where: { id },
-      data: {
-        status: PayrollStatus.PAID,
-        releasedAt: new Date(),
-      },
+    const check = this.resolveMakerChecker(actor, run.approvedById, 'approve and pay', overrideReason);
+    const releasedAt = new Date();
+
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.payrollRun.update({
+        where: { id },
+        data: {
+          status: PayrollStatus.PAID,
+          releasedAt,
+          paidById: actor.userId || null,
+        },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: actor.userId,
+        action: 'PAYROLL_PAID',
+        entityId: run.id,
+        oldValue: { status: run.status, approvedById: run.approvedById ?? UNKNOWN_PAYROLL_ACTOR },
+        newValue: {
+          status: PayrollStatus.PAID,
+          releasedAt: releasedAt.toISOString(),
+          makerCheckerOverride: check.makerCheckerOverride,
+          reason: check.reason,
+        },
+      });
+
+      return updated;
     });
   }
 
@@ -1045,16 +1273,53 @@ export abstract class PayrollRunService extends PayrollSharedService {
     };
   }
 
-  async cancelPayroll(id: string) {
+  async cancelPayroll(id: string, actorId?: string, reason?: string) {
     const run = await this.findPayrollRunById(id);
 
     if (run.status === PayrollStatus.PAID) {
       throw new BadRequestException('Paid payrolls cannot be cancelled');
     }
 
-    return this.prisma.payrollRun.update({
-      where: { id },
-      data: { status: PayrollStatus.CANCELLED },
+    const trimmedReason = reason?.trim() || null;
+    const hasRunSideEffects =
+      run.status === PayrollStatus.PROCESSED || run.status === PayrollStatus.APPROVED;
+
+    return this.prisma.$transaction(async tx => {
+      let payslipsVoided = 0;
+      if (hasRunSideEffects) {
+        // Same as a PAID reversal: undo loans and other ledgers, keep payslips as void history.
+        await this.revertRunSideEffectsInTransaction(tx, run.id);
+        const voided = await tx.payslip.updateMany({
+          where: { payrollRunId: run.id },
+          data: {
+            reversedAt: new Date(),
+            reversedById: actorId ?? null,
+            reversalReason: trimmedReason,
+          },
+        });
+        payslipsVoided = voided.count;
+      }
+
+      const updated = await tx.payrollRun.update({
+        where: { id },
+        data: { status: PayrollStatus.CANCELLED },
+      });
+
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: actorId,
+        action: 'PAYROLL_CANCELLED',
+        entityId: run.id,
+        oldValue: { status: run.status },
+        newValue: {
+          status: PayrollStatus.CANCELLED,
+          reason: trimmedReason,
+          sideEffectsReverted: hasRunSideEffects,
+          payslipsVoided,
+        },
+      });
+
+      return updated;
     });
   }
 
@@ -1064,6 +1329,9 @@ export abstract class PayrollRunService extends PayrollSharedService {
     if (run.status !== PayrollStatus.PAID && run.status !== PayrollStatus.APPROVED) {
       throw new BadRequestException('Only approved or paid payrolls can be reversed');
     }
+
+    const trimmedReason = reason?.trim() || null;
+    const appendNote = `Reversed by ${reversedById}${trimmedReason ? `: ${trimmedReason}` : ''}`;
 
     return this.prisma.$transaction(async tx => {
       await tx.payrollProcessingJob.updateMany({
@@ -1082,12 +1350,59 @@ export abstract class PayrollRunService extends PayrollSharedService {
         },
       });
 
-      return this.resetPayrollRunArtifactsInTransaction(tx, run.id, {
+      if (run.status === PayrollStatus.PAID) {
+        // Money has left the bank: keep the payslips as history, undo the ledgers, and close
+        // the run. Re-payment goes through a new (off-cycle) run.
+        await this.revertRunSideEffectsInTransaction(tx, run.id);
+        await tx.payslip.updateMany({
+          where: { payrollRunId: run.id },
+          data: {
+            reversedAt: new Date(),
+            reversedById,
+            reversalReason: trimmedReason,
+          },
+        });
+        const cancelled = await tx.payrollRun.update({
+          where: { id: run.id },
+          data: {
+            status: PayrollStatus.CANCELLED,
+            notes: [run.notes, appendNote].filter(Boolean).join('\n'),
+          },
+        });
+        await this.writePayrollAudit(tx, {
+          companyId: run.companyId,
+          userId: reversedById,
+          action: 'PAYROLL_REVERSED',
+          entityId: run.id,
+          oldValue: { status: run.status, totalNet: Number(run.totalNet ?? 0) },
+          newValue: {
+            status: PayrollStatus.CANCELLED,
+            reason: trimmedReason,
+            payslipsKept: run.payslips?.length ?? 0,
+          },
+        });
+        return cancelled;
+      }
+
+      const reset = await this.resetPayrollRunArtifactsInTransaction(tx, run.id, {
         nextStatus: PayrollStatus.DRAFT,
-        appendNote: `Reversed by ${reversedById}${reason ? `: ${reason}` : ''}`,
+        appendNote,
         exceptionSummary: Prisma.JsonNull,
         processedById: null,
       });
+      await this.writePayrollAudit(tx, {
+        companyId: run.companyId,
+        userId: reversedById,
+        action: 'PAYROLL_REVERSED',
+        entityId: run.id,
+        oldValue: { status: run.status, totalNet: Number(run.totalNet ?? 0) },
+        newValue: {
+          status: PayrollStatus.DRAFT,
+          reason: trimmedReason,
+          payslipsDeleted: run.payslips?.length ?? 0,
+        },
+      });
+      return reset;
     });
   }
 

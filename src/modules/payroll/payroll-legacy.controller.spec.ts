@@ -28,7 +28,9 @@ describe('PayrollLegacyController', () => {
     const result = await controller.getMyPayslipsLegacy({ user: { id: 'user-1' } } as any, 2026);
 
     expect(result).toEqual([{ id: 'payslip-1' }]);
-    expect(payrollService.findEmployeePayslips).toHaveBeenCalledWith('emp-1', 2026);
+    expect(payrollService.findEmployeePayslips).toHaveBeenCalledWith('emp-1', 2026, {
+      releasedOnly: true,
+    });
   });
 
   it('passes undefined year when query uses default zero', async () => {
@@ -37,7 +39,9 @@ describe('PayrollLegacyController', () => {
 
     await controller.getMyPayslipsLegacy({ user: { id: 'user-1' } } as any, 0);
 
-    expect(payrollService.findEmployeePayslips).toHaveBeenCalledWith('emp-1', undefined);
+    expect(payrollService.findEmployeePayslips).toHaveBeenCalledWith('emp-1', undefined, {
+      releasedOnly: true,
+    });
   });
 
   it('throws when user does not map to employee', async () => {
