@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { ProjectsController } from './projects.controller';
 import { ProjectsService } from './projects.service';
 
@@ -84,13 +85,35 @@ describe('ProjectsController', () => {
     jest.clearAllMocks();
   });
 
+  it('admits HR_MANAGER to timesheet review and keeps project create as setup-only', () => {
+    expect(
+      Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype.reviewTimesheetEntry)
+    ).toEqual(['MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN']);
+    expect(Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype.createProject)).toEqual([
+      'MANAGER',
+      'HR_ADMIN',
+      'SUPER_ADMIN',
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype.findProjects)).toEqual(
+      expect.arrayContaining(['EMPLOYEE', 'HR_MANAGER', 'HR_ADMIN'])
+    );
+    expect(
+      Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype.getBillingReport)
+    ).toEqual(['MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN']);
+  });
+
   it('findProjects should delegate to service', async () => {
     serviceMock.findProjects.mockResolvedValue([]);
 
     const result = await controller.findProjects('company-1', undefined, employeeUser as any);
 
     expect(result).toEqual([]);
-    expect(serviceMock.findProjects).toHaveBeenCalledWith('company-1', undefined, undefined);
+    expect(serviceMock.findProjects).toHaveBeenCalledWith(
+      'company-1',
+      undefined,
+      undefined,
+      expectedEmployeeActor
+    );
   });
 
   it('findTimesheetEntries should delegate to service', async () => {
@@ -155,7 +178,7 @@ describe('ProjectsController', () => {
     );
 
     controller.getProjectHierarchy('company-2', superAdminUser as any);
-    expect(serviceMock.findProjectHierarchy).toHaveBeenCalledWith('company-2');
+    expect(serviceMock.findProjectHierarchy).toHaveBeenCalledWith('company-2', expectedAdminActor);
 
     controller.createProjectTask(
       'project-1',

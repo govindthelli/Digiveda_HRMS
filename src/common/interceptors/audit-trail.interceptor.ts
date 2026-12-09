@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { AuditLogsService } from '../../modules/audit-logs/audit-logs.service';
 import { getRequestIpAddress } from '../utils/request-ip.util';
+import { redactFeedToken } from '../utils/redact-feed-token';
 
 @Injectable()
 export class AuditTrailInterceptor implements NestInterceptor {
@@ -32,7 +33,7 @@ export class AuditTrailInterceptor implements NestInterceptor {
 
   private logRequest(request: any, statusCode: number, errorMessage?: string) {
     const method = String(request?.method || '').toUpperCase();
-    const path = request?.originalUrl || request?.url || '';
+    const path = redactFeedToken(request?.originalUrl || request?.url || '');
     if (!path || path.includes('/health') || path.includes('/api/docs')) {
       return;
     }
@@ -60,6 +61,9 @@ export class AuditTrailInterceptor implements NestInterceptor {
       : undefined;
     const shouldCaptureDebugContext = Boolean(errorMessage);
 
+    // Fire-and-forget: AuditLogsService.create() is contractually non-rejecting
+    // (it diverts database failures to the durable failover sink), because an
+    // unhandled rejection here would take the whole process down.
     void this.auditLogsService.create({
       companyId: activeCompanyId,
       userId: request?.user?.isApiClient ? undefined : request?.user?.id,

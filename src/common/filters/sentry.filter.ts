@@ -62,7 +62,7 @@ const SENSITIVE_FIELD_FRAGMENTS: readonly string[] = Array.from(
  * redact `companyId`, `code` must not redact `postalCode` / `countryCode`).
  */
 const SENSITIVE_EXACT_FIELDS: ReadonlySet<string> = new Set(
-  ['pan', 'ctc', 'dob', 'code', 'otp'].map(field => field.toLowerCase())
+  ['pan', 'ctc', 'dob', 'code', 'otp', 'state', 'code_verifier'].map(field => field.toLowerCase())
 );
 
 type SentryRequestUser = {

@@ -18,6 +18,7 @@ import {
 } from '@common/interfaces/authenticated-request.interface';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -58,9 +59,13 @@ export class CandidatesController {
   }
 
   @Get()
+  @RequirePermission('recruitment.candidate.read')
   @ApiOperation({ summary: 'Get candidate talent pool with advanced filters' })
-  findAll(@Query() filters: FilterCandidatesDto) {
-    return this.candidatesService.findAll(filters);
+  findAll(
+    @Query() filters: FilterCandidatesDto,
+    @CurrentUser() user: AuthenticatedUser | null
+  ) {
+    return this.candidatesService.findAll(filters, user ?? undefined);
   }
 
   @Get(':id')

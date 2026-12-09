@@ -26,10 +26,15 @@ describe('JobPostingsController', () => {
 
     await controller.applyFromCareerPortal('platform-engineer', dto as any, request as any);
 
-    expect(service.applyFromCareerPortal).toHaveBeenCalledWith('platform-engineer', dto, {
-      ipAddress: '203.0.113.10',
-      userAgent: 'Jest Agent',
-    });
+    expect(service.applyFromCareerPortal).toHaveBeenCalledWith(
+      'platform-engineer',
+      dto,
+      {
+        ipAddress: '203.0.113.10',
+        userAgent: 'Jest Agent',
+      },
+      false
+    );
   });
 
   it('delegates verification token confirmation', async () => {

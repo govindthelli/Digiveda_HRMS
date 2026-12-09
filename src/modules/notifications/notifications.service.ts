@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import * as http2 from 'http2';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../common/prisma';
+import { EmailAttachment } from '../email/interfaces/email.interface';
 import { EmailService } from '../email/email.service';
+import { agentDebugLog } from '../../common/debug/agent-debug-log';
 
 type NotificationChannel = 'EMAIL' | 'SMS' | 'PUSH' | 'SLACK' | 'TEAMS' | 'WHATSAPP';
 type PushProvider = 'EXPO' | 'FCM' | 'APNS';
@@ -23,7 +25,30 @@ type NotificationPayload = {
   templateCode?: string;
   eventCode?: string;
   templateVariables?: Record<string, unknown>;
+  /** Handlebars catalog key. EmailService renders it. The caller passes data, not HTML. */
+  emailTemplate?: string;
+  attachments?: EmailAttachment[];
+  trace?: {
+    event: string;
+    entityType: string;
+    entityId: string;
+    companyId?: string;
+  };
+  /**
+   * Who may receive this notification.
+   * - DEFAULT (unset): the payload recipients plus any the company's notification rules add.
+   * - PAYLOAD_ONLY: the payload recipients only. Rule recipients, the company-wide push
+   *   fallback and the shared Slack/Teams webhooks are not used.
+   * - ACCOUNT_ONLY: credentials such as reset links and MFA codes. Exactly one email
+   *   recipient, email channel only, rule recipients ignored, and the company is never
+   *   looked up from the address. A rule's enabled flag still applies.
+   */
+  recipientPolicy?: NotificationRecipientPolicy;
+  /** BULK sends email in Bcc batches. Use it for general announcements only. */
+  deliveryMode?: 'INDIVIDUAL' | 'BULK';
 };
+
+type NotificationRecipientPolicy = 'DEFAULT' | 'PAYLOAD_ONLY' | 'ACCOUNT_ONLY';
 
 type NotificationDispatchResult = {
   emailSent: number;
@@ -70,9 +95,16 @@ export class NotificationsService {
   ) {}
 
   async sendSystemNotification(payload: NotificationPayload): Promise<NotificationDispatchResult> {
+    const accountOnly = payload.recipientPolicy === 'ACCOUNT_ONLY';
+    const payloadRecipientsOnly = accountOnly || payload.recipientPolicy === 'PAYLOAD_ONLY';
+
     // Resolve the company (for branding/templates/rules) even when the caller omits companyId, by
     // looking it up from the recipient — so branded email chrome is not silently dropped.
-    const resolvedCompanyId = await this.resolveNotificationCompanyId(payload);
+    // Account-only sends never do this: the same address can exist in another tenant, whose
+    // rules must not apply to this account's credentials.
+    const resolvedCompanyId = accountOnly
+      ? payload.companyId
+      : await this.resolveNotificationCompanyId(payload);
     const configContext = resolvedCompanyId
       ? await this.getNotificationConfigContext(resolvedCompanyId)
       : null;
@@ -82,6 +114,15 @@ export class NotificationsService {
     );
 
     if (rule.enabled === false) {
+      agentDebugLog({
+        location: 'notifications.service.ts:sendSystemNotification',
+        message: 'notification rule disabled',
+        hypothesisId: 'C',
+        data: {
+          eventKey: payload.eventCode || payload.templateCode || payload.emailTemplate || 'unknown',
+          companyId: resolvedCompanyId || null,
+        },
+      });
       return {
         emailSent: 0,
         smsSent: 0,
@@ -97,7 +138,9 @@ export class NotificationsService {
       ...(payload.context || {}),
       ...(payload.templateVariables || {}),
     };
-    const channels = this.normalizeChannels(payload.channels || rule.channels);
+    const channels: NotificationChannel[] = accountOnly
+      ? ['EMAIL']
+      : this.normalizeChannels(payload.channels || rule.channels);
     const emailContent = this.resolveChannelContent(
       'EMAIL',
       payload,
@@ -114,36 +157,83 @@ export class NotificationsService {
 
     const dedupedEmailRecipients = this.sanitizeEmails([
       ...this.collectEmailRecipients(payload),
-      ...rule.emailRecipients,
+      ...(payloadRecipientsOnly ? [] : rule.emailRecipients),
     ]);
     const dedupedSmsRecipients = this.sanitizePhones([
       ...this.collectSmsRecipients(payload),
-      ...rule.smsRecipients,
+      ...(payloadRecipientsOnly ? [] : rule.smsRecipients),
     ]);
     const explicitPushRecipients = this.sanitizePushTokens([
       ...(payload.pushRecipients ?? []),
-      ...rule.pushRecipients,
+      ...(payloadRecipientsOnly ? [] : rule.pushRecipients),
     ]);
     const errors: string[] = [];
 
     let emailSent = 0;
-    if (channels.includes('EMAIL') && dedupedEmailRecipients.length > 0 && this.isEmailEnabled()) {
+    const accountRecipientInvalid = accountOnly && dedupedEmailRecipients.length !== 1;
+    if (accountRecipientInvalid) {
+      errors.push('EMAIL: an account-only notification needs exactly one recipient');
+    }
+    const emailChannelRequested = channels.includes('EMAIL');
+    const emailEnabled = this.isEmailEnabled();
+    if (!emailChannelRequested || dedupedEmailRecipients.length === 0 || !emailEnabled || accountRecipientInvalid) {
+      agentDebugLog({
+        location: 'notifications.service.ts:sendSystemNotification',
+        message: 'email dispatch skipped',
+        hypothesisId: 'D',
+        data: {
+          eventKey: payload.eventCode || payload.templateCode || payload.emailTemplate || 'unknown',
+          emailChannelRequested,
+          emailEnabled,
+          recipientCount: dedupedEmailRecipients.length,
+          accountRecipientInvalid,
+          notificationProvider: String(
+            this.configService.get<string>('NOTIFICATION_EMAIL_PROVIDER') || 'SMTP'
+          ),
+        },
+      });
+    }
+    if (
+      emailChannelRequested &&
+      dedupedEmailRecipients.length > 0 &&
+      !accountRecipientInvalid &&
+      emailEnabled
+    ) {
       try {
         const htmlBody = this.buildEmailHtml(emailContent.body, configContext?.branding || {});
         const result = await this.emailService.sendEmail({
-          to: dedupedEmailRecipients,
+          to: accountOnly ? dedupedEmailRecipients[0] : dedupedEmailRecipients,
           subject: emailContent.subject,
           text: emailContent.body,
           html: htmlBody,
+          ...(payload.emailTemplate
+            ? { template: payload.emailTemplate, context: templateVariables }
+            : {}),
+          ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
+          ...(payload.trace ? { trace: payload.trace } : {}),
+          ...(payload.deliveryMode === 'BULK' && !accountOnly
+            ? { recipientMode: 'BCC_BATCH' as const }
+            : {}),
         });
-        if (result.success) {
-          emailSent = dedupedEmailRecipients.length;
-        } else if (result.error) {
+        emailSent =
+          typeof result.sentCount === 'number'
+            ? result.sentCount
+            : result.success
+              ? dedupedEmailRecipients.length
+              : 0;
+        if (!result.success && result.error) {
           errors.push(`EMAIL: ${result.error}`);
+          this.logger.error(
+            `Email send failed template=${payload.emailTemplate || payload.templateCode || 'n/a'} entity=${payload.trace?.entityType || 'n/a'}:${payload.trace?.entityId || 'n/a'} companyId=${resolvedCompanyId || 'n/a'}: ${result.error}`
+          );
         }
       } catch (error) {
+        console.log("Hello",error.message)
         const err = error instanceof Error ? error.message : String(error);
         errors.push(`EMAIL: ${err}`);
+        this.logger.error(
+          `Email send threw template=${payload.emailTemplate || payload.templateCode || 'n/a'} entity=${payload.trace?.entityType || 'n/a'}:${payload.trace?.entityId || 'n/a'} companyId=${resolvedCompanyId || 'n/a'}: ${err}`
+        );
       }
     }
 
@@ -167,13 +257,17 @@ export class NotificationsService {
       errors.push('PUSH: Push notifications are disabled in company settings');
     }
     if (channels.includes('PUSH') && pushEnabled) {
+      // With no explicit tokens, resolvePushTargets falls back to every device in the company;
+      // a payload-only notification must not reach anyone it did not name.
       const targets =
         explicitPushRecipients.length > 0
           ? explicitPushRecipients.map(token => ({
               token,
               provider: this.inferPushProvider(token),
             }))
-          : await this.resolvePushTargets(payload);
+          : payloadRecipientsOnly
+            ? []
+            : await this.resolvePushTargets(payload);
       if (targets.length === 0) {
         errors.push('PUSH: No active push recipients found');
       } else {
@@ -223,8 +317,13 @@ export class NotificationsService {
       }
     }
 
+    // Slack and Teams post to one webhook for the whole deployment (SLACK_WEBHOOK_URL /
+    // TEAMS_WEBHOOK_URL), shared by every company and read by people the payload never named.
+    // Payload-only notifications (leave approvals) skip them until webhooks are per company.
+    const sharedWebhooksAllowed = !payloadRecipientsOnly;
+
     let slackSent = 0;
-    if (channels.includes('SLACK') && this.isSlackEnabled()) {
+    if (channels.includes('SLACK') && sharedWebhooksAllowed && this.isSlackEnabled()) {
       try {
         await this.sendSlackMessage(`*${emailContent.subject}*\n${emailContent.body}`.trim());
         slackSent = 1;
@@ -234,7 +333,7 @@ export class NotificationsService {
     }
 
     let teamsSent = 0;
-    if (channels.includes('TEAMS') && this.isTeamsEnabled()) {
+    if (channels.includes('TEAMS') && sharedWebhooksAllowed && this.isTeamsEnabled()) {
       try {
         await this.sendTeamsMessage(emailContent.subject, emailContent.body);
         teamsSent = 1;
@@ -259,11 +358,16 @@ export class NotificationsService {
       }
     }
 
-    if (errors.length > 0) {
+    const emailErrors = errors.filter(entry => String(entry).startsWith('EMAIL'));
+    if (emailErrors.length > 0) {
+      this.logger.warn(
+        `Notification email channel issue event=${payload.emailTemplate || payload.eventCode || payload.templateCode || 'unknown'} entity=${payload.trace?.entityType || 'n/a'}:${payload.trace?.entityId || 'n/a'}: ${emailErrors.join('; ')}`
+      );
+    } else if (errors.length > 0) {
       this.logger.warn(`Notification dispatch completed with ${errors.length} error(s)`);
     }
 
-    return {
+    const dispatch = {
       emailSent,
       smsSent,
       pushSent,
@@ -272,6 +376,18 @@ export class NotificationsService {
       whatsappSent,
       errors,
     };
+    agentDebugLog({
+      location: 'notifications.service.ts:sendSystemNotification',
+      message: 'notification dispatch finished',
+      hypothesisId: 'G',
+      data: {
+        eventKey: payload.eventCode || payload.templateCode || payload.emailTemplate || 'unknown',
+        companyId: resolvedCompanyId || null,
+        emailSent,
+        errorSummary: errors.slice(0, 3).map(entry => String(entry).slice(0, 120)),
+      },
+    });
+    return dispatch;
   }
 
   private async resolveNotificationCompanyId(
@@ -791,7 +907,7 @@ export class NotificationsService {
     const signingInput = `${header}.${claims}`;
     // ES256 over P-256; ieee-p1363 yields the 64-byte JOSE signature APNS expects.
     const signature = crypto
-      .sign('sha256', Buffer.from(signingInput), { key: privateKey, dsaEncoding: 'ieee-p1363' })
+      .sign('sha256', Buffer.from(signingInput as any), { key: privateKey, dsaEncoding: 'ieee-p1363' })
       .toString('base64url');
     const token = `${signingInput}.${signature}`;
     this.apnsJwtCache = { token, issuedAtSeconds: nowSeconds };

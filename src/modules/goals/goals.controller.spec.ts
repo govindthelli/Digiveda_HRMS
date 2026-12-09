@@ -22,7 +22,7 @@ describe('GoalsController', () => {
     expect(service.create).toHaveBeenCalledWith(
       'emp-1',
       { title: 'Improve SLA' },
-      { roleCodes: [] }
+      { roleCodes: [], employeeId: 'emp-1', userId: null, companyId: null }
     );
     expect(result).toEqual({ id: 'goal-1' });
   });

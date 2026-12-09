@@ -270,7 +270,7 @@ describe('AuthController', () => {
 
     const result = await controller.getProfile('user-1', {} as any);
 
-    expect(service.getProfile).toHaveBeenCalledWith('user-1');
+    expect(service.getProfile).toHaveBeenCalledWith('user-1', undefined);
     expect(result).toEqual({ id: 'user-1', email: 'test@example.com' });
   });
 

@@ -110,6 +110,7 @@ describe('JobApplicationsService', () => {
       expect.objectContaining({
         emailRecipients: ['ada@example.com'],
         templateCode: 'RECRUITMENT_APPLICATION_RECEIVED',
+        emailTemplate: 'application-received',
       })
     );
   });

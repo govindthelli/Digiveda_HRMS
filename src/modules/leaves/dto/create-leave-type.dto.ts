@@ -279,6 +279,21 @@ export class CreateLeaveTypeDto {
   @IsBoolean()
   blockHolidayAdjacency?: boolean;
 
+  @ApiPropertyOptional({ example: false, description: 'Count the weekend between two leave days' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  sandwichRule?: boolean;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'When true, Saturday and Sunday are not counted as leave',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  excludeWeeklyOff?: boolean;
+
   // Workflow settings
   @ApiPropertyOptional({ enum: LeaveApprovalMode, default: 'SINGLE_LEVEL' })
   @IsOptional()

@@ -404,7 +404,6 @@ export class EmailService implements OnModuleInit {
           name: this.configService.getOrThrow<string>('email.from.name'),
           address: this.configService.getOrThrow<string>('email.from.email'),
         };
-        // console.log("Console from:",from)
         const recipients = this.collectRecipients(options);
         if (recipients.length === 0) {
           throw new Error('No email recipients defined');
@@ -423,6 +422,8 @@ export class EmailService implements OnModuleInit {
         const messages = this.buildRecipientMessages(baseMail, from, recipients, options.recipientMode);
         span.setAttribute('email.recipient_count', recipients.length);
         span.setAttribute('email.message_count', messages.length);
+
+        this.logSmtpAuthOnSendStart(options.template, recipients.length);
 
         const transporter = this.transporter;
         const outcomes = await Promise.allSettled(
@@ -1131,17 +1132,45 @@ export class EmailService implements OnModuleInit {
     };
   }
 
+  /** Logged at the start of each send (confirms which SMTP credentials are passed to nodemailer). */
+  private logSmtpAuthOnSendStart(template: string | undefined, recipientCount: number) {
+    const snapshot = this.describeSmtpAuthInUse();
+    this.logger.log(
+      `SMTP send starting template=${template || 'none'} recipients=${recipientCount} provider=${snapshot.provider} user=${snapshot.user} ${snapshot.passLogSummary} host=${snapshot.host} port=${snapshot.port}`
+    );
+  }
+
   /**
-   * Logs SMTP identity for debugging auth failures. Never logs the password value.
+   * Logs SMTP identity for debugging auth failures. Never logs the full password value.
    */
   private logSmtpAuthDiagnostics(phase: string, providerError?: string) {
     const snapshot = this.describeSmtpAuthInUse();
     const errorSnippet = providerError
       ? String(providerError).replace(/\s+/g, ' ').trim().slice(0, 240)
       : '';
-    console.log(
-      `SMTP auth diagnostics phase=${phase} provider=${snapshot.provider} user=${snapshot.user} passConfigured=${snapshot.passConfigured} passLength=${snapshot.passLength} host=${snapshot.host} port=${snapshot.port} secure=${snapshot.secure} from=${snapshot.fromEmail}${errorSnippet ? ` providerError=${errorSnippet}` : ''}`
+    this.logger.warn(
+      `SMTP auth diagnostics phase=${phase} provider=${snapshot.provider} user=${snapshot.user} ${snapshot.passLogSummary} host=${snapshot.host} port=${snapshot.port} secure=${snapshot.secure} from=${snapshot.fromEmail}${errorSnippet ? ` providerError=${errorSnippet}` : ''}`
     );
+  }
+
+  private describePassForLog(pass: string): string {
+    const debugAuth =
+      String(process.env.SMTP_DEBUG_LOG_AUTH || '')
+        .trim()
+        .toLowerCase() === 'true';
+    const trimmed = pass.trim();
+    if (!trimmed) {
+      return 'passInUse=false passLength=0';
+    }
+    const normalized = trimmed.replace(/\s+/g, '');
+    if (!debugAuth) {
+      return `passInUse=true passLength=${normalized.length}`;
+    }
+    const mask =
+      normalized.length <= 4
+        ? '****'
+        : `${normalized.slice(0, 2)}${'*'.repeat(Math.min(normalized.length - 4, 6))}${normalized.slice(-2)}`;
+    return `passInUse=true passLength=${normalized.length} passMasked=${mask}`;
   }
 
   private describeSmtpAuthInUse(): {
@@ -1149,6 +1178,7 @@ export class EmailService implements OnModuleInit {
     user: string;
     passConfigured: boolean;
     passLength: number;
+    passLogSummary: string;
     host: string;
     port: number | string;
     secure: boolean;
@@ -1201,11 +1231,14 @@ export class EmailService implements OnModuleInit {
       user = this.configService.get<string>('email.smtp.user') || '';
       pass = this.configService.get<string>('email.smtp.pass') || '';
     }
+    const passLogSummary = this.describePassForLog(pass);
+    const normalizedPassLength = pass.trim().replace(/\s+/g, '').length;
     return {
       provider,
       user,
       passConfigured: Boolean(pass.trim()),
-      passLength: pass.length,
+      passLength: normalizedPassLength,
+      passLogSummary,
       host,
       port,
       secure,

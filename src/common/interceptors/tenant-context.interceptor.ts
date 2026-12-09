@@ -78,7 +78,18 @@ export class TenantContextInterceptor implements NestInterceptor {
       throw error;
     }
 
+    if (this.isDatabaseFreePublicPath(request)) {
+      return callback();
+    }
+
     return this.prisma.runInDatabaseRlsScope(tenantContext, callback);
+  }
+
+  private isDatabaseFreePublicPath(request: { originalUrl?: string; url?: string }) {
+    const path = String(request?.originalUrl || request?.url || '')
+      .split('?')[0]
+      .replace(/\/+$/, '');
+    return path.endsWith('/auth/csrf-token');
   }
 
   private async buildTenantContext(request: any, bypassTenantIsolation: boolean) {

@@ -6,6 +6,8 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
+import { PrismaService } from '../prisma';
 import type { Request, Response } from 'express';
 import {
   DistributedRateLimitService,
@@ -21,7 +23,9 @@ type RateLimitPolicy = {
     | 'sso'
     | 'documents-share'
     | 'employee-directory'
-    | 'calendar-feed';
+    | 'calendar-feed'
+    | 'linkedin-feed'
+    | 'auth-refresh';
   limit: number;
   ttlMs: number;
   consistency: 'soft' | 'hard';
@@ -37,7 +41,8 @@ type RequestWithUser = Request & {
 export class DistributedRateLimitGuard implements CanActivate {
   constructor(
     private readonly configService: ConfigService,
-    private readonly distributedRateLimitService: DistributedRateLimitService
+    private readonly distributedRateLimitService: DistributedRateLimitService,
+    private readonly prisma: PrismaService
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -53,7 +58,7 @@ export class DistributedRateLimitGuard implements CanActivate {
     }
 
     const policy = this.resolvePolicy(request);
-    const actorKey = this.buildActorKey(request);
+    const actorKey = await this.buildActorKey(request, policy);
 
     let counter;
     try {
@@ -127,6 +132,15 @@ export class DistributedRateLimitGuard implements CanActivate {
     // Public, unauthenticated iCalendar feed (GET /calendar-feeds/feed.ics) is reachable with only
     // a bearer feed token in the query string. Apply a strict, hard per-actor limit so the token
     // space cannot be brute-forced and the feed cannot be hammered under the generic default policy.
+    if (path.includes('/job-portals/linkedin/feed/')) {
+      return {
+        name: 'linkedin-feed',
+        limit: this.readNumber('LINKEDIN_FEED_RATE_LIMIT_LIMIT', 20),
+        ttlMs: this.readNumber('LINKEDIN_FEED_RATE_LIMIT_TTL', 60000),
+        consistency: 'hard',
+      };
+    }
+
     if (path.includes('/calendar-feeds')) {
       return {
         name: 'calendar-feed',
@@ -158,9 +172,21 @@ export class DistributedRateLimitGuard implements CanActivate {
       };
     }
 
+    // Token refresh is separated from the credential-guessing endpoints. It is keyed
+    // per refresh token holder (see buildActorKey), not per IP, so a whole office
+    // behind one NAT no longer shares the login budget for routine session renewal.
+    // An unrecognised token still falls back to the IP key, so guessing is bounded.
+    if (path.includes('/auth/refresh')) {
+      return {
+        name: 'auth-refresh',
+        limit: this.readNumber('AUTH_REFRESH_RATE_LIMIT_LIMIT', authLimitFallback),
+        ttlMs: this.readNumber('AUTH_REFRESH_RATE_LIMIT_TTL', 60000),
+        consistency: 'hard',
+      };
+    }
+
     const authSensitivePaths = [
       '/auth/login',
-      '/auth/refresh',
       '/auth/forgot-password',
       '/auth/reset-password',
     ];
@@ -176,13 +202,53 @@ export class DistributedRateLimitGuard implements CanActivate {
     return defaultPolicy;
   }
 
-  private buildActorKey(request: RequestWithUser) {
+  private async buildActorKey(request: RequestWithUser, policy: RateLimitPolicy) {
     const userId = request.user?.id;
     if (typeof userId === 'string' && userId.trim().length > 0) {
       return `user:${userId.trim()}`;
     }
 
+    if (policy.name === 'auth-refresh') {
+      const ownerId = await this.resolveRefreshTokenOwner(request);
+      if (ownerId) {
+        return `refresh-user:${ownerId}`;
+      }
+    }
+
     return `ip:${getRequestIpAddress(request) || 'unknown'}`;
+  }
+
+  /**
+   * The user a presented refresh token belongs to, or null.
+   *
+   * /auth/refresh is @Public, so request.user is unset and the limiter previously
+   * fell back to the caller's IP — putting every user behind a shared egress on one
+   * small budget. Refresh tokens are opaque random values stored as a SHA-256 hash,
+   * so the owner is a single indexed lookup.
+   *
+   * Crucially this only re-keys a token that ACTUALLY EXISTS. Keying on the
+   * presented value itself would hand an attacker a fresh bucket per guess; an
+   * unknown token resolves to null here and stays on the shared IP budget.
+   */
+  private async resolveRefreshTokenOwner(request: RequestWithUser): Promise<string | null> {
+    const cookieToken = (request as { cookies?: Record<string, unknown> }).cookies?.refreshToken;
+    const bodyToken = (request.body as { refreshToken?: unknown } | undefined)?.refreshToken;
+    const presented = typeof cookieToken === 'string' ? cookieToken : bodyToken;
+    if (typeof presented !== 'string' || presented.trim().length === 0) {
+      return null;
+    }
+
+    try {
+      const hashed = createHash('sha256').update(presented.trim()).digest('hex');
+      const stored = await this.prisma.refreshToken.findFirst({
+        where: { token: hashed },
+        select: { userId: true },
+      });
+      return stored?.userId ?? null;
+    } catch {
+      // Never let limiter bookkeeping fail the request; fall back to the IP key.
+      return null;
+    }
   }
 
   private readNumber(name: string, fallback: number) {

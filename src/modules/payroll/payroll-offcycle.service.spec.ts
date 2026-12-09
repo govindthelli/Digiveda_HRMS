@@ -137,33 +137,6 @@ describe('PayrollSharedService — off-cycle runs', () => {
     expect(entry.professionalTax).toBe(200);
   });
 
-  it('records PT_SLAB_MISSING with employee code but still produces an entry when PT slab is missing', async () => {
-    const { svc } = buildService();
-    (svc as any).resolveProfessionalTax = jest
-      .fn()
-      .mockResolvedValue({ tax: 0, slabMissing: true });
-
-    const run: any = {
-      companyId: 'company-1',
-      cycleType: PayrollCycleType.MONTHLY,
-      offCycleType: null,
-      payPeriodStart: new Date('2026-03-01'),
-      payPeriodEnd: new Date('2026-03-30'),
-    };
-
-    const result = await svc.runCompute(run, {} as any);
-    expect(result.entries).toHaveLength(1);
-    expect(result.entries[0].professionalTax).toBe(0);
-    expect(result.entries[0].grossEarnings).toBe(30000);
-    expect(result.computationExceptions).toEqual([
-      expect.objectContaining({
-        code: 'PT_SLAB_MISSING',
-        employeeCode: 'EMP-0001',
-        severity: 'HIGH',
-      }),
-    ]);
-  });
-
   it('off-cycle bonus run pays ONLY the bonus, not a full month of base salary', async () => {
     const { svc } = buildService();
     const run: any = {

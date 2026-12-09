@@ -9,6 +9,11 @@ import { CreateWfhRequestDto, ApprovalDto, WfhActivitySampleDto } from './dto';
 import { Prisma, RequestStatus, WfhLocationChallengeStatus } from '@prisma/client';
 import { AuthenticatedUser } from '@common/interfaces/authenticated-request.interface';
 import { resolveTenantScopeCompanyId } from '@common/utils/tenant-scope.util';
+import {
+  DEFAULT_ATTENDANCE_TIME_ZONE,
+  resolveEmployeeCalendarTimeZone,
+  toCalendarDate,
+} from '../../common/utils/calendar-date.util';
 
 const HR_ROLE_CODES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'];
 
@@ -186,12 +191,14 @@ export class WfhRequestsService {
   }
 
   private normalizeWorkDate(date?: string | Date): Date {
-    const workDate = date ? new Date(date) : new Date();
-    if (Number.isNaN(workDate.getTime())) {
+    // setHours(0,0,0,0) means "midnight in the SERVER's timezone", which lands on the
+    // previous UTC day for any UTC+ deployment and is then truncated by the @db.Date
+    // column — the attendance off-by-one. Resolve the calendar day explicitly.
+    try {
+      return toCalendarDate(date ?? new Date(), DEFAULT_ATTENDANCE_TIME_ZONE);
+    } catch {
       throw new BadRequestException('Invalid WFH date');
     }
-    workDate.setHours(0, 0, 0, 0);
-    return workDate;
   }
 
   private getLastVerificationLogAt(logs: Prisma.JsonValue | null): Date | null {
@@ -734,8 +741,10 @@ export class WfhRequestsService {
 
   async checkInFromHome(user: AuthenticatedUser, date?: string) {
     const { id: employeeId } = await this.resolveActingEmployee(user);
-    const workDate = date ? new Date(date) : new Date();
-    workDate.setHours(0, 0, 0, 0);
+    const workDate = toCalendarDate(
+      date ?? new Date(),
+      await resolveEmployeeCalendarTimeZone(this.prisma, employeeId)
+    );
 
     const request = await this.prisma.wfhRequest.findFirst({
       where: {
@@ -774,8 +783,10 @@ export class WfhRequestsService {
 
   async checkOutFromHome(user: AuthenticatedUser, date?: string) {
     const { id: employeeId } = await this.resolveActingEmployee(user);
-    const workDate = date ? new Date(date) : new Date();
-    workDate.setHours(0, 0, 0, 0);
+    const workDate = toCalendarDate(
+      date ?? new Date(),
+      await resolveEmployeeCalendarTimeZone(this.prisma, employeeId)
+    );
     const existing = await this.prisma.attendance.findUnique({
       where: {
         employeeId_date: {

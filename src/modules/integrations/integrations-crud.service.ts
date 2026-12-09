@@ -60,11 +60,13 @@ export abstract class IntegrationsCrudService extends IntegrationsProviderCatalo
 
     // Validate provider-specific required fields
     this.validateProviderConfig(dto.provider, dto.config);
+    this.validateJobPortalCategory(dto.provider, dto.category);
     this.validateOperationalSettings(dto.syncEnabled, dto.syncDirection, dto.syncSchedule);
 
     // Reconcile the caller-supplied companyId against the actor's tenant so a
     // tenant-bound actor can never create configs in another tenant.
     const companyId = resolveScopedCompanyId(user, dto.companyId) ?? dto.companyId;
+    await this.assertUniqueActiveLinkedInJobPortal(companyId, dto.provider, dto.category);
 
     // Encrypt secret-bearing config fields (clientSecret/apiKey/passwords/tokens/
     // privateKey/...) so credentials are never persisted in plaintext at rest.
@@ -190,6 +192,14 @@ export abstract class IntegrationsCrudService extends IntegrationsProviderCatalo
       this.validateProviderConfig(existing.provider, dto.config);
     }
 
+    this.validateJobPortalCategory(dto.provider ?? existing.provider, dto.category ?? existing.category);
+    await this.assertUniqueActiveLinkedInJobPortal(
+      existing.companyId,
+      dto.provider ?? existing.provider,
+      dto.category ?? existing.category,
+      existing.id
+    );
+
     this.validateOperationalSettings(
       dto.syncEnabled ?? existing.syncEnabled,
       dto.syncDirection ?? existing.syncDirection ?? undefined,
@@ -234,6 +244,40 @@ export abstract class IntegrationsCrudService extends IntegrationsProviderCatalo
     });
 
     return { message: 'Integration deleted successfully' };
+  }
+
+  private validateJobPortalCategory(provider: string, category: string) {
+    const jobPortalProvider = provider === 'LINKEDIN' || provider === 'ZWAYAM_AMPLIFY';
+    if (jobPortalProvider && category !== 'JOB_PORTAL') {
+      throw new BadRequestException(`${provider} integrations must use category JOB_PORTAL`);
+    }
+  }
+
+  private async assertUniqueActiveLinkedInJobPortal(
+    companyId: string,
+    provider: string,
+    category: string,
+    excludingId?: string
+  ) {
+    if (provider !== 'LINKEDIN' || category !== 'JOB_PORTAL') {
+      return;
+    }
+
+    const existing = await this.prisma.integrationConfig.findFirst({
+      where: {
+        companyId,
+        provider: 'LINKEDIN',
+        category: 'JOB_PORTAL',
+        isActive: true,
+        ...(excludingId ? { id: { not: excludingId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        'Only one active LinkedIn JOB_PORTAL integration is allowed per company'
+      );
+    }
   }
 
   /**

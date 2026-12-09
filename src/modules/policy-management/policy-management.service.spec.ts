@@ -331,7 +331,10 @@ describe('PolicyManagementService', () => {
         },
       })
     );
-    expect(notifications.sendSystemNotification).toHaveBeenCalled();
+    // Company-wide announcement: Bcc batches, so employees do not see each other's addresses.
+    expect(notifications.sendSystemNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ deliveryMode: 'BULK' })
+    );
   });
 
   it('acknowledges a published policy with company ownership preserved', async () => {

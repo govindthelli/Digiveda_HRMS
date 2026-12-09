@@ -222,4 +222,43 @@ describe('SentryFilter', () => {
       city: 'Mumbai',
     });
   });
+
+  it('redacts OAuth query values and nested mixed-case credentials', () => {
+    const filter = new SentryFilter();
+    const request = {
+      method: 'GET',
+      url: '/api/v1/calendar/connections/google/callback?code=abc&state=secret',
+      query: { code: 'abc123', State: 'secret-state', page: '2' },
+      headers: {},
+      body: {
+        oauth: {
+          code_verifier: 'verifier-value',
+          access_token: 'access-value',
+          refresh_token: 'refresh-value',
+          id_token: 'id-value',
+          client_secret: 'secret-value',
+        },
+        note: 'calendar callback',
+      },
+      get: jest.fn().mockReturnValue('agent'),
+    };
+    filter.catch(new HttpException({ message: 'fail' }, HttpStatus.BAD_REQUEST), createHost(request));
+
+    expect(Sentry.setContext).toHaveBeenCalledWith(
+      'http',
+      expect.objectContaining({
+        query: { code: '[REDACTED]', State: '[REDACTED]', page: '2' },
+      })
+    );
+    expect(Sentry.setContext).toHaveBeenCalledWith('body', {
+      oauth: {
+        code_verifier: '[REDACTED]',
+        access_token: '[REDACTED]',
+        refresh_token: '[REDACTED]',
+        id_token: '[REDACTED]',
+        client_secret: '[REDACTED]',
+      },
+      note: 'calendar callback',
+    });
+  });
 });

@@ -20,13 +20,14 @@ import {
   UpdateMeetingDto,
   UpdateTalkingPointDto,
 } from './dto';
-import { CurrentUser } from '../../common/decorators';
+import { CurrentUser, RequirePermission } from '../../common/decorators';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { resolveTenantScopeCompanyId } from '../../common/utils/tenant-scope.util';
 
 const ONE_ON_ONE_ADMIN_ROLES = ['MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'] as const;
+const ONE_ON_ONE_ACCESS_ROLES = ['EMPLOYEE', ...ONE_ON_ONE_ADMIN_ROLES] as const;
 // HR roles allowed to read/manage any meeting in the tenant. A plain MANAGER is
 // limited to meetings they participate in (as manager or as the employee).
 const ONE_ON_ONE_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'];
@@ -39,8 +40,8 @@ const ONE_ON_ONE_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'];
 export class OneOnOnesController {
   constructor(private readonly oneOnOnesService: OneOnOnesService) {}
 
-  private resolveEmployeeActorId(user: AuthenticatedUser | null, explicitEmployeeId?: string) {
-    const resolved = (user?.employee?.id as string | undefined) || explicitEmployeeId;
+  private resolveEmployeeActorId(user: AuthenticatedUser | null) {
+    const resolved = user?.employee?.id as string | undefined;
     if (!resolved) {
       throw new BadRequestException('employeeId is required');
     }
@@ -71,19 +72,19 @@ export class OneOnOnesController {
   }
 
   @Post()
+  @RequirePermission('performance.one_on_one.create')
   @ApiOperation({ summary: 'Create a new one-on-one meeting' })
   @ApiResponse({ status: 201, description: 'Meeting created successfully' })
   @ApiResponse({ status: 400, description: 'Bad request' })
-  create(
-    @Body() dto: CreateMeetingDto,
-    @Body('managerId') managerId: string,
-    @CurrentUser() user: AuthenticatedUser | null
-  ) {
-    const resolvedManagerId = this.resolveEmployeeActorId(user, managerId);
-    return this.oneOnOnesService.create(resolvedManagerId, dto);
+  create(@Body() dto: CreateMeetingDto, @CurrentUser() user: AuthenticatedUser | null) {
+    // The meeting's manager is always the authenticated actor: a body `managerId`
+    // could never reach here anyway (the global whitelisting ValidationPipe rejects
+    // any property CreateMeetingDto does not declare with a 400).
+    return this.oneOnOnesService.create(this.resolveEmployeeActorId(user), dto);
   }
 
   @Get()
+  @Roles(...ONE_ON_ONE_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get all one-on-one meetings with optional filters' })
   @ApiResponse({ status: 200, description: 'Meetings retrieved successfully' })
   findAll(
@@ -108,6 +109,7 @@ export class OneOnOnesController {
   }
 
   @Get('upcoming')
+  @Roles(...ONE_ON_ONE_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get upcoming meetings for authenticated manager' })
   @ApiResponse({ status: 200, description: 'Upcoming meetings retrieved successfully' })
   getAuthenticatedUpcoming(@CurrentUser() user: AuthenticatedUser | null) {
@@ -175,16 +177,19 @@ export class OneOnOnesController {
   }
 
   @Get(':id/calendar-event')
+  @Roles(...ONE_ON_ONE_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get calendar integration payload for a meeting' })
   @ApiResponse({ status: 200, description: 'Calendar payload retrieved successfully' })
   getCalendarEvent(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
     return this.oneOnOnesService.getCalendarEvent(
       id,
-      resolveTenantScopeCompanyId(user ?? undefined)
+      resolveTenantScopeCompanyId(user ?? undefined),
+      this.buildActor(user)
     );
   }
 
   @Get(':id')
+  @Roles(...ONE_ON_ONE_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get a one-on-one meeting by ID' })
   @ApiResponse({ status: 200, description: 'Meeting retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Meeting not found' })
@@ -230,12 +235,14 @@ export class OneOnOnesController {
   }
 
   @Get(':id/talking-points')
+  @Roles(...ONE_ON_ONE_ACCESS_ROLES)
   @ApiOperation({ summary: 'List structured talking points for a meeting' })
   @ApiResponse({ status: 200, description: 'Talking points retrieved successfully' })
   getTalkingPoints(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
     return this.oneOnOnesService.getTalkingPoints(
       id,
-      resolveTenantScopeCompanyId(user ?? undefined)
+      resolveTenantScopeCompanyId(user ?? undefined),
+      this.buildActor(user)
     );
   }
 
@@ -270,12 +277,14 @@ export class OneOnOnesController {
   }
 
   @Get(':id/feedback-discussions')
+  @Roles(...ONE_ON_ONE_ACCESS_ROLES)
   @ApiOperation({ summary: 'List feedback items discussed in a meeting' })
   @ApiResponse({ status: 200, description: 'Feedback discussions retrieved successfully' })
   getFeedbackDiscussions(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
     return this.oneOnOnesService.getFeedbackDiscussions(
       id,
-      resolveTenantScopeCompanyId(user ?? undefined)
+      resolveTenantScopeCompanyId(user ?? undefined),
+      this.buildActor(user)
     );
   }
 

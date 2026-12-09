@@ -101,4 +101,46 @@ describe('AuditTrailInterceptor', () => {
     );
     expect(auditLogsService.create.mock.calls[0][0].newValue.body).toBeUndefined();
   });
+
+  it('redacts a feed token in the saved path and does not store a create response', async () => {
+    const token = 'abcDEF1234567890xyz';
+    const request = {
+      method: 'GET',
+      originalUrl: `/api/v1/job-portals/linkedin/feed/${token}.xml`,
+      headers: {},
+      query: {},
+      params: { token: `${token}.xml` },
+      body: {},
+      user: { id: 'user-1' },
+    };
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => ({ statusCode: 200 }),
+      }),
+    } as unknown as ExecutionContext;
+
+    await lastValueFrom(interceptor.intercept(context, { handle: () => of({ token: 'plaintext-feed-token' }) }));
+    const saved = auditLogsService.create.mock.calls[0][0];
+    expect(saved.requestPath).toBe('/api/v1/job-portals/linkedin/feed/[redacted]');
+    expect(saved.newValue.path).toBe('/api/v1/job-portals/linkedin/feed/[redacted]');
+    expect(JSON.stringify(saved)).not.toContain(token);
+    expect(JSON.stringify(saved)).not.toContain('plaintext-feed-token');
+
+    auditLogsService.create.mockClear();
+    request.originalUrl = '/api/v1/employees/123';
+    await lastValueFrom(interceptor.intercept(context, { handle: () => of({ ok: true }) }));
+    expect(auditLogsService.create.mock.calls[0][0].requestPath).toBe('/api/v1/employees/123');
+
+    auditLogsService.create.mockClear();
+    const createRequest = { ...request, method: 'POST', originalUrl: '/api/v1/job-portals/linkedin/feed-token' };
+    const createContext = {
+      switchToHttp: () => ({
+        getRequest: () => createRequest,
+        getResponse: () => ({ statusCode: 201 }),
+      }),
+    } as unknown as ExecutionContext;
+    await lastValueFrom(interceptor.intercept(createContext, { handle: () => of({ data: { token: 'shown-once-token' } }) }));
+    expect(auditLogsService.create).not.toHaveBeenCalled();
+  });
 });

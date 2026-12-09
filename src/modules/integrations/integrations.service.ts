@@ -478,15 +478,12 @@ export class IntegrationsService extends IntegrationsSyncRuntimeService {
     };
   }
 
-  async decryptJobPortalConfig(config: unknown): Promise<Record<string, unknown>> {
-    return this.decryptConfigSecrets(config);
+  encryptJobPortalConfig(config: unknown) {
+    return this.encryptConfigSecrets(config);
   }
 
-  async encryptJobPortalConfig(config: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const encrypted = await this.encryptConfigSecrets(config);
-    return encrypted && typeof encrypted === 'object' && !Array.isArray(encrypted)
-      ? (encrypted as Record<string, unknown>)
-      : config;
+  decryptJobPortalConfig(config: unknown) {
+    return this.decryptConfigSecrets(config);
   }
 
   redactJobPortalIntegration<T extends { config?: unknown }>(integration: T): T {

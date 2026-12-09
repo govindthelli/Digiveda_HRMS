@@ -32,6 +32,24 @@ export class LocationsService {
     return value as Prisma.InputJsonValue;
   }
 
+  async assignByDepartment(locationId: string, companyId: string, departmentId: string) {
+    const location = await this.prisma.location.findFirst({
+      where: { id: locationId, companyId },
+      select: { id: true },
+    });
+    if (!location) throw new NotFoundException('Location not found');
+    const department = await this.prisma.department.findFirst({
+      where: { id: departmentId, companyId },
+      select: { id: true },
+    });
+    if (!department) throw new BadRequestException('Department was not found in this company');
+    const updated = await this.prisma.employee.updateMany({
+      where: { companyId, departmentId },
+      data: { locationId },
+    });
+    return { locationId, departmentId, updated: updated.count };
+  }
+
   async create(createLocationDto: CreateLocationDto) {
     const { code, companyId } = createLocationDto;
     const existing = await this.prisma.location.findFirst({ where: { code, companyId } });

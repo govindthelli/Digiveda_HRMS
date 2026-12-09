@@ -42,7 +42,7 @@ describe('ShiftsController', () => {
 
     await controller.findAll('company-1');
 
-    expect(service.findAll).toHaveBeenCalledWith('company-1');
+    expect(service.findAll).toHaveBeenCalledWith('company-1', false);
   });
 
   it('should find one shift', async () => {

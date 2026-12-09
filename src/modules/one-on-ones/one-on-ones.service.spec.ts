@@ -97,6 +97,31 @@ describe('OneOnOnesService', () => {
     );
   });
 
+  it('scopes non-HR list queries to meetings the actor participates in', async () => {
+    prisma.oneOnOneMeeting.findMany.mockResolvedValue([
+      { id: 'as-manager', managerId: 'emp-1', employeeId: 'emp-2', privateNotes: 'mgr' },
+      { id: 'as-employee', managerId: 'mgr-9', employeeId: 'emp-1', privateNotes: 'secret' },
+    ]);
+    prisma.oneOnOneMeeting.count.mockResolvedValue(2);
+
+    const result = await service.findAll(
+      { take: 10 },
+      { employeeId: 'emp-1', isHrAdmin: false }
+    );
+
+    expect(prisma.oneOnOneMeeting.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [{ managerId: 'emp-1' }, { employeeId: 'emp-1' }],
+        }),
+      })
+    );
+    expect(result.data).toEqual([
+      expect.objectContaining({ id: 'as-manager', privateNotes: 'mgr' }),
+      expect.objectContaining({ id: 'as-employee', privateNotes: null }),
+    ]);
+  });
+
   it('SEC-M26: scopes getUpcoming to the actor company via the employee relation', async () => {
     prisma.oneOnOneMeeting.findMany.mockResolvedValue([]);
 

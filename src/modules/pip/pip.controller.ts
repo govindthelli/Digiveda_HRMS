@@ -22,7 +22,7 @@ import {
   UpdatePIPOutcomeDto,
 } from './dto';
 import { PIPStatus } from '@prisma/client';
-import { CurrentUser } from '../../common/decorators';
+import { CurrentUser, RequirePermission } from '../../common/decorators';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
@@ -45,6 +45,7 @@ export class PipController {
   }
 
   @Post()
+  @RequirePermission('performance.pip.assign')
   @ApiOperation({ summary: 'Create a new Performance Improvement Plan' })
   @ApiResponse({ status: 201, description: 'PIP created successfully' })
   @ApiResponse({ status: 400, description: 'Bad request' })
@@ -65,6 +66,7 @@ export class PipController {
   }
 
   @Get()
+  @RequirePermission('performance.pip.read')
   @ApiOperation({ summary: 'Get all PIPs with optional filters' })
   @ApiResponse({ status: 200, description: 'PIPs retrieved successfully' })
   findAll(
@@ -82,6 +84,7 @@ export class PipController {
       managerId,
       status,
       companyId: resolveTenantScopeCompanyId(user ?? undefined),
+      actor: user,
     });
   }
 

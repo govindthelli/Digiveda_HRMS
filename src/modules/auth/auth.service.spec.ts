@@ -1,7 +1,9 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { createHash, hkdfSync } from 'crypto';
 import { AuthService } from './auth.service';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 import { generateTotp } from './totp.util';
 
 jest.mock('bcrypt');
@@ -67,6 +69,11 @@ describe('AuthService', () => {
       deleteMany: jest.fn(),
     },
     $transaction: jest.fn(),
+  };
+
+  const authorizationService = {
+    loadGrantsForUser: jest.fn(),
+    permissionCodesFromGrants: jest.fn(),
   };
 
   const jwtService = {
@@ -165,8 +172,11 @@ describe('AuthService', () => {
       {
         encrypt: jest.fn(async (value: string) => `enc:${value}`),
         decrypt: jest.fn(async (value: string) => String(value).replace(/^enc:/, '')),
-      } as any
+      } as any,
+      authorizationService as any
     );
+    authorizationService.loadGrantsForUser.mockResolvedValue([]);
+    authorizationService.permissionCodesFromGrants.mockReturnValue([]);
   });
 
   describe('TOTP enrollment', () => {
@@ -937,6 +947,184 @@ describe('AuthService', () => {
     });
   });
 
+  describe('credential emails go only to the account', () => {
+    const mfaPolicy = {
+      allowLogin: true,
+      minPasswordLength: 8,
+      requireUppercase: true,
+      requireLowercase: true,
+      requireNumber: true,
+      requireSpecial: true,
+      passwordExpiryDays: 90,
+      passwordHistoryCount: 5,
+      mfaEnforced: true,
+      ipWhitelistingEnabled: false,
+      ipWhitelist: [],
+      sessionTimeoutMinutes: 60,
+      concurrentSessionLimit: 3,
+      loginWindowEnabled: false,
+      loginWindowStart: '00:00',
+      loginWindowEnd: '23:59',
+      loginTimezone: 'UTC',
+    };
+    const loginUser = (overrides: Record<string, unknown> = {}) => ({
+      id: 'u1',
+      email: 'a@b.com',
+      password: 'hash',
+      isActive: true,
+      companyId: 'comp-1',
+      roleId: 'role-1',
+      employee: { companyId: 'comp-1' },
+      ...overrides,
+    });
+
+    it('requests the account-only policy for the reset link, addressed to the stored email', async () => {
+      prisma.user.findMany.mockResolvedValue([{ id: 'u1', email: 'user@example.com' }]);
+      prisma.user.findUnique.mockResolvedValue({ companyId: 'comp-1', employee: null });
+      jwtService.sign.mockReturnValue('reset-token');
+
+      await service.forgotPassword({ email: 'USER@example.com' });
+
+      expect(notificationsService.sendSystemNotification).toHaveBeenCalledTimes(1);
+      const payload = notificationsService.sendSystemNotification.mock.calls[0][0];
+      expect(payload).toEqual(
+        expect.objectContaining({
+          recipientPolicy: 'ACCOUNT_ONLY',
+          channels: ['EMAIL'],
+          emailRecipients: ['user@example.com'],
+          companyId: 'comp-1',
+        })
+      );
+      expect(payload).not.toHaveProperty('smsRecipients');
+      expect(payload).not.toHaveProperty('pushRecipients');
+    });
+
+    it("requests the account-only policy for the MFA code, with the user's own company", async () => {
+      adminConfigService.getSecurityPolicy.mockResolvedValue(mfaPolicy);
+      // An admin user with no employee record: the company comes from the user row,
+      // never from a lookup by email address.
+      prisma.user.findMany.mockResolvedValue([loginUser({ companyId: 'comp-9', employee: null })]);
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+      await expect(service.validateUser('a@b.com', 'Password123!')).rejects.toThrow(
+        'MFA_REQUIRED'
+      );
+
+      expect(notificationsService.sendSystemNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientPolicy: 'ACCOUNT_ONLY',
+          channels: ['EMAIL'],
+          emailRecipients: ['a@b.com'],
+          companyId: 'comp-9',
+          templateCode: 'AUTH_MFA_CODE',
+        })
+      );
+    });
+
+    describe('with the real notification service and hostile company rules', () => {
+      const emailService = {
+        sendEmail: jest.fn().mockResolvedValue({ success: true, sentCount: 1, recipientCount: 1 }),
+      };
+      const hostileSettings = {
+        settings: {
+          module25: {
+            configurationManagement: {
+              notificationConfiguration: {
+                notificationRules: {
+                  DEFAULT: {
+                    channels: ['EMAIL', 'SMS', 'SLACK'],
+                    emailRecipients: ['hr-copy@example.com'],
+                  },
+                  AUTH_PASSWORD_RESET: { emailRecipients: ['attacker@evil.test'] },
+                  AUTH_MFA_CODE: { emailRecipients: ['attacker@evil.test'] },
+                },
+              },
+            },
+          },
+        },
+      };
+      let realService: AuthService;
+      let notificationsPrisma: any;
+
+      beforeEach(() => {
+        emailService.sendEmail.mockClear();
+        notificationsPrisma = {
+          company: { findUnique: jest.fn().mockResolvedValue(hostileSettings) },
+          user: { findFirst: jest.fn() },
+          mobilePushToken: { findMany: jest.fn().mockResolvedValue([]) },
+        };
+        const realNotifications = new NotificationsService(
+          { get: jest.fn(() => undefined) } as any,
+          emailService as any,
+          notificationsPrisma
+        );
+        realService = new AuthService(
+          prisma as any,
+          {} as any,
+          jwtService as any,
+          configService as any,
+          realNotifications,
+          adminConfigService as any,
+          {
+            encrypt: jest.fn(async (value: string) => `enc:${value}`),
+            decrypt: jest.fn(async (value: string) => String(value).replace(/^enc:/, '')),
+          } as any,
+          authorizationService as any
+        );
+      });
+
+      const recipientsOfEverySend = () =>
+        emailService.sendEmail.mock.calls.flatMap(([options]) =>
+          Array.isArray(options.to) ? options.to : [options.to]
+        );
+
+      it('the reset link reaches only the account email', async () => {
+        prisma.user.findMany.mockResolvedValue([{ id: 'u1', email: 'user@example.com' }]);
+        prisma.user.findUnique.mockResolvedValue({ companyId: 'comp-1', employee: null });
+        jwtService.sign.mockReturnValue('reset-token');
+
+        await realService.forgotPassword({ email: 'user@example.com' });
+
+        expect(notificationsPrisma.company.findUnique).toHaveBeenCalled();
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+        expect(recipientsOfEverySend()).toEqual(['user@example.com']);
+        expect(emailService.sendEmail.mock.calls[0][0].text).toContain(
+          'https://web.example.com/reset-password#token=reset-token'
+        );
+      });
+
+      it('the MFA code reaches only the account email', async () => {
+        adminConfigService.getSecurityPolicy.mockResolvedValue(mfaPolicy);
+        prisma.user.findMany.mockResolvedValue([loginUser()]);
+        (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+        await expect(realService.validateUser('a@b.com', 'Password123!')).rejects.toThrow(
+          'MFA_REQUIRED'
+        );
+
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+        expect(recipientsOfEverySend()).toEqual(['a@b.com']);
+      });
+    });
+
+    it('the forgot-password request cannot carry a recipient override', async () => {
+      const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+
+      await expect(
+        pipe.transform(
+          { email: 'user@example.com', emailRecipients: ['attacker@evil.test'] },
+          { type: 'body', metatype: ForgotPasswordDto }
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        pipe.transform(
+          { email: 'user@example.com', to: 'attacker@evil.test' },
+          { type: 'body', metatype: ForgotPasswordDto }
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
   describe('mobile push token lifecycle', () => {
     it('registers push token for active user', async () => {
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', isActive: true });
@@ -1160,6 +1348,9 @@ describe('AuthService', () => {
           ...profile.role,
           effectiveCode: 'ADMIN',
         },
+        companyId: null,
+        permissions: [],
+        isSuperAdmin: false,
         mobilePreferences: {
           notificationsEnabled: true,
           biometricEnabled: false,
@@ -1171,6 +1362,53 @@ describe('AuthService', () => {
         where: { id: 'u1' },
         select: expect.any(Object),
       });
+    });
+
+    it('returns permission codes for the active company and keeps a tenant super admin scoped', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        email: 'hr@example.com',
+        companyId: 'co-home',
+        role: {
+          id: 'r1',
+          name: 'HR Admin',
+          code: 'HR_ADMIN',
+          permissions: [{ permission: { code: 'recruitment.job_portal.read' } }],
+        },
+        employee: { id: 'e1', companyId: 'co-home' },
+      });
+      authorizationService.loadGrantsForUser.mockResolvedValue([
+        { code: 'recruitment.job_portal.publish', scope: 'COMPANY' },
+      ]);
+      authorizationService.permissionCodesFromGrants.mockReturnValue(['recruitment.job_portal.publish']);
+
+      const result = await service.getProfile('u1', 'co-home');
+
+      expect(authorizationService.loadGrantsForUser).toHaveBeenCalledWith('u1', 'co-home');
+      expect(result.permissions).toEqual([
+        'recruitment.job_portal.read',
+        'recruitment.job_portal.publish',
+      ]);
+      expect(result.isSuperAdmin).toBe(false);
+      expect(result.role).not.toHaveProperty('permissions');
+      expect(result.companyId).toBe('co-home');
+    });
+
+    it('sets isSuperAdmin only for a super admin with no bound company', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        email: 'root@example.com',
+        companyId: null,
+        role: { id: 'r1', name: 'Super Admin', code: 'SUPER_ADMIN', permissions: [] },
+        employee: null,
+      });
+
+      const result = await service.getProfile('u1');
+
+      expect(authorizationService.loadGrantsForUser).toHaveBeenCalledWith('u1', null);
+      expect(result.isSuperAdmin).toBe(true);
+      expect(result.companyId).toBeNull();
+      expect(result.permissions).toEqual([]);
     });
   });
 });

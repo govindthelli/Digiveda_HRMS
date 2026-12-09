@@ -6,7 +6,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IntegrationCategory, IntegrationProvider, Prisma } from '@prisma/client';
+import {
+  ApplicationStage,
+  ApplicationStatus,
+  IntegrationCategory,
+  IntegrationProvider,
+  Prisma,
+} from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { assertSafeOutboundUrl } from '../../common/utils/network-security.util';
@@ -132,7 +138,7 @@ export class CandidatesService {
     });
   }
 
-  async findAll(filters: FilterCandidatesDto) {
+  async findAll(filters: FilterCandidatesDto, actor?: AuthenticatedUser) {
     const {
       search,
       skills,
@@ -147,6 +153,10 @@ export class CandidatesService {
     const skip = (page - 1) * limit;
 
     const where: Prisma.CandidateWhereInput = {};
+    const companyId = resolveTenantScopeCompanyId(actor);
+    if (companyId) {
+      where.companyId = companyId;
+    }
 
     if (search) {
       where.OR = [
@@ -976,5 +986,44 @@ export class CandidatesService {
       return Prisma.JsonNull;
     }
     return value as Prisma.InputJsonValue;
+  }
+
+  async getApplicationForOffer(applicationId: string, actor?: AuthenticatedUser) {
+    const application = await this.prisma.jobApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        candidate: { select: { id: true, firstName: true, lastName: true, email: true } },
+        requisition: {
+          select: {
+            id: true,
+            title: true,
+            requisitionCode: true,
+            companyId: true,
+            minSalary: true,
+            maxSalary: true,
+            expectedCost: true,
+          },
+        },
+      },
+    });
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+    const actorCompanyId = resolveTenantScopeCompanyId(actor);
+    assertRecordInTenant(actorCompanyId, application.requisition.companyId);
+    return application;
+  }
+
+  async markApplicationOffered(
+    client: Prisma.TransactionClient | PrismaService,
+    applicationId: string
+  ) {
+    return client.jobApplication.update({
+      where: { id: applicationId },
+      data: {
+        stage: ApplicationStage.OFFER,
+        status: ApplicationStatus.ACTIVE,
+      },
+    });
   }
 }

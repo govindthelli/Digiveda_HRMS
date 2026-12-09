@@ -370,6 +370,8 @@ export class AlumniService {
             message: dto.message,
             emailRecipients: Array.from(emailRecipients),
             smsRecipients: Array.from(smsRecipients),
+            // Alumni broadcast: Bcc batches keep members' addresses hidden from each other.
+            deliveryMode: 'BULK',
           })
         : {
             emailSent: 0,

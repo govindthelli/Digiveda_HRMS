@@ -28,6 +28,21 @@ import { EmailService } from '../email/email.service';
 import { buildPreBuiltReportCatalog } from './report-template-catalog';
 import { DistributedJobLockService } from '../../common/services/distributed-job-lock.service';
 import { shouldRunBackgroundJob } from '../../common/utils/background-jobs.util';
+import {
+  ScheduledReportDeliveryFlagService,
+  SchedulePipeline,
+} from './scheduled-delivery/scheduled-report-delivery-flag.service';
+
+/** Employment statuses treated as "left the company" for ledger deliveries. */
+const EXITED_EMPLOYMENT_STATUSES = ['TERMINATED', 'RESIGNED', 'RETIRED'] as const;
+
+/** A generated export held in memory, ready to store or attach. */
+export type ScheduledExportFile = {
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  totalRecords: number;
+};
 
 type BinaryExportPayload = {
   format: 'EXCEL' | 'PDF';
@@ -41,6 +56,12 @@ type ReportActorContext = {
   employeeId?: string;
   companyId?: string;
   roleCode?: string | null;
+};
+
+/** Who received a report email. Addresses are as resolved for the run. */
+type ReportEmailDelivery = {
+  deliveredTo: string[];
+  failedRecipients: string[];
 };
 
 type ReportQueryDelegate = {
@@ -64,7 +85,11 @@ export class ReportsService {
     private prisma: PrismaService,
     private emailService: EmailService,
     private readonly distributedJobLockService: DistributedJobLockService,
-    @Optional() private readonly scheduleDeliveryFlags?: ScheduleDeliveryFlags
+    /**
+     * Delivery-ledger flag (Phase 2). Optional so the existing path keeps working where the
+     * ledger is not wired; when absent, every schedule uses the existing path.
+     */
+    @Optional() private readonly deliveryFlags?: ScheduledReportDeliveryFlagService
   ) {}
 
   private toJsonValue(value: unknown) {
@@ -349,6 +374,8 @@ export class ReportsService {
       // - NONE: drop all caller-supplied recipients (no email is sent)
       // - PRE_RESOLVED: recipients were already resolved/scoped by the caller
       recipientPolicy?: 'COMPANY_MEMBERS' | 'NONE' | 'PRE_RESOLVED';
+      /** Set for scheduled runs, so a partial delivery is recorded against the schedule. */
+      scheduleId?: string;
     } = {}
   ) {
     const queryConfig = this.readRecord(report.queryConfig);
@@ -374,14 +401,18 @@ export class ReportsService {
       report.companyId,
       options.recipientPolicy ?? 'COMPANY_MEMBERS'
     );
+    let delivery: ReportEmailDelivery = { deliveredTo: [], failedRecipients: [] };
     if (recipients.length > 0) {
-      await this.sendReportEmail({
+      delivery = await this.sendReportEmail({
         recipients,
         reportName: report.name,
         exportFormat,
         exportData,
         generatedAt: new Date(),
       });
+      if (delivery.failedRecipients.length > 0) {
+        await this.recordPartialReportDelivery(report, delivery, options.scheduleId);
+      }
     }
 
     return {
@@ -393,7 +424,9 @@ export class ReportsService {
       exportData,
       generatedAt: new Date(),
       totalRecords: Array.isArray(data) ? data.length : 0,
-      emailedTo: recipients,
+      // Only the recipients the mail provider accepted; the rest are in emailFailedTo.
+      emailedTo: delivery.deliveredTo,
+      emailFailedTo: delivery.failedRecipients,
     };
   }
 
@@ -828,7 +861,7 @@ export class ReportsService {
           const result = await this.executeDueSchedules();
           if (result.executed > 0 || result.errors.length > 0) {
             this.logger.log(
-              `Scheduled report run: executed=${result.executed}, skipped=${result.skipped}, errors=${result.errors.length}`
+              `Scheduled report run: executed=${result.executed}, skipped=${result.skipped}, partialDeliveries=${result.partialDeliveries}, errors=${result.errors.length}`
             );
           }
         } catch (error: any) {
@@ -862,9 +895,10 @@ export class ReportsService {
 
     let executed = 0;
     let skipped = 0;
+    let partialDeliveries = 0;
     let ledgerManaged = 0;
     const errors: Array<{ scheduleId: string; error: string }> = [];
-    const pipelineCache = new Map<string, 'LEDGER' | 'LEGACY' | 'SETTLING'>();
+    const pipelineCache = new Map<string, SchedulePipeline>();
 
     for (const schedule of schedules) {
       if (!this.isScheduleDue(schedule, now)) {
@@ -877,25 +911,19 @@ export class ReportsService {
           throw new BadRequestException('Scheduled report is missing company scope');
         }
 
-        if (this.scheduleDeliveryFlags) {
-          const pipeline = await this.scheduleDeliveryFlags.resolvePipeline(
+        // Delivery ledger (Phase 2): a company on the ledger, or inside the settle window after
+        // its flag changed, is not sent from here. A period the ledger already claimed is never
+        // sent again from here either. Without the flag service this block is a no-op.
+        if (this.deliveryFlags) {
+          const pipeline = await this.deliveryFlags.resolvePipeline(
             schedule.report.companyId,
             now,
             pipelineCache
           );
-          if (pipeline !== 'LEGACY') {
-            if (pipeline === 'LEDGER') {
-              ledgerManaged += 1;
-            } else {
-              skipped += 1;
-            }
-            continue;
-          }
-          const periodKey = this.schedulePeriodKey(
-            { frequency: schedule.frequency, timezone: schedule.timezone },
-            now
-          );
-          if (await this.scheduleDeliveryFlags.hasLedgerRun(schedule.id, periodKey)) {
+          if (
+            pipeline !== 'LEGACY' ||
+            (await this.deliveryFlags.hasLedgerRun(schedule.id, this.schedulePeriodKey(schedule, now)))
+          ) {
             ledgerManaged += 1;
             continue;
           }
@@ -906,7 +934,9 @@ export class ReportsService {
           schedule.recipientEmployeeIds,
           schedule.report.companyId
         );
-        await this.runReportInternal(
+        // A partial email delivery does not throw: the schedule still advances below, so the
+        // recipients who already received this run are not sent it again.
+        const run = await this.runReportInternal(
           {
             id: schedule.report.id,
             name: schedule.report.name,
@@ -919,8 +949,11 @@ export class ReportsService {
             exportFormat: schedule.exportFormat,
             recipientEmails: recipients,
           },
-          { recipientPolicy: 'PRE_RESOLVED' }
+          { recipientPolicy: 'PRE_RESOLVED', scheduleId: schedule.id }
         );
+        if ((run.emailFailedTo?.length ?? 0) > 0) {
+          partialDeliveries += 1;
+        }
 
         const nextRunAt = this.calculateNextRunAt(
           {
@@ -949,18 +982,19 @@ export class ReportsService {
       }
     }
 
-    const result: {
-      executed: number;
-      skipped: number;
-      partialDeliveries: number;
-      errors: Array<{ scheduleId: string; error: string }>;
-      ledgerManaged?: number;
-    } = { executed, skipped, partialDeliveries: 0, errors };
-    if (ledgerManaged > 0) {
-      result.ledgerManaged = ledgerManaged;
-    }
-    return result;
+    return {
+      executed,
+      skipped,
+      partialDeliveries,
+      errors,
+      ...(ledgerManaged > 0 ? { ledgerManaged } : {}),
+    };
   }
+
+  // -------------------------------------------------------------------------
+  // Delivery ledger support (Phase 2). Used by scheduled-delivery/*. The existing
+  // scheduled path above does not call these.
+  // -------------------------------------------------------------------------
 
   isScheduleDueAt(
     schedule: {
@@ -972,46 +1006,48 @@ export class ReportsService {
       lastRunAt: Date | null;
     },
     now: Date
-  ) {
+  ): boolean {
     return this.isScheduleDue(schedule, now);
   }
 
   nextScheduledRunAt(
     schedule: {
       frequency: string;
-      dayOfWeek?: number | null;
-      dayOfMonth?: number | null;
+      dayOfWeek: number | null;
+      dayOfMonth: number | null;
       timeOfDay: string;
       timezone: string;
     },
-    reference: Date
-  ) {
+    now: Date
+  ): Date | null {
     return this.calculateNextRunAt(
       {
         frequency: schedule.frequency,
-        dayOfWeek: schedule.dayOfWeek ?? undefined,
-        dayOfMonth: schedule.dayOfMonth ?? undefined,
+        dayOfWeek: schedule.dayOfWeek || undefined,
+        dayOfMonth: schedule.dayOfMonth || undefined,
         timeOfDay: schedule.timeOfDay,
         timezone: schedule.timezone,
       },
-      reference
+      now
     );
   }
 
-  schedulePeriodKey(
-    schedule: { frequency: string; timezone: string },
-    now: Date
-  ): string {
-    const parts = this.getZonedParts(now, schedule.timezone || 'UTC');
+  /**
+   * The period a run belongs to, in the schedule's time zone. Matches isSamePeriod, so one
+   * period key is exactly one "already ran this period" window:
+   * DAILY:2026-11-30, WEEKLY:2026-W49, BIWEEKLY:2026-W49, MONTHLY:2026-11,
+   * QUARTERLY:2026-Q4, YEARLY:2026.
+   */
+  schedulePeriodKey(schedule: { frequency: string; timezone: string }, now: Date): string {
+    const parts = this.getZonedParts(now, schedule.timezone);
     const month = String(parts.month).padStart(2, '0');
     const day = String(parts.day).padStart(2, '0');
     switch (schedule.frequency) {
       case 'DAILY':
         return `DAILY:${parts.year}-${month}-${day}`;
       case 'WEEKLY':
-        return `WEEKLY:${this.getIsoWeekKey(parts)}`;
       case 'BIWEEKLY':
-        return `BIWEEKLY:${this.getIsoWeekKey(parts)}`;
+        return `${schedule.frequency}:${this.getIsoWeekKey(parts)}`;
       case 'MONTHLY':
         return `MONTHLY:${parts.year}-${month}`;
       case 'QUARTERLY':
@@ -1019,62 +1055,40 @@ export class ReportsService {
       case 'YEARLY':
         return `YEARLY:${parts.year}`;
       default:
-        return `${schedule.frequency}:${parts.year}-${month}-${day}`;
+        return `${String(schedule.frequency || 'UNKNOWN').slice(0, 12)}:${parts.year}-${month}-${day}`;
     }
   }
 
+  /**
+   * Recipients for a ledger delivery: the schedule's employees and free-text addresses that
+   * still belong to a current member of the company. Unlike the existing path, employees who
+   * have left (TERMINATED, RESIGNED, RETIRED) are excluded, so their delivery is cancelled.
+   */
   async resolveLedgerRecipients(
     recipientEmails: string[],
     recipientEmployeeIds: string[],
     companyId: string
   ): Promise<string[]> {
-    const scopedCompanyId = String(companyId || '').trim();
-    if (!scopedCompanyId) {
-      return [];
-    }
-
-    const employmentFilter = {
-      notIn: ['TERMINATED', 'RESIGNED', 'RETIRED'] as EmploymentStatus[],
-    };
-
-    const employeeRows =
-      recipientEmployeeIds.length > 0
-        ? await this.prisma.employee.findMany({
-            where: {
-              id: { in: recipientEmployeeIds },
-              companyId: scopedCompanyId,
-              employmentStatus: employmentFilter,
-            },
-            select: { workEmail: true, personalEmail: true },
-          })
-        : [];
-
-    const fromEmployees = employeeRows
-      .map(employee => employee.workEmail || employee.personalEmail)
-      .filter((email): email is string => Boolean(email));
-
-    const fromAdHoc = await this.filterEmailsToCompanyMembers(recipientEmails || [], scopedCompanyId);
-
-    return this.normalizeEmails([...fromAdHoc, ...fromEmployees]);
+    if (!String(companyId || '').trim()) return [];
+    return this.resolveScheduleRecipients(recipientEmails, recipientEmployeeIds, companyId, {
+      excludeExited: true,
+    });
   }
 
+  /** Lower-cased login, work and personal addresses of one employee in one company. */
   async employeeEmailAddresses(employeeId: string, companyId: string): Promise<string[]> {
-    const scopedCompanyId = String(companyId || '').trim();
-    if (!scopedCompanyId || !String(employeeId || '').trim()) {
-      return [];
-    }
+    if (!employeeId || !companyId) return [];
     const employee = await this.prisma.employee.findFirst({
-      where: { id: employeeId, companyId: scopedCompanyId },
+      where: { id: employeeId, companyId },
       select: { workEmail: true, personalEmail: true },
     });
-    if (!employee) {
-      return [];
-    }
+    if (!employee) return [];
     return this.normalizeEmails(
       [employee.workEmail, employee.personalEmail].filter((email): email is string => Boolean(email))
     );
   }
 
+  /** Runs the report and returns the export as bytes. Updates runCount like a normal run. */
   async buildScheduledExport(
     report: {
       id: string;
@@ -1084,53 +1098,54 @@ export class ReportsService {
       queryConfig: unknown;
       columns: unknown;
     },
-    exportFormat: string | ReportExportFormat
-  ): Promise<{
-    buffer: Buffer;
-    fileName: string;
-    mimeType: string;
-    totalRecords: number;
-  }> {
-    const queryConfig = this.readRecord(report.queryConfig);
+    exportFormat: string
+  ): Promise<ScheduledExportFile> {
+    const format = String(exportFormat || 'EXCEL').toUpperCase();
     const data = await this.executeReportQuery(
       report.module,
-      queryConfig,
+      this.readRecord(report.queryConfig),
       undefined,
       report.companyId,
       report.columns
     );
-    const rows = Array.isArray(data) ? data : [];
-    const format = String(exportFormat || 'EXCEL').toUpperCase();
-    const baseName = this.toSafeFileBaseName(report.name);
-
+    const exportData = await this.formatExportData(data, format, report.name);
     await this.prisma.savedReport.update({
       where: { id: report.id },
       data: { lastRunAt: new Date(), runCount: { increment: 1 } },
     });
 
-    if (format === 'CSV') {
+    const baseName = this.toSafeFileBaseName(report.name);
+    const totalRecords = Array.isArray(data) ? data.length : 0;
+    if (this.isBinaryExportPayload(exportData)) {
       return {
-        buffer: Buffer.from(this.toCsv(rows), 'utf8'),
-        fileName: `${baseName}.csv`,
-        mimeType: 'text/csv',
-        totalRecords: rows.length,
+        buffer: Buffer.from(exportData.base64, 'base64'),
+        fileName: exportData.filename || `${baseName}.${format.toLowerCase()}`,
+        mimeType: exportData.mimeType,
+        totalRecords,
       };
     }
-
-    const normalizedRows = this.normalizeRowsForExport(rows);
-    const buffer = await this.toExcelBuffer(normalizedRows);
+    if (typeof exportData === 'string') {
+      const isCsv = format === 'CSV';
+      return {
+        buffer: Buffer.from(exportData, 'utf8'),
+        fileName: `${baseName}.${isCsv ? 'csv' : 'json'}`,
+        mimeType: isCsv ? 'text/csv' : 'application/json',
+        totalRecords,
+      };
+    }
     return {
-      buffer,
-      fileName: `${baseName}.xlsx`,
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      totalRecords: rows.length,
+      buffer: Buffer.from(JSON.stringify(exportData, null, 2), 'utf8'),
+      fileName: `${baseName}.json`,
+      mimeType: 'application/json',
+      totalRecords,
     };
   }
 
   private async resolveScheduleRecipients(
     recipientEmails: string[],
     recipientEmployeeIds: string[],
-    companyId?: string
+    companyId?: string,
+    options: { excludeExited?: boolean } = {}
   ): Promise<string[]> {
     const employeeEmails =
       recipientEmployeeIds.length > 0
@@ -1138,6 +1153,9 @@ export class ReportsService {
             where: {
               id: { in: recipientEmployeeIds },
               ...(companyId ? { companyId } : {}),
+              ...(options.excludeExited
+                ? { employmentStatus: { notIn: [...EXITED_EMPLOYMENT_STATUSES] } }
+                : {}),
             },
             select: { workEmail: true, personalEmail: true },
           })
@@ -1150,7 +1168,11 @@ export class ReportsService {
     // Free-text recipientEmails on the stored schedule must still resolve to a
     // verified member of the report's company; employee-derived emails are
     // already company-scoped via the query above.
-    const fromAdHoc = await this.filterEmailsToCompanyMembers(recipientEmails || [], companyId);
+    const fromAdHoc = await this.filterEmailsToCompanyMembers(
+      recipientEmails || [],
+      companyId,
+      options
+    );
 
     return this.normalizeEmails([...fromAdHoc, ...fromEmployees]);
   }
@@ -1174,7 +1196,8 @@ export class ReportsService {
   // caller-supplied recipients.
   private async filterEmailsToCompanyMembers(
     emails: string[],
-    companyId?: string
+    companyId?: string,
+    options: { excludeExited?: boolean } = {}
   ): Promise<string[]> {
     const normalized = this.normalizeEmails(emails);
     if (normalized.length === 0) {
@@ -1189,6 +1212,9 @@ export class ReportsService {
       where: {
         companyId: scopedCompanyId,
         OR: [{ workEmail: { in: normalized } }, { personalEmail: { in: normalized } }],
+        ...(options.excludeExited
+          ? { employmentStatus: { notIn: [...EXITED_EMPLOYMENT_STATUSES] } }
+          : {}),
       },
       select: { workEmail: true, personalEmail: true },
     });
@@ -1458,8 +1484,8 @@ export class ReportsService {
     exportFormat: string;
     exportData: unknown;
     generatedAt: Date;
-  }) {
-    if (params.recipients.length === 0) return;
+  }): Promise<ReportEmailDelivery> {
+    if (params.recipients.length === 0) return { deliveredTo: [], failedRecipients: [] };
 
     const attachments: Array<{
       filename: string;
@@ -1505,11 +1531,66 @@ export class ReportsService {
       attachments,
     });
 
-    if (!emailResult.success) {
+    // Nobody received it: fail the run as before. A scheduled run is then retried on the next
+    // tick, which cannot send anyone a second copy.
+    if (!emailResult.success && (emailResult.sentCount ?? 0) === 0) {
       throw new BadRequestException(
         `Failed to email report ${params.reportName}: ${emailResult.error || 'unknown email error'}`
       );
     }
+
+    // Some or all received it: the run succeeds and the failed addresses are reported.
+    const failed = new Set(emailResult.failedRecipients ?? []);
+    const isFailed = (address: string) => failed.has(address.trim().toLowerCase());
+    return {
+      deliveredTo: params.recipients.filter(address => !isFailed(address)),
+      failedRecipients: params.recipients.filter(isFailed),
+    };
+  }
+
+  /**
+   * Some recipients did not get the report. The run still counts, so a scheduled run moves
+   * to its next date and nobody who received this one gets it again. The failed addresses
+   * go to the audit log for follow-up; the application log shows them masked.
+   */
+  private async recordPartialReportDelivery(
+    report: { id: string; companyId: string },
+    delivery: ReportEmailDelivery,
+    scheduleId?: string
+  ) {
+    const recipientCount = delivery.deliveredTo.length + delivery.failedRecipients.length;
+    this.logger.warn(
+      `Report ${report.id}${scheduleId ? ` (schedule ${scheduleId})` : ''} emailed to ` +
+        `${delivery.deliveredTo.length} of ${recipientCount} recipient(s); not delivered: ` +
+        delivery.failedRecipients.map(address => this.maskEmailAddress(address)).join(', ')
+    );
+    try {
+      await this.prisma.persistAuditLog({
+        companyId: report.companyId,
+        action: 'REPORT_EMAIL_PARTIAL_DELIVERY',
+        module: 'reports',
+        entityType: scheduleId ? 'ScheduledReport' : 'SavedReport',
+        entityId: scheduleId ?? report.id,
+        newValue: {
+          reportId: report.id,
+          scheduleId: scheduleId ?? null,
+          recipientCount,
+          deliveredCount: delivery.deliveredTo.length,
+          failedRecipients: delivery.failedRecipients,
+        },
+      });
+    } catch (error: any) {
+      // Recording must not undo a delivery that already happened.
+      this.logger.error(
+        `Could not record partial delivery for report ${report.id}`,
+        error?.stack || error?.message || error
+      );
+    }
+  }
+
+  private maskEmailAddress(address: string) {
+    const [localPart = '', domain = ''] = address.trim().split('@');
+    return domain ? `${localPart.slice(0, 2)}***@${domain}` : '***';
   }
 
   private isBinaryExportPayload(value: unknown): value is BinaryExportPayload {

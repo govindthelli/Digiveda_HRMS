@@ -189,7 +189,7 @@ export class SuccessionController {
   }
 
   @Post('career-paths')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Create employee career path plan' })
   createCareerPath(@Body() dto: CreateCareerPathPlanDto, @CurrentUser() user: AuthenticatedUser) {
     const companyId = this.resolveCompanyId(dto.companyId, user);
@@ -203,7 +203,7 @@ export class SuccessionController {
   }
 
   @Get('career-paths')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'List career path plans' })
   @ApiQuery({ name: 'companyId', required: false })
   @ApiQuery({ name: 'employeeId', required: false })
@@ -226,7 +226,7 @@ export class SuccessionController {
   }
 
   @Patch('career-paths/:id')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Update career path plan' })
   updateCareerPath(
     @Param('id', ParseUUIDPipe) id: string,

@@ -41,6 +41,39 @@ describe('LoansService', () => {
     jest.clearAllMocks();
   });
 
+  describe('checkEligibility without a current salary record', () => {
+    beforeEach(() => {
+      prisma.employee.findUnique.mockResolvedValue({ id: 'emp-1', salaries: [] });
+      prisma.employeeSalary.findFirst.mockResolvedValue(null);
+      prisma.loan.findMany.mockResolvedValue([]);
+    });
+
+    // Regression: this used to throw BadRequestException, which broke the loans
+    // page for every employee whose compensation had not been set yet.
+    it('reports ineligibility instead of throwing', async () => {
+      const result = await service.checkEligibility('emp-1');
+
+      expect(result.eligible).toBe(false);
+      expect(result.reasons).toContain('no current salary record on file');
+      expect(result.annualCTC).toBe(0);
+      expect(result.monthlyGross).toBe(0);
+      expect(result.maxOutstandingAllowed).toBe(0);
+    });
+
+    it('still blocks loan creation for that employee', async () => {
+      await expect(
+        service.create({
+          employeeId: 'emp-1',
+          companyId: 'company-1',
+          loanType: 'PERSONAL',
+          amount: 1000,
+          tenure: 12,
+        } as any)
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.loan.create).not.toHaveBeenCalled();
+    });
+  });
+
   it('should create a pending loan with EMI for zero interest', async () => {
     prisma.employee.findUnique.mockResolvedValue({
       id: 'emp-1',

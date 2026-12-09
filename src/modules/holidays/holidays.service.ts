@@ -366,7 +366,9 @@ export class HolidaysService {
       throw new BadRequestException('This holiday is not optional.');
     }
 
-    const holidayYear = holiday.date.getFullYear();
+    // `date` is @db.Date, hydrated at UTC midnight; local getFullYear() would file a
+    // Jan-1 holiday under the previous year on any server west of UTC.
+    const holidayYear = holiday.date.getUTCFullYear();
     const existingSelection = await this.prisma.optionalHolidaySelection.findUnique({
       where: {
         holidayId_employeeId: {

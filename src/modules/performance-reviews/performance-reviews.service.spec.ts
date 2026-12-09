@@ -12,6 +12,10 @@ describe('PerformanceReviewsService', () => {
       findMany: jest.fn(),
       findUnique: jest.fn(),
       count: jest.fn(),
+      update: jest.fn(),
+    },
+    goal: {
+      findMany: jest.fn().mockResolvedValue([]),
     },
     reviewFormTemplate: {
       create: jest.fn(),
@@ -85,6 +89,7 @@ describe('PerformanceReviewsService', () => {
       expect(createData.includeManagerAssessment).toBe(true);
       expect(createData.includePeerReview).toBe(false);
       expect(createData.competencies).toEqual([]);
+      expect(createData.isActive).toBe(false);
     });
 
     it('requires and stores a real 360 cycle link when 360 feedback is enabled', async () => {
@@ -143,6 +148,7 @@ describe('PerformanceReviewsService', () => {
     it('initiates reviews and skips employees with no reporting manager', async () => {
       jest.spyOn(service, 'findCycle').mockResolvedValue({
         id: 'cycle-1',
+        isActive: true,
         competencies: [{ competencyName: 'Ownership' }],
       } as any);
       prisma.employee.findMany.mockResolvedValue([
@@ -187,8 +193,8 @@ describe('PerformanceReviewsService', () => {
           where: expect.objectContaining({
             year: 2026,
             OR: [
-              { reviews: { some: { employee: { companyId: 'company-a' } } } },
-              { reviews: { none: {} } },
+              { companyId: 'company-a' },
+              { companyId: null, reviews: { some: { employee: { companyId: 'company-a' } } } },
             ],
           }),
         })
@@ -198,6 +204,7 @@ describe('PerformanceReviewsService', () => {
     it('SEC-022: initiateReviews only enrolls company-resolved employee ids', async () => {
       jest.spyOn(service, 'findCycle').mockResolvedValue({
         id: 'cycle-1',
+        isActive: true,
         competencies: [],
       } as any);
       // Only e1 resolves within company-a; the foreign id is dropped.
@@ -275,6 +282,35 @@ describe('PerformanceReviewsService', () => {
       );
     });
 
+    it('allows the reviewee or assigned manager to read a review', async () => {
+      prisma.performanceReview.findUnique.mockResolvedValue({
+        id: 'r1',
+        employeeId: 'e1',
+        managerId: 'm1',
+        employee: { companyId: 'c1' },
+      });
+
+      await expect(
+        service.findReview('r1', 'c1', { employeeId: 'e1', isHrAdmin: false })
+      ).resolves.toEqual(expect.objectContaining({ id: 'r1' }));
+      await expect(
+        service.findReview('r1', 'c1', { employeeId: 'm1', isHrAdmin: false })
+      ).resolves.toEqual(expect.objectContaining({ id: 'r1' }));
+    });
+
+    it('denies review reads to actors who are not owner, manager, or HR', async () => {
+      prisma.performanceReview.findUnique.mockResolvedValueOnce({
+        id: 'r1',
+        employeeId: 'e1',
+        managerId: 'm1',
+        employee: { companyId: 'c1' },
+      });
+
+      await expect(
+        service.findReview('r1', 'c1', { employeeId: 'other', isHrAdmin: false })
+      ).rejects.toThrow(new ForbiddenException('You do not have access to this performance review'));
+    });
+
     it('computes a weighted score from per-competency weightage configuration', async () => {
       prisma.performanceReview.findUnique.mockResolvedValueOnce({
         id: 'r1',
@@ -320,6 +356,8 @@ describe('PerformanceReviewsService', () => {
       jest.spyOn(service, 'findReview').mockResolvedValue({
         id: 'r1',
         employeeId: 'e1',
+        status: 'NOT_STARTED',
+        reviewCycle: { isActive: true, isCompleted: false, includeSelfAssessment: true },
         goalsReviewed: [],
       } as any);
       prisma.performanceReview.update.mockResolvedValue({ id: 'r1', status: 'SELF_ASSESSMENT' });
@@ -345,6 +383,8 @@ describe('PerformanceReviewsService', () => {
       jest.spyOn(service, 'findReview').mockResolvedValue({
         id: 'r1',
         employeeId: 'e1',
+        status: 'NOT_STARTED',
+        reviewCycle: { isActive: true, isCompleted: false, includeSelfAssessment: true },
         goalsReviewed: [],
       } as any);
       prisma.performanceReview.update.mockResolvedValue({ id: 'r1', status: 'SELF_ASSESSMENT' });
@@ -378,6 +418,13 @@ describe('PerformanceReviewsService', () => {
       jest.spyOn(service, 'findReview').mockResolvedValue({
         id: 'r1',
         managerId: 'm1',
+        status: 'SELF_ASSESSMENT',
+        reviewCycle: {
+          isActive: true,
+          isCompleted: false,
+          includeSelfAssessment: true,
+          includeManagerAssessment: true,
+        },
         goalsReviewed: [],
       } as any);
       prisma.performanceReview.update.mockResolvedValue({ id: 'r1', status: 'MANAGER_ASSESSMENT' });
@@ -404,10 +451,19 @@ describe('PerformanceReviewsService', () => {
     });
 
     it('finalizes and acknowledges review', async () => {
-      jest.spyOn(service, 'findReview').mockResolvedValue({
+      let reviewStatus = 'MANAGER_ASSESSMENT';
+      jest.spyOn(service, 'findReview').mockImplementation(async () => ({
         id: 'r1',
         employeeId: 'e1',
-      } as any);
+        status: reviewStatus,
+        reviewCycle: {
+          isActive: true,
+          isCompleted: false,
+          includeSelfAssessment: true,
+          includeManagerAssessment: true,
+          ratingScale: { min: 1, max: 5 },
+        },
+      } as any));
       prisma.performanceReview.update
         .mockResolvedValueOnce({ id: 'r1', status: 'COMPLETED' })
         .mockResolvedValueOnce({ id: 'r1', status: 'ACKNOWLEDGED' });
@@ -420,6 +476,7 @@ describe('PerformanceReviewsService', () => {
       const finalizedData = prisma.performanceReview.update.mock.calls[0][0].data;
       expect(finalizedData.managerFinalizedAt).toBeInstanceOf(Date);
 
+      reviewStatus = 'COMPLETED';
       await expect(service.acknowledgeReview('r1', 'e1')).resolves.toEqual({
         id: 'r1',
         status: 'ACKNOWLEDGED',
@@ -518,7 +575,14 @@ describe('PerformanceReviewsService', () => {
         id: 'r1',
         employeeId: 'emp-1',
         managerId: 'mgr-1',
-        reviewCycle: { ratingScale: { min: 1, max: 5 } },
+        status: 'MANAGER_ASSESSMENT',
+        reviewCycle: {
+          isActive: true,
+          isCompleted: false,
+          includeSelfAssessment: true,
+          includeManagerAssessment: true,
+          ratingScale: { min: 1, max: 5 },
+        },
         goalsReviewed: [],
       } as any);
       prisma.performanceReview.update.mockResolvedValue({ id: 'r1', status: 'COMPLETED' });
@@ -548,6 +612,90 @@ describe('PerformanceReviewsService', () => {
       await expect(
         service.submitPeerReview('r1', { rating: 4 } as any, { employeeId: 'peer-1' })
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('cycle workflow', () => {
+    it('rejects initiate on an inactive cycle', async () => {
+      jest.spyOn(service, 'findCycle').mockResolvedValue({ id: 'cycle-1', isActive: false } as any);
+      await expect(service.initiateReviews('cycle-1', ['e1'])).rejects.toThrow(
+        'Activate the review cycle'
+      );
+    });
+
+    it('rejects self assessment outside the window', async () => {
+      jest.spyOn(service, 'findReview').mockResolvedValue({
+        id: 'r1',
+        employeeId: 'e1',
+        status: 'NOT_STARTED',
+        reviewCycle: {
+          isActive: true,
+          isCompleted: false,
+          includeSelfAssessment: true,
+          selfAssessmentStart: new Date('2099-01-01'),
+          selfAssessmentEnd: new Date('2099-01-31'),
+        },
+      } as any);
+      await expect(
+        service.submitSelfAssessment('r1', { selfRating: 4 } as any, 'e1')
+      ).rejects.toThrow('window is closed');
+    });
+
+    it('rejects manager assessment before self when self is required', async () => {
+      jest.spyOn(service, 'findReview').mockResolvedValue({
+        id: 'r1',
+        employeeId: 'e1',
+        managerId: 'm1',
+        status: 'NOT_STARTED',
+        reviewCycle: {
+          isActive: true,
+          isCompleted: false,
+          includeSelfAssessment: true,
+          includeManagerAssessment: true,
+        },
+      } as any);
+      await expect(
+        service.submitManagerAssessment('r1', { managerRating: 4 } as any, 'm1')
+      ).rejects.toThrow('not available');
+    });
+
+    it('rejects publish before the publication date unless HR overrides', async () => {
+      jest.spyOn(service, 'findCycle').mockResolvedValue({
+        id: 'cycle-1',
+        companyId: 'company-a',
+        name: 'FY26',
+        resultsPublicationDate: new Date('2099-01-01'),
+      } as any);
+      await expect(service.publishCycle('cycle-1', {}, 'company-a', { isHr: true })).rejects.toThrow(
+        'publication date'
+      );
+      prisma.reviewCycle.update.mockResolvedValue({ id: 'cycle-1' });
+      prisma.performanceReview.findMany.mockResolvedValue([]);
+      await expect(
+        service.publishCycle(
+          'cycle-1',
+          { override: true, reason: 'Board asked to release early' },
+          'company-a',
+          { isHr: true }
+        )
+      ).resolves.toEqual({ id: 'cycle-1' });
+    });
+
+    it('hides the final rating from the employee before results are published', async () => {
+      prisma.performanceReview.findMany.mockResolvedValue([
+        {
+          id: 'r1',
+          employeeId: 'e1',
+          managerId: 'm1',
+          finalRating: 4,
+          managerAssessment: 'secret',
+          status: 'COMPLETED',
+          reviewCycle: { resultsPublishedAt: null },
+        },
+      ]);
+      const rows = await service.getMyReviews('e1', 'e1');
+      expect(rows[0].finalRating).toBeNull();
+      expect(rows[0].managerAssessment).toBeNull();
     });
   });
 });

@@ -104,6 +104,14 @@ export class CreateReviewCycleDto {
   @IsOptional()
   @IsUUID()
   threeSixtyCycleId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  goalSubmissionDeadline?: string;
+
+  @IsOptional()
+  @IsDateString()
+  resultsPublicationDate?: string;
 }
 
 export class SubmitSelfAssessmentDto {
@@ -123,6 +131,14 @@ export class SubmitSelfAssessmentDto {
   @IsOptional()
   @IsArray()
   evidenceAttachments?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsBoolean()
+  override?: boolean;
+
+  @IsOptional()
+  @IsString()
+  overrideReason?: string;
 }
 
 export class SubmitManagerAssessmentDto {
@@ -177,6 +193,24 @@ export class SubmitManagerAssessmentDto {
   @IsOptional()
   @IsArray()
   skipLevelFeedback?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsBoolean()
+  override?: boolean;
+
+  @IsOptional()
+  @IsString()
+  overrideReason?: string;
+}
+
+export class PublishReviewCycleDto {
+  @IsOptional()
+  @IsBoolean()
+  override?: boolean;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 export class FinalizeReviewDto {
@@ -216,6 +250,14 @@ export class CalibrateReviewDto {
   @IsOptional()
   @IsString()
   calibrationNotes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  override?: boolean;
+
+  @IsOptional()
+  @IsString()
+  overrideReason?: string;
 }
 
 export class ReviewAssessmentDto {

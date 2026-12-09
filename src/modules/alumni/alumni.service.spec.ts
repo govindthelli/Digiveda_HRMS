@@ -144,6 +144,8 @@ describe('AlumniService', () => {
       expect.objectContaining({
         emailRecipients: ['alumni1@example.com', 'alumni2@example.com'],
         smsRecipients: ['111', '222'],
+        // Broadcast: Bcc batches, so alumni do not see each other's addresses.
+        deliveryMode: 'BULK',
       })
     );
     expect(prisma.alumniCommunication.createMany).toHaveBeenCalledWith({

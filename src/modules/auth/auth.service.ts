@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, hkdfSync, randomInt } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { AuthorizationService } from '../../common/authorization/authorization.service';
 import { PrismaService } from '../../common/prisma';
 import { EncryptionService } from '../../common/utils/encryption.util';
 import {
@@ -180,7 +181,8 @@ export class AuthService {
     private configService: ConfigService,
     private notificationsService: NotificationsService,
     private adminConfigService: AdminConfigService,
-    private encryptionService: EncryptionService
+    private encryptionService: EncryptionService,
+    private authorizationService?: AuthorizationService
   ) {}
 
   async validateUser(email: string, password: string, context: AuthValidationContext = {}) {
@@ -1308,12 +1310,15 @@ export class AuthService {
     });
 
     try {
+      // ACCOUNT_ONLY: the code goes to this account's registered email and nowhere else,
+      // whatever recipients or channels the company's notification rules add.
       await this.notificationsService.sendSystemNotification({
         subject: 'Your HRMS verification code',
         message: `Your login verification code is ${code}. It expires in 5 minutes.`,
         channels: ['EMAIL'],
         emailRecipients: [user.email],
-        companyId: user.employee?.companyId,
+        companyId: user.companyId || user.employee?.companyId || undefined,
+        recipientPolicy: 'ACCOUNT_ONLY',
         templateCode: 'AUTH_MFA_CODE',
         templateVariables: {
           code,
@@ -1480,15 +1485,36 @@ export class AuthService {
 
     const companyId = await this.resolveUserCompanyId(user.id);
     const resetUrl = this.buildPasswordResetUrl(resetToken);
+    const expiresIn = this.configService.get<string>('jwt.resetExpiresIn') || '1h';
+    const expiryMatch = /^(\d+)\s*h/i.exec(expiresIn);
+    const expiryHours = expiryMatch ? expiryMatch[1] : '1';
+    let companyName = 'HRMS';
+    if (companyId && this.prisma.company?.findUnique) {
+      const company = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { name: true },
+      });
+      if (company?.name) companyName = company.name;
+    }
+    const name = user.email.split('@')[0] || user.email;
+    // ACCOUNT_ONLY: the link goes to this account's registered email and nowhere else,
+    // whatever recipients or channels the company's notification rules add.
     await this.notificationsService.sendSystemNotification({
       channels: ['EMAIL'],
       emailRecipients: [user.email],
       companyId: companyId || undefined,
+      recipientPolicy: 'ACCOUNT_ONLY',
       templateCode: 'AUTH_PASSWORD_RESET',
+      emailTemplate: 'password-reset',
       templateVariables: {
         resetToken,
         resetUrl,
+        resetLink: resetUrl,
         email: user.email,
+        name,
+        companyName,
+        expiryHours,
+        year: String(new Date().getFullYear()),
       },
       subject: 'Reset your HRMS password',
       message: `Use this link to reset your password: ${resetUrl}`,
@@ -1701,12 +1727,13 @@ export class AuthService {
     return { message: 'Password reset successful' };
   }
 
-  async getProfile(userId: string) {
+  async getProfile(userId: string, requestedCompanyId?: string | null) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
         email: true,
+        companyId: true,
         isActive: true,
         isVerified: true,
         lastLoginAt: true,
@@ -1718,6 +1745,7 @@ export class AuthService {
             name: true,
             code: true,
             systemKey: true,
+            permissions: { select: { permission: { select: { code: true } } } },
           },
         },
         employee: {
@@ -1750,14 +1778,48 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
+    const boundCompanyId = user.companyId ?? user.employee?.companyId ?? null;
+    const activeCompanyId = await this.resolveActiveCompanyId({
+      homeCompanyId: user.employee?.companyId ?? user.companyId,
+      employeeId: user.employee?.id,
+      requestedCompanyId,
+    });
+    const grantCompanyId = activeCompanyId ?? boundCompanyId ?? null;
+    const rolePermissionCodes = (user.role?.permissions ?? [])
+      .map(row => row.permission?.code)
+      .filter((code): code is string => typeof code === 'string' && code.length > 0);
+    let grantCodes: string[] = [];
+    if (this.authorizationService) {
+      try {
+        const grants = await this.authorizationService.loadGrantsForUser(user.id, grantCompanyId);
+        grantCodes = this.authorizationService.permissionCodesFromGrants(grants);
+      } catch {
+        grantCodes = [];
+      }
+    }
+    const permissions = [...new Set([...rolePermissionCodes, ...grantCodes])];
+    const effectiveCode = user.role ? getEffectiveRoleCode(user.role) : '';
+    const isSuperAdmin =
+      (effectiveCode === 'SUPER_ADMIN' || permissions.includes('super_admin')) && boundCompanyId === null;
+    const { companyId: _boundCompanyId, role, ...profile } = user;
+    const tenantCompanyId = user.employee
+      ? (activeCompanyId ?? user.employee.companyId ?? null)
+      : (boundCompanyId ?? null);
+
     return {
-      ...user,
-      role: user.role
+      ...profile,
+      companyId: tenantCompanyId,
+      role: role
         ? {
-            ...user.role,
-            effectiveCode: getEffectiveRoleCode(user.role),
+            id: role.id,
+            name: role.name,
+            code: role.code,
+            ...(role.systemKey !== undefined ? { systemKey: role.systemKey } : {}),
+            effectiveCode,
           }
         : null,
+      permissions,
+      isSuperAdmin,
       mobilePreferences: this.normalizeMobilePreferences(user.mobilePreferences),
     };
   }

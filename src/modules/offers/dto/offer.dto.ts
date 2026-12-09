@@ -72,6 +72,10 @@ export class CreateOfferDto {
   @IsString({ each: true })
   @IsOptional()
   documentsRequired?: string[];
+
+  @IsUUID()
+  @IsOptional()
+  salaryStructureId?: string;
 }
 
 export class UpdateOfferDto {
@@ -123,6 +127,10 @@ export class UpdateOfferDto {
   @IsString({ each: true })
   @IsOptional()
   documentsRequired?: string[];
+
+  @IsUUID()
+  @IsOptional()
+  salaryStructureId?: string;
 }
 
 export class RejectOfferDto {
@@ -219,4 +227,60 @@ export class ExpireOfferDto {
   @IsString()
   @IsOptional()
   reason?: string;
+}
+
+export class ConvertOfferDto {
+  @IsOptional()
+  @IsString()
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  lastName?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsUUID()
+  departmentId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  locationId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  designationId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  reportingManagerId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  templateId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  joiningDate?: string;
+
+  @IsOptional()
+  @IsUUID()
+  useExistingEmployeeId?: string;
+}
+
+export class JoiningDateDto {
+  @IsDateString()
+  joiningDate: string;
+}
+
+export class RevokeHireDto {
+  @IsString()
+  reason: string;
 }

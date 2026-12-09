@@ -32,6 +32,7 @@ type RequisitionWorkflow = {
   currentStep: RequisitionWorkflowStepType | null;
   submittedAt?: string;
   rejectionReason?: string;
+  sendBackReason?: string;
   steps: RequisitionWorkflowStep[];
 };
 
@@ -127,6 +128,7 @@ export class JobRequisitionsService {
             description: dto.description,
             hiringReason: dto.hiringReason,
             recruiterId: dto.recruiterId,
+            replacementEmployeeId: dto.replacementEmployeeId,
             companyId: dto.companyId,
             departmentId: dto.departmentId,
             locationId: dto.locationId,
@@ -198,7 +200,7 @@ export class JobRequisitionsService {
   }
 
   async findAll(filters: FilterJobRequisitionsDto) {
-    const { companyId, departmentId, status, priority, page = 1, limit = 20 } = filters;
+    const { companyId, departmentId, status, priority, requesterId, page = 1, limit = 20 } = filters;
     const skip = (page - 1) * limit;
 
     const where: Record<string, unknown> = {};
@@ -206,6 +208,7 @@ export class JobRequisitionsService {
     if (departmentId) where.departmentId = departmentId;
     if (status) where.status = status;
     if (priority) where.priority = priority;
+    if (requesterId) where.requesterId = requesterId;
 
     const [data, total] = await Promise.all([
       this.prisma.jobRequisition.findMany({
@@ -441,6 +444,55 @@ export class JobRequisitionsService {
         status: RequisitionStatus.CANCELLED,
         workflow,
       },
+    });
+  }
+
+  async sendBack(
+    id: string,
+    reason: string,
+    employeeId: string,
+    actor?: AuthenticatedUser
+  ) {
+    const requisition = await this.findOne(id);
+    if (requisition.status !== RequisitionStatus.PENDING_APPROVAL) {
+      throw new BadRequestException('Requisition is not pending approval');
+    }
+    const workflow = this.parseWorkflow(requisition.workflow);
+    const stepIndex = workflow.steps.findIndex(
+      step => step.type === workflow.currentStep && step.status === 'PENDING'
+    );
+    if (stepIndex === -1) {
+      throw new BadRequestException('Requested approval step is not pending');
+    }
+    this.assertActorCanApproveStep(
+      workflow.steps[stepIndex].type,
+      requisition.requesterId,
+      employeeId,
+      actor
+    );
+    workflow.steps[stepIndex] = {
+      ...workflow.steps[stepIndex],
+      remarks: reason,
+    };
+    workflow.currentStep = null;
+    workflow.sendBackReason = reason;
+    return this.prisma.jobRequisition.update({
+      where: { id },
+      data: {
+        status: RequisitionStatus.DRAFT,
+        workflow,
+      },
+    });
+  }
+
+  async resume(id: string) {
+    const requisition = await this.findOne(id);
+    if (requisition.status !== RequisitionStatus.ON_HOLD) {
+      throw new BadRequestException('Requisition is not on hold');
+    }
+    return this.prisma.jobRequisition.update({
+      where: { id },
+      data: { status: RequisitionStatus.OPEN },
     });
   }
 

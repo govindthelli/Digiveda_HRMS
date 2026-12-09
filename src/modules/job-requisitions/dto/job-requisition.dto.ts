@@ -30,6 +30,10 @@ export class CreateJobRequisitionDto {
   recruiterId?: string;
 
   @IsUUID()
+  @IsOptional()
+  replacementEmployeeId?: string;
+
+  @IsUUID()
   companyId: string;
 
   @IsUUID()
@@ -116,6 +120,10 @@ export class UpdateJobRequisitionDto {
   @IsUUID()
   @IsOptional()
   recruiterId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  replacementEmployeeId?: string;
 
   @IsArray()
   @IsString({ each: true })
@@ -215,6 +223,10 @@ export class FilterJobRequisitionsDto {
   @IsEnum(Priority)
   @IsOptional()
   priority?: Priority;
+
+  @IsUUID()
+  @IsOptional()
+  requesterId?: string;
 
   @Type(() => Number)
   @IsNumber()

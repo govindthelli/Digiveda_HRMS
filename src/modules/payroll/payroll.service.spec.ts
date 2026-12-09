@@ -1327,14 +1327,8 @@ describe('PayrollService', () => {
       includeOvertime: false,
       includeApprovedReimbursements: false,
     });
-    expect(mixed.entries).toHaveLength(2);
-    expect(mixed.entries.map((entry: { employeeId: string }) => entry.employeeId).sort()).toEqual([
-      'emp-ok',
-      'emp-pt-missing',
-    ]);
-    expect(mixed.entries.find((entry: { employeeId: string }) => entry.employeeId === 'emp-pt-missing')).toEqual(
-      expect.objectContaining({ professionalTax: 0 })
-    );
+    expect(mixed.entries).toHaveLength(1);
+    expect(mixed.entries[0].employeeId).toBe('emp-ok');
     expect(mixed.computationExceptions).toEqual([
       expect.objectContaining({ code: 'PT_SLAB_MISSING', employeeCode: 'EMP-0002' }),
     ]);
@@ -1399,7 +1393,7 @@ describe('PayrollService', () => {
       includeApprovedReimbursements: false,
     } as any);
 
-    expect(tx.payslip.create).toHaveBeenCalledTimes(2);
+    expect(tx.payslip.create).toHaveBeenCalledTimes(1);
     expect(tx.payrollRun.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

@@ -155,7 +155,7 @@ describe('UsersService', () => {
       expect(result.id).toBe('user-1');
     });
 
-    it('forbids a non-super-admin from creating a user with a system role', async () => {
+    it('forbids a non-super-admin from creating a user with the SUPER_ADMIN role', async () => {
       mockPrismaService.employee.findFirst.mockResolvedValue({
         id: 'emp-1',
         companyId: 'company-1',
@@ -183,6 +183,86 @@ describe('UsersService', () => {
         )
       ).rejects.toThrow(ForbiddenException);
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    // A seeded role can be remapped: code renamed, systemKey kept. Every guard
+    // (RolesGuard/PermissionsGuard/jwt.strategy) resolves it through getEffectiveRoleCode,
+    // so systemKey wins -- and the veto here must match on the same value, not `code`.
+    it('forbids assigning a remapped role whose systemKey is still SUPER_ADMIN', async () => {
+      mockPrismaService.employee.findFirst.mockResolvedValue({
+        id: 'emp-1',
+        companyId: 'company-1',
+        userId: null,
+        workEmail: null,
+      });
+      mockPrismaService.user.findFirst.mockResolvedValueOnce(null);
+      mockPrismaService.role.findFirst.mockResolvedValue({
+        id: 'role-super',
+        code: 'HELPER',
+        name: 'Helper',
+        systemKey: 'SUPER_ADMIN',
+        isSystem: true,
+        companyId: null,
+        permissions: [],
+      });
+
+      await expect(
+        service.create(
+          {
+            email: 'evil@example.com',
+            password: 'Password123!',
+            roleId: 'role-super',
+            employeeId: 'emp-1',
+          },
+          { id: 'hr-admin-user', companyId: 'company-1', roleCode: 'HR_ADMIN' }
+        )
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    // Every SEEDED role is a system record (isSystem true, companyId null) and a
+    // tenant-bound SUPER_ADMIN does NOT carry the platform-global isSuperAdmin flag,
+    // so a blanket system-role veto made user creation impossible for everyone.
+    it('lets a tenant-bound SUPER_ADMIN assign a seeded system role', async () => {
+      mockPrismaService.employee.findFirst.mockResolvedValue({
+        id: 'emp-1',
+        companyId: 'company-1',
+        userId: null,
+        workEmail: null,
+      });
+      mockPrismaService.role.findFirst.mockResolvedValue({
+        id: 'role-employee',
+        code: 'EMPLOYEE',
+        isSystem: true,
+        companyId: null,
+        permissions: [{ permission: { code: 'leave:create' } }],
+      });
+      mockPrismaService.user.create.mockResolvedValue({ id: 'user-2' });
+      mockPrismaService.user.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'user-2', email: 'new.hire@example.com' });
+      // A tenant-bound SUPER_ADMIN clears the privilege ceiling on its own merits, not
+      // via a role-code short-circuit: it holds a superset of every other role's
+      // permissions (verified against the seeded data), so the (b) check passes.
+      mockPrismaService.user.findUnique.mockResolvedValue({
+        role: { permissions: [{ permission: { code: 'leave:create' } }] },
+      });
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-password');
+
+      await service.create(
+        {
+          email: 'new.hire@example.com',
+          password: 'Password123!',
+          roleId: 'role-employee',
+          employeeId: 'emp-1',
+        },
+        { id: 'tenant-super-admin', companyId: 'company-1', roleCode: 'SUPER_ADMIN' }
+      );
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ roleId: 'role-employee', companyId: 'company-1' }),
+        select: { id: true },
+      });
     });
 
     it('throws ConflictException when employee is already linked', async () => {

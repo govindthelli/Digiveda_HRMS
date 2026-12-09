@@ -198,6 +198,7 @@ describe('JwtStrategy', () => {
         effectiveCode: 'SUPER_ADMIN',
       },
       permissions: ['users.read'],
+      permissionGrants: [],
       companyId: 'company-1',
       sessionId: 'session-1',
       employee: {

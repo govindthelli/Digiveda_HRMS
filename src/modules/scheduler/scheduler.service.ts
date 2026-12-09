@@ -18,6 +18,14 @@ import { LeavesService } from '../leaves/leaves.service';
 import { CertificationsService } from '../certifications/certifications.service';
 import { RecognitionService } from '../recognition/recognition.service';
 import { ShiftsService } from '../shifts/shifts.service';
+import { InterviewsService } from '../interviews/interviews.service';
+import {
+  addCivilDays,
+  civilDateAsUtc,
+  companyCivilDate,
+  sameMonthDay,
+  storedCivilDate,
+} from './scheduled-email-calendar';
 import { OffersService } from '../offers/offers.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
@@ -51,7 +59,8 @@ export class SchedulerService {
     private readonly recognitionService: RecognitionService,
     private readonly shiftsService: ShiftsService,
     private readonly offersService: OffersService,
-    private readonly integrationsService: IntegrationsService
+    private readonly integrationsService: IntegrationsService,
+    private readonly interviewsService: InterviewsService
   ) {}
 
   private async runScheduledJob(jobName: string, callback: () => Promise<void>, ttlMs: number) {
@@ -92,6 +101,88 @@ export class SchedulerService {
     );
   }
 
+  /**
+   * Sends one scheduled email unless this company, event, subject, and business date
+   * already has a provider-accepted marker. The advisory lock is taken before that
+   * read and held until the marker is inserted. A timeout after the provider accepted
+   * the message is not distinguishable from a failure, so the marker is not written
+   * and a later retry can send a second copy.
+   */
+  private async claimAndSendScheduledEmail(input: {
+    companyId: string;
+    eventKey: string;
+    subjectId: string;
+    businessDate: string;
+    send: () => Promise<{ success?: boolean; error?: string } | void>;
+  }): Promise<'sent' | 'failed' | 'skipped'> {
+    const businessDate = civilDateAsUtc(input.businessDate);
+    const lockKey = `${input.companyId}:${input.eventKey}:${input.subjectId}:${input.businessDate}`;
+    try {
+      return await this.prisma.$transaction(
+        async tx => {
+          await tx.$executeRaw`SELECT set_config('app.tenant_bypass', 'on', true)`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+          const existing = await tx.scheduledEmailDelivery.findUnique({
+            where: {
+              companyId_eventKey_subjectId_businessDate: {
+                companyId: input.companyId,
+                eventKey: input.eventKey,
+                subjectId: input.subjectId,
+                businessDate,
+              },
+            },
+          });
+          if (existing) {
+            return 'skipped' as const;
+          }
+          let result: { success?: boolean; error?: string } | void;
+          try {
+            result = await input.send();
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            const uncertain = /timeout|timed out|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(
+              message
+            );
+            this.logger.error(
+              uncertain
+                ? `Scheduled email ${input.eventKey} for ${input.subjectId} ended without confirmation. It was not marked sent. A retry may duplicate a message the provider already accepted. ${message}`
+                : `Scheduled email ${input.eventKey} for ${input.subjectId} failed before acceptance: ${message}`
+            );
+            return 'failed' as const;
+          }
+          if (!result?.success) {
+            this.logger.error(
+              `Scheduled email ${input.eventKey} for ${input.subjectId} was not accepted by the provider${
+                result?.error ? `: ${result.error}` : ''
+              }`
+            );
+            return 'failed' as const;
+          }
+          await tx.scheduledEmailDelivery.create({
+            data: {
+              companyId: input.companyId,
+              eventKey: input.eventKey,
+              subjectId: input.subjectId,
+              businessDate,
+              sentAt: new Date(),
+            },
+          });
+          this.logger.log(
+            `Scheduled email ${input.eventKey} for ${input.subjectId} was accepted by the provider for ${input.businessDate}`
+          );
+          return 'sent' as const;
+        },
+        { timeout: 30_000 }
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Scheduled email ${input.eventKey} for ${input.subjectId} could not be completed: ${message}`
+      );
+      return 'failed';
+    }
+  }
+
   /** Company-scoped HR email recipients. */
   private async resolveCompanyHrEmails(companyId: string): Promise<string[]> {
     const hrUsers = await this.resolveCompanyHrUsers(companyId);
@@ -115,12 +206,44 @@ export class SchedulerService {
    * Runs every minute and drains pending queued emails with retry semantics
    */
   @Cron(CronExpression.EVERY_MINUTE)
+  async handleGoogleCalendarSync() {
+    await this.runScheduledJob(
+      'handleGoogleCalendarSync',
+      async () => {
+        const result = await this.interviewsService.dispatchDueCalendarJobs();
+        if (result.considered > 0) {
+          this.logger.log(
+            `Google calendar sync considered=${result.considered} synced=${result.synced} failed=${result.failed}`
+          );
+        }
+      },
+      15 * 60 * 1000
+    );
+  }
+
+  @Cron('15 * * * *', { timeZone: SCHEDULER_TIMEZONE })
+  async handleInterviewReminders() {
+    await this.runScheduledJob(
+      'handleInterviewReminders',
+      async () => {
+        const result = await this.interviewsService.dispatchDueReminders();
+        if (result.sent > 0) {
+          this.logger.log(`Interview reminders sent=${result.sent}`);
+        }
+      },
+      30 * 60 * 1000
+    );
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
   async handleQueuedEmails() {
     await this.runScheduledJob(
       'handleQueuedEmails',
       async () => {
         try {
-          const result = await this.emailService.processPendingQueue(25);
+          const result = await this.emailService.processPendingQueue(25, {
+            rebuildOfferAttachment: offerId => this.offersService.rebuildOfferLetterAttachment(offerId),
+          });
           if (result.processed > 0) {
             this.logger.log(
               `Email outbox processed=${result.processed} sent=${result.sent} retried=${result.retried} failed=${result.failed}`
@@ -593,59 +716,45 @@ export class SchedulerService {
         this.logger.log('Starting birthday notifications job');
 
         try {
-          const today = new Date();
-          const month = today.getMonth() + 1;
-          const day = today.getDate();
-
-          // Find employees with birthdays today
           const birthdayEmployees = await this.prisma.employee.findMany({
             where: {
               isActive: true,
               employmentStatus: 'ACTIVE',
-              AND: [
-                {
-                  dateOfBirth: {
-                    not: null,
-                  },
-                },
-              ],
+              dateOfBirth: { not: null },
             },
+            include: { company: { select: { timezone: true } } },
           });
 
           const todayBirthdays = birthdayEmployees.filter(emp => {
-            if (!emp.dateOfBirth) return false;
-            const birthDate = new Date(emp.dateOfBirth);
-            return birthDate.getMonth() + 1 === month && birthDate.getDate() === day;
+            if (!emp.dateOfBirth || !emp.companyId) return false;
+            const today = companyCivilDate(emp.company?.timezone);
+            return sameMonthDay(storedCivilDate(emp.dateOfBirth), today);
           });
 
-          // Send birthday wishes via email
           for (const employee of todayBirthdays) {
-            try {
-              const emailTo = employee.workEmail || employee.personalEmail;
-              if (!emailTo) {
-                this.logger.warn(
-                  `No email found for ${employee.firstName} ${employee.lastName} - skipping birthday wish`
-                );
-                continue;
-              }
-
-              await this.emailService.sendTemplateEmail(EmailTemplateType.BIRTHDAY_WISH, emailTo, {
-                name: `${employee.firstName} ${employee.lastName}`,
-                firstName: employee.firstName,
-              });
-              this.logger.log(
-                `Birthday email sent to ${employee.firstName} ${employee.lastName} (${emailTo})`
+            const emailTo = employee.workEmail || employee.personalEmail;
+            if (!emailTo) {
+              this.logger.warn(
+                `No email found for ${employee.firstName} ${employee.lastName} - skipping birthday wish`
               );
-            } catch (error) {
-              this.logger.error(
-                `Failed to send birthday email to ${employee.firstName} ${employee.lastName}`,
-                error
-              );
+              continue;
             }
+            const businessDate = companyCivilDate(employee.company?.timezone);
+            await this.claimAndSendScheduledEmail({
+              companyId: employee.companyId,
+              eventKey: 'birthday-wish',
+              subjectId: employee.id,
+              businessDate,
+              send: () =>
+                this.emailService.sendTemplateEmail(EmailTemplateType.BIRTHDAY_WISH, emailTo, {
+                  name: `${employee.firstName} ${employee.lastName}`,
+                  firstName: employee.firstName,
+                }),
+            });
           }
 
           const recognitionResult =
-            await this.recognitionService.createAutomatedCelebrationRecognitions(today);
+            await this.recognitionService.createAutomatedCelebrationRecognitions(new Date());
 
           this.logger.log(
             `Birthday notifications completed. Found ${todayBirthdays.length} birthdays today. Automated recognition created birthday=${recognitionResult.birthdayRecognitions}, workAnniversary=${recognitionResult.workAnniversaryRecognitions}, tenureMilestone=${recognitionResult.tenureMilestoneRecognitions}, skippedExisting=${recognitionResult.skippedExisting}`
@@ -698,23 +807,18 @@ export class SchedulerService {
         this.logger.log('Starting probation end reminders job');
 
         try {
-          const sevenDaysFromNow = new Date();
-          sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
-          sevenDaysFromNow.setHours(0, 0, 0, 0);
-
-          const eightDaysFromNow = new Date(sevenDaysFromNow);
-          eightDaysFromNow.setDate(eightDaysFromNow.getDate() + 1);
-
-          // Find employees whose probation ends in 7 days
-          const probationEndingSoon = await this.prisma.employee.findMany({
+          const probationCandidates = await this.prisma.employee.findMany({
             where: {
               isActive: true,
               employmentStatus: 'PROBATION',
-              probationEndDate: {
-                gte: sevenDaysFromNow,
-                lt: eightDaysFromNow,
-              },
+              probationEndDate: { not: null },
             },
+            include: { company: { select: { timezone: true } } },
+          });
+          const probationEndingSoon = probationCandidates.filter(emp => {
+            if (!emp.probationEndDate || !emp.companyId) return false;
+            const target = addCivilDays(companyCivilDate(emp.company?.timezone), 7);
+            return storedCivilDate(emp.probationEndDate) === target;
           });
 
           // Send notifications to HR team, PER company. These jobs run with no
@@ -731,40 +835,31 @@ export class SchedulerService {
 
           let notifiedCompanies = 0;
           for (const [companyId, employees] of probationByCompany) {
-            try {
-              const hrEmails = await this.resolveCompanyHrEmails(companyId);
-
-              if (hrEmails.length > 0) {
-                // Send consolidated notification to this company's HR team
-                await this.emailService.sendTemplateEmail(
-                  EmailTemplateType.SYSTEM_NOTIFICATION,
-                  hrEmails,
-                  {
-                    subject: 'Probation Periods Ending Soon',
-                    message: `${employees.length} employee(s) have probation ending in 7 days`,
-                    employees: employees.map(e => ({
-                      name: `${e.firstName} ${e.lastName}`,
-                      code: e.employeeCode,
-                      endDate: e.probationEndDate,
-                    })),
-                  }
-                );
-
-                notifiedCompanies += 1;
-                this.logger.log(
-                  `Probation reminder sent to ${hrEmails.length} HR team member(s) of company ${companyId} for ${employees.length} employee(s)`
-                );
-              } else {
-                this.logger.warn(
-                  `No HR team members found to send probation reminders for company ${companyId}`
-                );
-              }
-            } catch (error) {
-              this.logger.error(
-                `Failed to send probation end reminders for company ${companyId}`,
-                error
+            const hrEmails = await this.resolveCompanyHrEmails(companyId);
+            if (hrEmails.length === 0) {
+              this.logger.warn(
+                `No HR team members found to send probation reminders for company ${companyId}`
               );
+              continue;
             }
+            const businessDate = companyCivilDate(employees[0]?.company?.timezone);
+            const outcome = await this.claimAndSendScheduledEmail({
+              companyId,
+              eventKey: 'probation-ending',
+              subjectId: companyId,
+              businessDate,
+              send: () =>
+                this.emailService.sendTemplateEmail(EmailTemplateType.SYSTEM_NOTIFICATION, hrEmails, {
+                  subject: 'Probation Periods Ending Soon',
+                  message: `${employees.length} employee(s) have probation ending in 7 days`,
+                  employees: employees.map(e => ({
+                    name: `${e.firstName} ${e.lastName}`,
+                    code: e.employeeCode,
+                    endDate: e.probationEndDate ? storedCivilDate(e.probationEndDate) : '',
+                  })),
+                }),
+            });
+            if (outcome === 'sent') notifiedCompanies += 1;
           }
 
           this.logger.log(
@@ -791,24 +886,19 @@ export class SchedulerService {
         this.logger.log('Starting contract expiry alerts job');
 
         try {
-          const thirtyDaysFromNow = new Date();
-          thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
-          thirtyDaysFromNow.setHours(0, 0, 0, 0);
-
-          const thirtyOneDaysFromNow = new Date(thirtyDaysFromNow);
-          thirtyOneDaysFromNow.setDate(thirtyOneDaysFromNow.getDate() + 1);
-
-          // Find contract employees whose contracts expire in 30 days
-          const contractsExpiringSoon = await this.prisma.employee.findMany({
+          const contractCandidates = await this.prisma.employee.findMany({
             where: {
               employmentType: 'CONTRACT',
               isActive: true,
               employmentStatus: 'ACTIVE',
-              contractEndDate: {
-                gte: thirtyDaysFromNow,
-                lt: thirtyOneDaysFromNow,
-              },
+              contractEndDate: { not: null },
             },
+            include: { company: { select: { timezone: true } } },
+          });
+          const contractsExpiringSoon = contractCandidates.filter(emp => {
+            if (!emp.contractEndDate || !emp.companyId) return false;
+            const target = addCivilDays(companyCivilDate(emp.company?.timezone), 30);
+            return storedCivilDate(emp.contractEndDate) === target;
           });
 
           // Send notifications to HR team, PER company (see probation job): group
@@ -823,40 +913,31 @@ export class SchedulerService {
 
           let notifiedCompanies = 0;
           for (const [companyId, employees] of contractsByCompany) {
-            try {
-              const hrEmails = await this.resolveCompanyHrEmails(companyId);
-
-              if (hrEmails.length > 0) {
-                // Send consolidated notification to this company's HR team
-                await this.emailService.sendTemplateEmail(
-                  EmailTemplateType.SYSTEM_NOTIFICATION,
-                  hrEmails,
-                  {
-                    subject: 'Contract Agreements Expiring Soon',
-                    message: `${employees.length} contract(s) expiring in 30 days`,
-                    employees: employees.map(e => ({
-                      name: `${e.firstName} ${e.lastName}`,
-                      code: e.employeeCode,
-                      endDate: e.contractEndDate,
-                    })),
-                  }
-                );
-
-                notifiedCompanies += 1;
-                this.logger.log(
-                  `Contract expiry alert sent to ${hrEmails.length} HR team member(s) of company ${companyId} for ${employees.length} contract(s)`
-                );
-              } else {
-                this.logger.warn(
-                  `No HR team members found to send contract expiry alerts for company ${companyId}`
-                );
-              }
-            } catch (error) {
-              this.logger.error(
-                `Failed to send contract expiry alerts for company ${companyId}`,
-                error
+            const hrEmails = await this.resolveCompanyHrEmails(companyId);
+            if (hrEmails.length === 0) {
+              this.logger.warn(
+                `No HR team members found to send contract expiry alerts for company ${companyId}`
               );
+              continue;
             }
+            const businessDate = companyCivilDate(employees[0]?.company?.timezone);
+            const outcome = await this.claimAndSendScheduledEmail({
+              companyId,
+              eventKey: 'contract-expiry',
+              subjectId: companyId,
+              businessDate,
+              send: () =>
+                this.emailService.sendTemplateEmail(EmailTemplateType.SYSTEM_NOTIFICATION, hrEmails, {
+                  subject: 'Contract Agreements Expiring Soon',
+                  message: `${employees.length} contract(s) expiring in 30 days`,
+                  employees: employees.map(e => ({
+                    name: `${e.firstName} ${e.lastName}`,
+                    code: e.employeeCode,
+                    endDate: e.contractEndDate ? storedCivilDate(e.contractEndDate) : '',
+                  })),
+                }),
+            });
+            if (outcome === 'sent') notifiedCompanies += 1;
           }
 
           this.logger.log(
@@ -1017,7 +1098,7 @@ export class SchedulerService {
               status: RequestStatus.PENDING,
             },
             include: {
-              employee: true,
+              employee: { include: { company: { select: { timezone: true } } } },
             },
           });
 
@@ -1035,57 +1116,50 @@ export class SchedulerService {
           // Send reminders to employees and their managers
           for (const [, regularizations] of employeeRegularizations) {
             const employee = regularizations[0].employee;
-
-            try {
-              const recipients: string[] = [];
-
-              // Add employee email
-              if (employee.workEmail) {
-                recipients.push(employee.workEmail);
-              } else if (employee.personalEmail) {
-                recipients.push(employee.personalEmail);
-              }
-
-              // Add manager email if exists
-              if (employee.reportingManagerId) {
-                const manager = await this.prisma.employee.findUnique({
-                  where: { id: employee.reportingManagerId },
-                });
-                if (manager?.workEmail) {
-                  recipients.push(manager.workEmail);
-                }
-              }
-
-              if (recipients.length > 0) {
-                await this.emailService.sendTemplateEmail(
-                  EmailTemplateType.SYSTEM_NOTIFICATION,
-                  recipients,
-                  {
-                    subject: 'Pending Attendance Regularizations',
-                    message: `${employee.firstName} ${employee.lastName} has ${regularizations.length} pending attendance regularization(s) awaiting action`,
-                    employeeName: `${employee.firstName} ${employee.lastName}`,
-                    count: regularizations.length,
-                    regularizations: regularizations.map(r => ({
-                      date: r.date,
-                      type: r.type,
-                    })),
-                  }
-                );
-
-                this.logger.log(
-                  `Regularization reminder sent to ${recipients.length} recipient(s) for ${employee.firstName} ${employee.lastName}`
-                );
-              } else {
-                this.logger.warn(
-                  `No email recipients found for ${employee.firstName} ${employee.lastName}`
-                );
-              }
-            } catch (error) {
-              this.logger.error(
-                `Failed to send regularization reminder for ${employee.firstName} ${employee.lastName}`,
-                error
+            if (!employee?.companyId) {
+              this.logger.warn(
+                `No company found for ${employee?.firstName || ''} ${employee?.lastName || ''} - skipping regularization reminder`
               );
+              continue;
             }
+            const recipients: string[] = [];
+            if (employee.workEmail) {
+              recipients.push(employee.workEmail);
+            } else if (employee.personalEmail) {
+              recipients.push(employee.personalEmail);
+            }
+            if (employee.reportingManagerId) {
+              const manager = await this.prisma.employee.findUnique({
+                where: { id: employee.reportingManagerId },
+              });
+              if (manager?.workEmail) {
+                recipients.push(manager.workEmail);
+              }
+            }
+            if (recipients.length === 0) {
+              this.logger.warn(
+                `No email recipients found for ${employee.firstName} ${employee.lastName}`
+              );
+              continue;
+            }
+            const businessDate = companyCivilDate(employee.company?.timezone);
+            await this.claimAndSendScheduledEmail({
+              companyId: employee.companyId,
+              eventKey: 'attendance-regularization',
+              subjectId: employee.id,
+              businessDate,
+              send: () =>
+                this.emailService.sendTemplateEmail(EmailTemplateType.SYSTEM_NOTIFICATION, recipients, {
+                  subject: 'Pending Attendance Regularizations',
+                  message: `${employee.firstName} ${employee.lastName} has ${regularizations.length} pending attendance regularization(s) awaiting action`,
+                  employeeName: `${employee.firstName} ${employee.lastName}`,
+                  count: regularizations.length,
+                  regularizations: regularizations.map(r => ({
+                    date: r.date ? storedCivilDate(new Date(r.date)) : '',
+                    type: r.type,
+                  })),
+                }),
+            });
           }
 
           this.logger.log(

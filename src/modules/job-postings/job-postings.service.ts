@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -22,6 +23,12 @@ import {
   sendIntegrationJsonRequest,
 } from '../../common/utils/outbound-integration.util';
 import { AdminConfigService } from '../admin-config/admin-config.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { JobPortalPostingsService } from '../job-portals/job-portal-postings.service';
+import { dueDateFromQuery, isPastDueDate } from './ist-date';
+import { isDevRunnerEnabled } from './dev-runner';
+import { renderJobDescriptionPdf, UnsupportedPdfTextError } from './job-posting-pdf';
+import { buildCareerApplyUrl } from './career-apply-url';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   BulkBoardSyncDto,
@@ -49,9 +56,17 @@ type StoredCareerPortalApplicationPayload = {
   application: Omit<CareerPortalApplicationDto, 'captchaToken'>;
 };
 
+const JOB_CLOSED = 'CLOSED' as JobPostingStatus;
+const OPEN_FOR_DUE_DATE: JobPostingStatus[] = [
+  JobPostingStatus.DRAFT,
+  JobPostingStatus.PUBLISHED,
+  JobPostingStatus.UNPUBLISHED,
+];
+
 type JobPostingActorContext = {
   employeeId?: string;
   companyId?: string;
+  userId?: string;
   roleCode?: string | null;
   isSuperAdmin?: boolean;
 };
@@ -62,7 +77,9 @@ export class JobPostingsService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly adminConfigService: AdminConfigService,
-    private readonly notificationsService: NotificationsService
+    private readonly notificationsService: NotificationsService,
+    @Optional() private readonly portalPostings?: JobPortalPostingsService,
+    @Optional() private readonly auditLogs?: AuditLogsService
   ) {}
 
   async create(
@@ -81,12 +98,23 @@ export class JobPostingsService {
         title: true,
         description: true,
         requisitionCode: true,
+        requiredSkills: true,
+        minExperience: true,
+        maxExperience: true,
+        minSalary: true,
+        maxSalary: true,
+        positions: true,
+        location: { select: { name: true } },
       },
     });
 
     if (!requisition) {
       throw new NotFoundException('Job requisition not found for selected company');
     }
+
+    const portalSelections = dto.portalSelections?.length
+      ? await this.requirePortalSelections(companyId, dto)
+      : [];
 
     // Slug is unique, and generateUniqueSlug's existence check races with the
     // insert under concurrent creation for the same title/requisitionCode. Retry
@@ -116,7 +144,11 @@ export class JobPostingsService {
             sourceChannels: this.toJsonValue(dto.sourceChannels || ['CAREER_PORTAL']),
             boardSyncStatus: this.toJsonValue({}),
             createdByEmployeeId,
-          },
+            ...this.publicSnapshot(dto, requisition),
+            ...(portalSelections.length > 0
+              ? { portalSelections: this.toJsonValue(portalSelections) }
+              : {}),
+          } as Prisma.JobPostingUncheckedCreateInput,
         });
       } catch (error) {
         attempts += 1;
@@ -141,10 +173,15 @@ export class JobPostingsService {
 
   async findAll(filters: FilterJobPostingsDto, actor: JobPostingActorContext) {
     const companyId = this.resolveActorCompanyId(actor, filters.companyId);
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { deletedAt: null };
     where.companyId = companyId;
     if (filters.requisitionId) where.requisitionId = filters.requisitionId;
     if (filters.status) where.status = filters.status;
+    if (filters.recruiterId) where.createdByEmployeeId = filters.recruiterId;
+    if (filters.jobType) where.jobType = filters.jobType;
+    if (filters.location) where.locationLabel = { contains: filters.location, mode: 'insensitive' };
+    if (filters.isConfidential !== undefined) where.isConfidential = filters.isConfidential;
+    if (filters.dueOn) where.dueDate = dueDateFromQuery(filters.dueOn);
 
     return this.prisma.jobPosting.findMany({
       where,
@@ -152,32 +189,71 @@ export class JobPostingsService {
     });
   }
 
+  async listInternal(companyId: string, canReadConfidential = false) {
+    return this.prisma.jobPosting.findMany({
+      where: this.visibleWhere({
+        companyId,
+        status: JobPostingStatus.PUBLISHED,
+        sourceChannels: { array_contains: 'INTERNAL' },
+        ...this.confidentialWhere(canReadConfidential),
+      }),
+      orderBy: { publishedAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        slug: true,
+        publishedAt: true,
+        careerPortalEnabled: true,
+        locationLabel: true,
+        skills: true,
+        minExperience: true,
+        maxExperience: true,
+        numberOfOpenings: true,
+        showSalary: true,
+        salaryMin: true,
+        salaryMax: true,
+        salaryCurrency: true,
+        salaryFrequency: true,
+      },
+    }).then(rows => rows.map(row => this.withPublicFacts(row)));
+  }
+
   async findOne(id: string, actor: JobPostingActorContext) {
     return this.findPostingForActor(id, actor);
   }
 
   async update(id: string, dto: UpdateJobPostingDto, actor: JobPostingActorContext) {
-    await this.findPostingForActor(id, actor);
+    const existing = await this.findPostingForActor(id, actor);
+    this.assertNotClosed(existing);
+    const before = this.snapshotPosting(existing);
 
-    return this.prisma.jobPosting.update({
-      where: { id },
-      data: {
-        title: dto.title,
-        description: dto.description,
-        careerPortalEnabled: dto.careerPortalEnabled,
-        seoTitle: dto.seoTitle,
-        seoDescription: dto.seoDescription,
-        applicationFormSchema: this.toJsonValue(dto.applicationFormSchema),
-        branding: this.toJsonValue(dto.branding),
-        sourceChannels: this.toJsonValue(dto.sourceChannels),
-        status: dto.status,
-      },
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.jobPosting.update({
+        where: { id },
+        data: {
+          title: dto.title,
+          description: dto.description,
+          careerPortalEnabled: dto.careerPortalEnabled,
+          seoTitle: dto.seoTitle,
+          seoDescription: dto.seoDescription,
+          applicationFormSchema: this.toJsonValue(dto.applicationFormSchema),
+          branding: this.toJsonValue(dto.branding),
+          sourceChannels: this.toJsonValue(dto.sourceChannels),
+          status: dto.status,
+        },
+      });
+      const warnings = await this.syncPortalQueue(tx, before, updated);
+      return warnings.length > 0 ? { ...updated, warnings } : updated;
     });
   }
 
   async publish(id: string, actor: JobPostingActorContext) {
     const posting = await this.findPostingForActor(id, actor);
+    this.assertNotClosed(posting);
 
+    // Republishing a job does not send it to portals again. HR publishes to
+    // portals explicitly. A previous unpublish only queued closes.
     if (posting.status === JobPostingStatus.PUBLISHED) {
       return posting;
     }
@@ -193,31 +269,380 @@ export class JobPostingsService {
   }
 
   async unpublish(id: string, actor: JobPostingActorContext) {
-    await this.findPostingForActor(id, actor);
-
-    return this.prisma.jobPosting.update({
-      where: { id },
-      data: {
-        status: JobPostingStatus.UNPUBLISHED,
-        unpublishedAt: new Date(),
-      },
+    const existing = await this.findPostingForActor(id, actor);
+    this.assertNotClosed(existing);
+    const before = this.snapshotPosting(existing);
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.jobPosting.update({
+        where: { id },
+        data: {
+          status: JobPostingStatus.UNPUBLISHED,
+          unpublishedAt: new Date(),
+        },
+      });
+      const warnings = await this.syncPortalQueue(tx, before, updated);
+      return warnings.length > 0 ? { ...updated, warnings } : updated;
     });
   }
 
   async archive(id: string, actor: JobPostingActorContext) {
-    await this.findPostingForActor(id, actor);
+    const existing = await this.findPostingForActor(id, actor);
+    this.assertNotClosed(existing);
+    const before = this.snapshotPosting(existing);
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.jobPosting.update({
+        where: { id },
+        data: {
+          status: JobPostingStatus.ARCHIVED,
+          archivedAt: new Date(),
+        },
+      });
+      const warnings = await this.syncPortalQueue(tx, before, updated);
+      return warnings.length > 0 ? { ...updated, warnings } : updated;
+    });
+  }
 
-    return this.prisma.jobPosting.update({
-      where: { id },
-      data: {
-        status: JobPostingStatus.ARCHIVED,
-        archivedAt: new Date(),
+  async close(id: string, actor: JobPostingActorContext) {
+    const posting = await this.findPostingForActor(id, actor);
+    return this.closePostingRecord(posting, actor);
+  }
+
+  async duplicate(id: string, actor: JobPostingActorContext) {
+    const posting = await this.findPostingForActor(id, actor);
+    if (posting.status !== JOB_CLOSED) {
+      throw new BadRequestException('Only a closed posting can be duplicated');
+    }
+    const requisition = await this.prisma.jobRequisition.findFirst({
+      where: { id: posting.requisitionId, companyId: posting.companyId },
+      select: { status: true },
+    });
+    if (!requisition || (requisition.status !== 'APPROVED' && requisition.status !== 'OPEN')) {
+      throw new BadRequestException(
+        'The requisition is no longer approved or open, so this posting cannot be duplicated'
+      );
+    }
+    const title = posting.title.trim().endsWith('(Copy)') ? posting.title.trim() : `${posting.title.trim()} (Copy)`;
+    const slug = await this.generateUniqueSlug(title, 'draft');
+    const data = {
+      requisitionId: posting.requisitionId,
+      companyId: posting.companyId,
+      title,
+      description: posting.description,
+      slug,
+      status: JobPostingStatus.DRAFT,
+      careerPortalEnabled: false,
+      seoTitle: posting.seoTitle,
+      seoDescription: posting.seoDescription,
+      applicationFormSchema: this.toJsonValue(posting.applicationFormSchema),
+      branding: this.toJsonValue(posting.branding),
+      sourceChannels: this.toJsonValue(posting.sourceChannels),
+      boardSyncStatus: this.toJsonValue({}),
+      createdByEmployeeId: actor.employeeId,
+      jobType: posting.jobType,
+      hiringType: posting.hiringType,
+      jobLevel: posting.jobLevel,
+      category: posting.category,
+      numberOfOpenings: posting.numberOfOpenings,
+      isConfidential: posting.isConfidential,
+      dueDate: null,
+      locationLabel: posting.locationLabel,
+      skills: this.toJsonValue(posting.skills),
+      minExperience: posting.minExperience,
+      maxExperience: posting.maxExperience,
+      salaryMin: posting.salaryMin,
+      salaryMax: posting.salaryMax,
+      salaryCurrency: posting.salaryCurrency,
+      salaryFrequency: posting.salaryFrequency,
+      showSalary: posting.showSalary,
+    };
+    return this.prisma.jobPosting.create({
+      data: data as Prisma.JobPostingUncheckedCreateInput,
+    });
+  }
+
+  async closeDuePostings(
+    now = new Date(),
+    options?: { lock?: 'redis' | 'unlocked-dev' }
+  ): Promise<{ closed: number; postingIds: string[] }> {
+    const run =
+      typeof this.prisma.runAsSystem === 'function'
+        ? <T>(work: () => Promise<T>) => this.prisma.runAsSystem(work)
+        : <T>(work: () => Promise<T>) => work();
+    return run(async () => {
+      const companyIds = await this.adminConfigService.listCompanyIdsWithAutoCloseJobPostings();
+      const postingIds: string[] = [];
+      for (const companyId of companyIds) {
+        const closedHere: string[] = [];
+        const rows = await this.prisma.jobPosting.findMany({
+          where: this.visibleWhere({
+            companyId,
+            dueDate: { not: null },
+            status: { in: OPEN_FOR_DUE_DATE },
+          }),
+        });
+        for (const row of rows) {
+          if (!row.dueDate || !isPastDueDate(new Date(row.dueDate), now)) continue;
+          await this.closePostingRecord(row, { companyId });
+          closedHere.push(row.id);
+          postingIds.push(row.id);
+        }
+        await this.rememberAutoCloseRun(companyId, {
+          ranAt: new Date().toISOString(),
+          asOf: now.toISOString(),
+          closed: closedHere.length,
+          postingIds: closedHere,
+          lock: options?.lock ?? 'redis',
+        });
+      }
+      return { closed: postingIds.length, postingIds };
+    });
+  }
+
+  async runDevAutoClose(actor: JobPostingActorContext, nowIso: string) {
+    if (!isDevRunnerEnabled()) {
+      throw new NotFoundException();
+    }
+    this.requireActorCompanyId(actor);
+    const now = new Date(nowIso);
+    if (Number.isNaN(now.getTime())) {
+      throw new BadRequestException('now must be an ISO date');
+    }
+    return this.closeDuePostings(now, { lock: 'unlocked-dev' });
+  }
+
+  async recordAutoCloseSkipped(message: string) {
+    const list = this.adminConfigService.listCompanyIdsWithAutoCloseJobPostings;
+    if (typeof list !== 'function') return;
+    const companyIds = await list.call(this.adminConfigService);
+    const ranAt = new Date().toISOString();
+    for (const companyId of companyIds) {
+      await this.rememberAutoCloseRun(companyId, {
+        ranAt,
+        asOf: ranAt,
+        closed: 0,
+        postingIds: [],
+        lock: 'skipped',
+        message,
+      });
+    }
+  }
+
+  async softDelete(id: string, actor: JobPostingActorContext) {
+    const posting = await this.findPostingForActor(id, actor);
+    await this.assertDeletable(posting);
+    const data = { deletedAt: new Date() };
+    const updated = await this.prisma.jobPosting.update({
+      where: { id: posting.id },
+      data: data as Prisma.JobPostingUpdateInput,
+    });
+    await this.recordAudit(actor, 'DELETE', posting.id, { deletedAt: true });
+    return updated;
+  }
+
+  async softDeleteMany(ids: string[], actor: JobPostingActorContext) {
+    const unique = [...new Set(ids)];
+    const companyId = this.requireActorCompanyId(actor);
+    return this.prisma.$transaction(async tx => {
+      for (const id of unique) {
+        const posting = await tx.jobPosting.findFirst({
+          where: this.visibleWhere({ id, companyId }),
+        });
+        if (!posting) {
+          throw new NotFoundException('Job posting not found');
+        }
+        await this.assertDeletable(posting, tx);
+        const data = { deletedAt: new Date() };
+        await tx.jobPosting.update({
+          where: { id },
+          data: data as Prisma.JobPostingUpdateInput,
+        });
+        await this.recordAudit(actor, 'DELETE', id, { deletedAt: true });
+      }
+      return { deleted: unique.length };
+    });
+  }
+
+  async renderDescriptionPdf(id: string, actor: JobPostingActorContext, canReadConfidential: boolean) {
+    const posting = await this.findPostingForActor(id, actor);
+    if (posting.isConfidential && !canReadConfidential) {
+      throw new NotFoundException('Job posting not found');
+    }
+    let buffer: Buffer;
+    try {
+      buffer = await renderJobDescriptionPdf(posting);
+    } catch (error) {
+      if (error instanceof UnsupportedPdfTextError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
+    const slug = String(posting.slug || 'job-description').replace(/[^a-z0-9-]+/gi, '-');
+    return { buffer, filename: `${slug}.pdf` };
+  }
+
+  async activity(id: string, actor: JobPostingActorContext) {
+    const posting = await this.findPostingForActor(id, actor);
+    const audit = this.auditLogs ? await this.auditLogs.listForEntity(posting.companyId, posting.id) : [];
+    const portalEvents = this.portalPostings
+      ? await this.portalPostings.listEventsForJob(posting.companyId, posting.id)
+      : [];
+    return { audit, portalEvents };
+  }
+
+  getAutoClose(actor: JobPostingActorContext) {
+    return this.adminConfigService.getAutoCloseJobPostings(this.requireActorCompanyId(actor));
+  }
+
+  setAutoClose(actor: JobPostingActorContext, enabled: boolean) {
+    return this.adminConfigService.setAutoCloseJobPostings(this.requireActorCompanyId(actor), enabled);
+  }
+
+  private async closePostingRecord(
+    posting: {
+      id: string;
+      companyId: string;
+      status: JobPostingStatus;
+      unpublishedAt?: Date | null;
+    },
+    actor: JobPostingActorContext
+  ) {
+    if (posting.status === JOB_CLOSED) return posting;
+    const closedAt = new Date();
+    const data = {
+      status: JOB_CLOSED,
+      careerPortalEnabled: false,
+      closedAt,
+      unpublishedAt: posting.unpublishedAt ?? closedAt,
+    };
+    const updated = await this.prisma.$transaction(async tx => {
+      const next = await tx.jobPosting.update({
+        where: { id: posting.id },
+        data: data as Prisma.JobPostingUpdateInput,
+      });
+      if (this.portalPostings) {
+        await this.portalPostings.closeSentForJob(tx, { id: posting.id, companyId: posting.companyId });
+      }
+      return next;
+    });
+    await this.recordAudit(actor, 'CLOSE', posting.id, { status: JOB_CLOSED });
+    return updated;
+  }
+
+  private assertNotClosed(posting: { status: JobPostingStatus }) {
+    if (posting.status === JOB_CLOSED) {
+      throw new BadRequestException('A closed posting cannot be reopened');
+    }
+  }
+
+  private async assertDeletable(
+    posting: { id: string; companyId: string; status: JobPostingStatus },
+    db: {
+      jobPortalPosting: {
+        findMany: (args: { where: Record<string, unknown> }) => Promise<Array<{ status: string; operation: string }>>;
+      };
+    } = this.prisma
+  ) {
+    const reasons: string[] = [];
+    if (posting.status === JobPostingStatus.PUBLISHED) {
+      reasons.push('The posting is still published. Close it before deleting it.');
+    }
+    const rows = await db.jobPortalPosting.findMany({
+      where: {
+        jobPostingId: posting.id,
+        companyId: posting.companyId,
+        status: { in: ['LIVE', 'SUBMITTED', 'PENDING'] },
       },
     });
+    if (rows.some(row => row.status === 'PENDING' && row.operation === 'CLOSE')) {
+      reasons.push('Portal close in progress.');
+    }
+    if (rows.some(row => row.status === 'LIVE' || row.status === 'SUBMITTED')) {
+      reasons.push('A portal listing is still sent. Close it before deleting.');
+    }
+    if (rows.some(row => row.status === 'PENDING' && row.operation !== 'CLOSE')) {
+      reasons.push('A portal listing is still queued. Close it before deleting.');
+    }
+    if (reasons.length > 0) {
+      throw new BadRequestException(reasons.join(' '));
+    }
+  }
+
+  private async rememberAutoCloseRun(
+    companyId: string,
+    record: {
+      ranAt: string;
+      asOf: string;
+      closed: number;
+      postingIds: string[];
+      lock: 'redis' | 'unlocked-dev' | 'skipped';
+      message?: string;
+    }
+  ) {
+    const recordRun = this.adminConfigService.recordAutoCloseRun;
+    if (typeof recordRun !== 'function') return;
+    await recordRun.call(this.adminConfigService, companyId, record);
+  }
+
+  private async recordAudit(
+    actor: JobPostingActorContext,
+    action: string,
+    entityId: string,
+    newValue: Prisma.InputJsonValue
+  ) {
+    if (!this.auditLogs) return;
+    await this.auditLogs.create({
+      companyId: actor.companyId,
+      userId: actor.userId,
+      action,
+      module: 'job-postings',
+      entityType: 'JobPosting',
+      entityId,
+      newValue,
+    });
+  }
+
+  private snapshotPosting(posting: {
+    id: string;
+    companyId: string;
+    status: JobPostingStatus;
+    title: string;
+    description: string;
+    slug: string;
+    requisitionId: string;
+  }) {
+    return {
+      id: posting.id,
+      companyId: posting.companyId,
+      status: posting.status,
+      title: posting.title,
+      description: posting.description,
+      slug: posting.slug,
+      requisitionId: posting.requisitionId,
+    };
+  }
+
+  private async syncPortalQueue(
+    tx: Prisma.TransactionClient,
+    before: { id: string; companyId: string; status: JobPostingStatus; title: string; description: string; slug: string; requisitionId: string },
+    updated: { id: string; companyId: string; status: JobPostingStatus; title: string; description: string; slug: string; requisitionId: string }
+  ): Promise<string[]> {
+    if (!this.portalPostings) return [];
+    const warnings: string[] = [];
+    const removed = updated.status === JobPostingStatus.UNPUBLISHED || updated.status === JobPostingStatus.ARCHIVED;
+    if (removed && before.status !== updated.status) {
+      warnings.push(...await this.portalPostings.closeForUnpublishedJob(tx, updated));
+    }
+    if (before.status === JobPostingStatus.PUBLISHED && updated.status === JobPostingStatus.PUBLISHED) {
+      warnings.push(...await this.portalPostings.queueContentUpdate(tx, before, updated));
+    }
+    return warnings;
   }
 
   async syncToBoard(id: string, dto: SyncJobBoardDto, actor: JobPostingActorContext) {
     const posting = await this.findPostingForActor(id, actor);
+    if (posting.isConfidential) {
+      throw new BadRequestException('A confidential job cannot be published to a board');
+    }
     const integration = dto.integrationId
       ? await this.prisma.integrationConfig.findFirst({
           where: {
@@ -335,7 +760,11 @@ export class JobPostingsService {
 
   private static readonly PUBLIC_LISTINGS_MAX_TAKE = 50;
 
-  async getPublicListings(companyId?: string, pagination?: { take?: number; skip?: number }) {
+  async getPublicListings(
+    companyId?: string,
+    pagination?: { take?: number; skip?: number },
+    canReadConfidential = false
+  ) {
     // SECURITY (A05 / CWE-770): this endpoint is public and unauthenticated. Without
     // a tenant scope it would scan every PUBLISHED posting across ALL tenants and run
     // per-row branding/form-definition lookups (an unbounded resource-allocation DoS).
@@ -353,11 +782,12 @@ export class JobPostingsService {
         : 0;
 
     const postings = await this.prisma.jobPosting.findMany({
-      where: {
+      where: this.visibleWhere({
         status: JobPostingStatus.PUBLISHED,
         careerPortalEnabled: true,
         companyId: normalizedCompanyId,
-      },
+        ...this.confidentialWhere(canReadConfidential),
+      }),
       orderBy: { publishedAt: 'desc' },
       take,
       skip,
@@ -372,6 +802,16 @@ export class JobPostingsService {
         applicationFormSchema: true,
         branding: true,
         publishedAt: true,
+        locationLabel: true,
+        skills: true,
+        minExperience: true,
+        maxExperience: true,
+        numberOfOpenings: true,
+        showSalary: true,
+        salaryMin: true,
+        salaryMax: true,
+        salaryCurrency: true,
+        salaryFrequency: true,
       },
     });
 
@@ -383,7 +823,7 @@ export class JobPostingsService {
     const fallbackFormSchema = await this.resolveApplicationFormSchema(normalizedCompanyId, null);
 
     return postings.map(posting => ({
-      ...posting,
+      ...this.withPublicFacts(posting),
       applicationFormSchema: this.hasMeaningfulSchema(posting.applicationFormSchema)
         ? (posting.applicationFormSchema as Record<string, unknown>)
         : fallbackFormSchema,
@@ -406,6 +846,82 @@ export class JobPostingsService {
     return Math.min(Math.floor(take), max);
   }
 
+  private visibleWhere(where: Record<string, unknown>): Prisma.JobPostingWhereInput {
+    return { ...where, deletedAt: null } as Prisma.JobPostingWhereInput;
+  }
+
+  private confidentialWhere(canReadConfidential: boolean) {
+    return canReadConfidential ? {} : { isConfidential: false };
+  }
+
+  private money(value: unknown): string | null {
+    if (value == null || value === '') return null;
+    return String(value);
+  }
+
+  private skillList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  }
+
+  private withPublicFacts<T extends { showSalary?: boolean | null; skills?: unknown; salaryMin?: unknown; salaryMax?: unknown; salaryCurrency?: unknown; salaryFrequency?: unknown }>(
+    posting: T
+  ) {
+    const showSalary = posting.showSalary === true;
+    return {
+      ...posting,
+      skills: this.skillList(posting.skills),
+      salaryMin: showSalary ? this.money(posting.salaryMin) : null,
+      salaryMax: showSalary ? this.money(posting.salaryMax) : null,
+      salaryCurrency: showSalary ? posting.salaryCurrency ?? null : null,
+      salaryFrequency: showSalary ? posting.salaryFrequency ?? null : null,
+    };
+  }
+
+  private async requirePortalSelections(companyId: string, dto: CreateJobPostingDto) {
+    if (!this.portalPostings) {
+      throw new BadRequestException('Portal selections could not be checked');
+    }
+    return this.portalPostings.validatePortalSelections(
+      companyId,
+      dto.portalSelections,
+      dto.isConfidential === true
+    );
+  }
+
+  private publicSnapshot(
+    dto: CreateJobPostingDto,
+    requisition: {
+      requiredSkills?: string[] | null;
+      minExperience?: number | null;
+      maxExperience?: number | null;
+      minSalary?: { toString(): string } | string | number | null;
+      maxSalary?: { toString(): string } | string | number | null;
+      positions?: number | null;
+      location?: { name?: string | null } | null;
+    }
+  ) {
+    return {
+      jobType: dto.jobType ?? null,
+      hiringType: dto.hiringType ?? null,
+      jobLevel: dto.jobLevel ?? null,
+      category: dto.category ?? null,
+      numberOfOpenings: dto.numberOfOpenings ?? requisition.positions ?? null,
+      isConfidential: dto.isConfidential ?? false,
+      dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+      locationLabel:
+        dto.locationLabel !== undefined ? dto.locationLabel || null : requisition.location?.name ?? null,
+      skills: dto.skills !== undefined ? dto.skills : requisition.requiredSkills ?? [],
+      minExperience: dto.minExperience ?? requisition.minExperience ?? null,
+      maxExperience: dto.maxExperience ?? requisition.maxExperience ?? null,
+      salaryMin: this.money(dto.salaryMin ?? requisition.minSalary),
+      salaryMax: this.money(dto.salaryMax ?? requisition.maxSalary),
+      salaryCurrency: dto.salaryCurrency ?? null,
+      salaryFrequency: dto.salaryFrequency ?? null,
+      showSalary: dto.showSalary ?? false,
+    };
+  }
+
   private hasMeaningfulSchema(rawSchema: unknown): boolean {
     return (
       !!rawSchema &&
@@ -415,13 +931,14 @@ export class JobPostingsService {
     );
   }
 
-  async getPublicListingBySlug(slug: string) {
+  async getPublicListingBySlug(slug: string, canReadConfidential = false) {
     const posting = await this.prisma.jobPosting.findFirst({
-      where: {
+      where: this.visibleWhere({
         slug,
         status: JobPostingStatus.PUBLISHED,
         careerPortalEnabled: true,
-      },
+        ...this.confidentialWhere(canReadConfidential),
+      }),
       select: {
         id: true,
         companyId: true,
@@ -432,6 +949,16 @@ export class JobPostingsService {
         applicationFormSchema: true,
         branding: true,
         sourceChannels: true,
+        locationLabel: true,
+        skills: true,
+        minExperience: true,
+        maxExperience: true,
+        numberOfOpenings: true,
+        showSalary: true,
+        salaryMin: true,
+        salaryMax: true,
+        salaryCurrency: true,
+        salaryFrequency: true,
       },
     });
 
@@ -440,7 +967,7 @@ export class JobPostingsService {
     }
 
     return {
-      ...posting,
+      ...this.withPublicFacts(posting),
       applicationFormSchema: await this.resolveApplicationFormSchema(
         posting.companyId,
         posting.applicationFormSchema
@@ -452,9 +979,10 @@ export class JobPostingsService {
   async applyFromCareerPortal(
     slug: string,
     dto: CareerPortalApplicationDto,
-    context: CareerPortalRequestContext = {}
+    context: CareerPortalRequestContext = {},
+    canReadConfidential = false
   ) {
-    const posting = await this.getPublicListingBySlug(slug);
+    const posting = await this.getPublicListingBySlug(slug, canReadConfidential);
     const screeningResponses = await this.validateApplicationResponses(
       posting.companyId,
       posting.applicationFormSchema,
@@ -607,6 +1135,9 @@ export class JobPostingsService {
 
   async shareToSocial(id: string, dto: SocialShareDto, actor: JobPostingActorContext) {
     const posting = await this.findPostingForActor(id, actor);
+    if (posting.isConfidential) {
+      throw new BadRequestException('A confidential job cannot be shared');
+    }
     const results: Array<Record<string, unknown>> = [];
     const applyUrl = this.getCareerApplyUrl(posting.slug);
 
@@ -970,10 +1501,7 @@ export class JobPostingsService {
   private async findPostingForActor(id: string, actor: JobPostingActorContext) {
     const companyId = this.requireActorCompanyId(actor);
     const posting = await this.prisma.jobPosting.findFirst({
-      where: {
-        id,
-        companyId,
-      },
+      where: this.visibleWhere({ id, companyId }),
     });
 
     if (!posting) {
@@ -1014,12 +1542,20 @@ export class JobPostingsService {
       emailRecipients: [application.candidate.email],
       companyId,
       templateCode: 'RECRUITMENT_APPLICATION_RECEIVED',
+      emailTemplate: 'application-received',
       templateVariables: {
+        candidateName: `${application.candidate.firstName} ${application.candidate.lastName}`.trim(),
         firstName: application.candidate.firstName,
         lastName: application.candidate.lastName,
         jobTitle: application.requisition.title,
         requisitionCode: application.requisition.requisitionCode,
         applicationId: application.id,
+      },
+      trace: {
+        event: 'application-received',
+        entityType: 'application',
+        entityId: application.id,
+        companyId,
       },
     });
 
@@ -1252,13 +1788,7 @@ export class JobPostingsService {
   }
 
   private getCareerApplyUrl(slug: string) {
-    const webBaseUrl = String(process.env.WEB_URL || process.env.APP_BASE_URL || '')
-      .trim()
-      .replace(/\/$/, '');
-    if (!webBaseUrl) {
-      throw new BadRequestException('WEB_URL or APP_BASE_URL must be configured for career links');
-    }
-    return `${webBaseUrl}/careers/${slug}`;
+    return buildCareerApplyUrl(slug);
   }
 
   private async resolvePostingBranding(companyId: string, rawBranding: unknown) {
@@ -1491,22 +2021,6 @@ export class JobPostingsService {
     if (payload.success !== true) {
       throw new BadRequestException('CAPTCHA verification failed');
     }
-  }
-
-  /**
-   * Daily auto-close for postings past their application due date. Full lifecycle
-   * logic lives in job-posting-lifecycle; this noop keeps the scheduler build-safe
-   * until that path is wired on all environments.
-   */
-  async closeDuePostings(
-    _now: Date,
-    _options?: { lock?: string }
-  ): Promise<{ closed: number; postingIds: string[] }> {
-    return { closed: 0, postingIds: [] };
-  }
-
-  async recordAutoCloseSkipped(_message: string): Promise<void> {
-    return;
   }
 
   private toJsonValue(

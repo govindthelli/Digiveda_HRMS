@@ -128,12 +128,20 @@ export class JobApplicationsService {
         emailRecipients: [application.candidate.email],
         companyId: application.requisition.companyId,
         templateCode: 'RECRUITMENT_APPLICATION_RECEIVED',
+        emailTemplate: 'application-received',
         templateVariables: {
+          candidateName: `${application.candidate.firstName} ${application.candidate.lastName}`.trim(),
           firstName: application.candidate.firstName,
           lastName: application.candidate.lastName,
           jobTitle: application.requisition.title,
           requisitionCode: application.requisition.requisitionCode,
           applicationId: application.id,
+        },
+        trace: {
+          event: 'application-received',
+          entityType: 'application',
+          entityId: application.id,
+          companyId: application.requisition.companyId,
         },
       });
     }
@@ -164,7 +172,14 @@ export class JobApplicationsService {
         orderBy: { createdAt: 'desc' },
         include: {
           candidate: {
-            select: { id: true, firstName: true, lastName: true, email: true, skills: true },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              skills: true,
+              source: true,
+            },
           },
           requisition: {
             select: { id: true, title: true, requisitionCode: true, companyId: true },

@@ -14,6 +14,7 @@ import { LeavesModule } from '../leaves/leaves.module';
 import { CertificationsModule } from '../certifications/certifications.module';
 import { RecognitionModule } from '../recognition/recognition.module';
 import { ShiftsModule } from '../shifts/shifts.module';
+import { InterviewsModule } from '../interviews/interviews.module';
 import { OffersModule } from '../offers/offers.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 
@@ -33,6 +34,7 @@ import { IntegrationsModule } from '../integrations/integrations.module';
     CertificationsModule,
     RecognitionModule,
     ShiftsModule,
+    InterviewsModule,
     OffersModule,
     IntegrationsModule,
   ],

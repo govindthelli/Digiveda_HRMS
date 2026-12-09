@@ -12,6 +12,7 @@ import { EXACT_ROLES_KEY } from '../decorators/exact-roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { PrismaService } from '../prisma';
 import { getRequestIpAddress } from '../utils/request-ip.util';
+import { redactFeedToken } from '../utils/redact-feed-token';
 import { AuditLogsService } from '../../modules/audit-logs/audit-logs.service';
 import {
   getEffectiveRoleCode,
@@ -104,18 +105,17 @@ export class RolesGuard implements CanActivate {
       required => required === userRoleCode || required === userRoleName
     );
 
-    if (!hasRole) {
-      const exactRoles = this.reflector.getAllAndOverride<boolean>(EXACT_ROLES_KEY, [
-        context.getHandler(),
-        context.getClass(),
-      ]);
-      if (!exactRoles) {
-        const companyId = user?.employee?.companyId;
-        if (typeof companyId === 'string' && companyId.trim()) {
-          const hierarchy = await this.loadRoleHierarchy(companyId);
-          const inherited = getInheritedRoleCodes(userRoleCode, hierarchy);
-          hasRole = normalizedRequired.some(required => inherited.has(required));
-        }
+    const exactRoles = this.reflector.getAllAndOverride<boolean>(EXACT_ROLES_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (!hasRole && !exactRoles) {
+      const companyId = user?.employee?.companyId;
+      if (typeof companyId === 'string' && companyId.trim()) {
+        const hierarchy = await this.loadRoleHierarchy(companyId);
+        const inherited = getInheritedRoleCodes(userRoleCode, hierarchy);
+        hasRole = normalizedRequired.some(required => inherited.has(required));
       }
     }
 
@@ -136,7 +136,7 @@ export class RolesGuard implements CanActivate {
     try {
       const user = request?.user;
       const method = String(request?.method || '').toUpperCase();
-      const path = request?.originalUrl || request?.url || '';
+      const path = redactFeedToken(request?.originalUrl || request?.url || '');
       const ipAddress = getRequestIpAddress(request);
 
       this.logger.warn({

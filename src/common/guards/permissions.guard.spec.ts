@@ -177,6 +177,43 @@ describe('PermissionsGuard', () => {
     expect(prisma.rolePermission.findMany).toHaveBeenCalled();
   });
 
+  it('does not let ADMIN skip a missing permission', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
+      key === PERMISSIONS_KEY ? ['iam.role.assign'] : undefined
+    );
+    await expect(
+      guard.canActivate(
+        createContext({
+          role: { code: 'ADMIN' },
+          isSuperAdmin: false,
+          permissions: [],
+        })
+      )
+    ).rejects.toThrow(new ForbiddenException('Insufficient permissions'));
+  });
+
+  it('accepts a canonical permission when the user holds the legacy alias', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
+      key === PERMISSIONS_KEY ? ['performance.review.assign'] : undefined
+    );
+    await expect(
+      guard.canActivate(
+        createContext({
+          permissions: ['performance-reviews:update'],
+        })
+      )
+    ).resolves.toBe(true);
+  });
+
+  it('lets platform isSuperAdmin skip permission checks', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
+      key === PERMISSIONS_KEY ? ['iam.role.assign'] : undefined
+    );
+    await expect(
+      guard.canActivate(createContext({ isSuperAdmin: true, permissions: [] }))
+    ).resolves.toBe(true);
+  });
+
   it('still denies when the company declares no role hierarchy to expand', async () => {
     const prisma = {
       company: { findUnique: jest.fn().mockResolvedValue({ settings: {} }) },
@@ -199,5 +236,39 @@ describe('PermissionsGuard', () => {
       )
     ).rejects.toThrow(new ForbiddenException('Insufficient permissions'));
     expect(prisma.rolePermission.findMany).not.toHaveBeenCalled();
+  });
+
+  it('redacts a feed token in the denial log and keeps another path', async () => {
+    const audit = { create: jest.fn() };
+    guard = new PermissionsGuard(reflector, audit as any);
+    const warnSpy = jest.spyOn((guard as any).logger, 'warn').mockImplementation(() => undefined);
+    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
+      key === PERMISSIONS_KEY ? ['employees.read'] : undefined
+    );
+    const feed = '/api/v1/job-portals/linkedin/feed/abcDEF1234567890xyz.xml';
+    const contextFor = (originalUrl: string) => ({
+      getHandler: () => function listEmployees() { return undefined; },
+      getClass: () => class EmployeesController {},
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { id: 'user-1', permissions: [] },
+          method: 'GET',
+          route: { path: '' },
+          originalUrl,
+        }),
+      }),
+    }) as any;
+
+    await expect(guard.canActivate(contextFor(feed))).rejects.toThrow(ForbiddenException);
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('abcDEF1234567890xyz');
+    expect(JSON.stringify(warnSpy.mock.calls)).toContain('/job-portals/linkedin/feed/[redacted]');
+    expect(JSON.stringify(audit.create.mock.calls)).not.toContain('abcDEF1234567890xyz');
+
+    warnSpy.mockClear();
+    audit.create.mockClear();
+    await expect(guard.canActivate(contextFor('/api/v1/employees/123'))).rejects.toThrow(ForbiddenException);
+    expect(JSON.stringify(warnSpy.mock.calls)).toContain('/api/v1/employees/123');
+    expect(audit.create.mock.calls[0][0].requestPath).toBe('/api/v1/employees/123');
+    warnSpy.mockRestore();
   });
 });

@@ -214,6 +214,33 @@ describe('PipService', () => {
     );
   });
 
+  it('filters findAll by authorization TEAM scope', async () => {
+    const authorization = {
+      scopeWhere: jest.fn().mockResolvedValue({ companyId: 'company-a', employeeIds: ['emp-1'] }),
+    };
+    service = new PipService(prisma, undefined, undefined, authorization as any);
+    prisma.pIP.findMany.mockResolvedValue([]);
+    prisma.pIP.count.mockResolvedValue(0);
+
+    await service.findAll({
+      companyId: 'company-a',
+      actor: { id: 'u1', permissions: ['performance.pip.read'] } as any,
+    });
+
+    expect(authorization.scopeWhere).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'u1' }),
+      'performance.pip.read'
+    );
+    expect(prisma.pIP.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          employeeId: { in: ['emp-1'] },
+          employee: { companyId: 'company-a' },
+        }),
+      })
+    );
+  });
+
   it('hides cross-tenant PIPs in findOne (no existence leak)', async () => {
     prisma.pIP.findUnique.mockResolvedValue({
       id: 'pip-1',

@@ -14,11 +14,10 @@
 
 FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
 
-# Vendored pnpm release (avoids fetching the package manager from the registry).
-COPY .tools/corepack/pnpm-8.14.0.tgz /tmp/corepack-pnpm.tgz
-RUN corepack enable \
-    && corepack install -g /tmp/corepack-pnpm.tgz \
-    && rm /tmp/corepack-pnpm.tgz
+# pnpm is provisioned by corepack, which resolves the exact version from the
+# `packageManager` field in package.json.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
 
 # Dev tools + OCR runtime prerequisites.
 RUN apt-get update \

@@ -14,6 +14,7 @@ describe('ThreeSixtyFeedbackService', () => {
     threeSixtyFeedbackCycle: {
       create: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       findUnique: jest.fn(),
     },
     threeSixtyFeedbackRequest: {
@@ -39,7 +40,7 @@ describe('ThreeSixtyFeedbackService', () => {
   };
 
   beforeEach(async () => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ThreeSixtyFeedbackService,
@@ -133,25 +134,32 @@ describe('ThreeSixtyFeedbackService', () => {
         expect.objectContaining({ where: { year: 2026 } })
       );
 
-      await expect(service.findCycle('c1')).resolves.toEqual({ id: 'c1' });
+      await expect(service.findCycle('c1')).resolves.toEqual({
+        id: 'c1',
+        requests: [],
+        progress: {
+          total: 0,
+          completed: 0,
+          declined: 0,
+          pendingApproval: 0,
+          pending: 0,
+        },
+      });
       await expect(service.findCycle('missing')).rejects.toThrow(
         new NotFoundException('360 feedback cycle not found')
       );
     });
 
-    it('scopes cycle listing to the caller company via subject employees', async () => {
-      prisma.employee.findMany.mockResolvedValue([{ id: 'e1' }, { id: 'e2' }]);
+    it('scopes cycle listing to the caller company by the cycle companyId', async () => {
       prisma.threeSixtyFeedbackCycle.findMany.mockResolvedValue([]);
 
       await service.findAllCycles(undefined, 'company-a');
 
-      expect(prisma.threeSixtyFeedbackCycle.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            requests: { some: { subjectEmployeeId: { in: ['e1', 'e2'] } } },
-          }),
-        })
-      );
+      const where = prisma.threeSixtyFeedbackCycle.findMany.mock.calls[0][0].where;
+      expect(where).toEqual({ companyId: 'company-a' });
+      // Regression: scoping through `requests` hid every freshly created cycle,
+      // which starts with none, from the HR admin who had just created it.
+      expect(where.requests).toBeUndefined();
     });
   });
 
@@ -286,7 +294,108 @@ describe('ThreeSixtyFeedbackService', () => {
         skipDuplicates: true,
       });
 
-      await expect(service.getPendingRequests('e2')).resolves.toEqual([{ id: 'r1' }]);
+      prisma.employee.findMany.mockResolvedValue([]);
+      await expect(service.getPendingRequests('e2')).resolves.toEqual([
+        { id: 'r1', subjectEmployee: null, reviewerEmployee: null },
+      ]);
+    });
+
+    it('enrolls subjects with self and manager reviewer requests', async () => {
+      prisma.threeSixtyFeedbackCycle.findUnique.mockResolvedValue({ id: 'c1', isCompleted: false });
+      prisma.employee.findMany.mockResolvedValue([{ id: 'e1', reportingManagerId: 'mgr-1' }]);
+      prisma.threeSixtyFeedbackRequest.createMany.mockResolvedValue({ count: 2 });
+
+      await expect(
+        service.enrollSubjects('c1', { subjectEmployeeIds: ['e1'] } as any)
+      ).resolves.toEqual({ created: 2, requested: 2 });
+
+      expect(prisma.threeSixtyFeedbackRequest.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            cycleId: 'c1',
+            subjectEmployeeId: 'e1',
+            reviewerEmployeeId: 'e1',
+            reviewerType: 'SELF',
+            approvedById: 'e1',
+          },
+          {
+            cycleId: 'c1',
+            subjectEmployeeId: 'e1',
+            reviewerEmployeeId: 'mgr-1',
+            reviewerType: 'MANAGER',
+            approvedById: 'e1',
+          },
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    it('lists the subject participation grouped by cycle', async () => {
+      prisma.threeSixtyFeedbackRequest.findMany.mockResolvedValue([
+        {
+          cycleId: 'c1',
+          reviewerType: 'SELF',
+          isCompleted: true,
+          isDeclined: false,
+          subjectEmployeeId: 'e1',
+          reviewerEmployeeId: 'e1',
+          cycle: { id: 'c1', name: 'FY26 360', minResponses: 2, isAnonymous: true, isCompleted: false },
+        },
+        {
+          cycleId: 'c1',
+          reviewerType: 'MANAGER',
+          isCompleted: false,
+          isDeclined: false,
+          subjectEmployeeId: 'e1',
+          reviewerEmployeeId: 'mgr-1',
+          cycle: { id: 'c1', name: 'FY26 360', minResponses: 2, isAnonymous: true, isCompleted: false },
+        },
+      ]);
+      prisma.employee.findMany.mockResolvedValue([
+        { id: 'e1', firstName: 'Sneha', lastName: 'Kulkarni', employeeCode: 'EMP-0011', workEmail: null, reportingManagerId: 'mgr-1' },
+        { id: 'mgr-1', firstName: 'Priya', lastName: 'Nair', employeeCode: 'EMP-0006', workEmail: null, reportingManagerId: null },
+      ]);
+
+      const result = await service.getMyParticipation('e1');
+      expect(result.cycles).toHaveLength(1);
+      expect(result.cycles[0]).toEqual(
+        expect.objectContaining({
+          cycleId: 'c1',
+          name: 'FY26 360',
+          isAnonymous: true,
+          meetsMinimum: false,
+          progress: expect.objectContaining({ total: 2, completed: 1, pending: 1 }),
+        })
+      );
+      expect(result.cycles[0].requests[1].redactReviewer).toBe(true);
+      expect(result.cycles[0].requests[1].reviewerEmployee).toBeNull();
+    });
+
+    it('blocks an unrelated employee from nominating for someone else', async () => {
+      prisma.employee.findUnique.mockResolvedValue({
+        reportingManagerId: 'mgr-1',
+        skipLevelManagerId: null,
+      });
+
+      await expect(
+        service.nominateParticipant(
+          'c1',
+          'e9',
+          { subjectEmployeeId: 'e1', reviewerEmployeeId: 'e2', reviewerType: 'PEER' } as any
+        )
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.threeSixtyFeedbackRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('SEC-024: enroll rejects a subject outside the actor company', async () => {
+      prisma.threeSixtyFeedbackCycle.findUnique.mockResolvedValue({ id: 'c1', isCompleted: false });
+      prisma.threeSixtyFeedbackCycle.findFirst.mockResolvedValue({ id: 'c1' });
+      prisma.employee.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.enrollSubjects('c1', { subjectEmployeeIds: ['e9'] } as any, 'company-a')
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.threeSixtyFeedbackRequest.createMany).not.toHaveBeenCalled();
     });
 
     it('SEC-024: rejects a cross-tenant subject in createRequest', async () => {
@@ -366,6 +475,7 @@ describe('ThreeSixtyFeedbackService', () => {
       prisma.threeSixtyFeedbackRequest.findUnique.mockResolvedValue({
         id: 'r1',
         reviewerEmployeeId: 'e2',
+        cycle: { isCompleted: false },
       });
       prisma.threeSixtyFeedbackRequest.update.mockResolvedValue({ id: 'r1', isDeclined: true });
 
@@ -388,6 +498,7 @@ describe('ThreeSixtyFeedbackService', () => {
       prisma.threeSixtyFeedbackRequest.findMany.mockResolvedValue([
         {
           reviewerType: 'PEER',
+          isCompleted: true,
           responses: [
             { questionId: 'q1', questionText: 'Leadership', rating: 4, comment: 'Good' },
             { questionId: 'q2', questionText: 'Communication', rating: 5, comment: null },
@@ -395,6 +506,7 @@ describe('ThreeSixtyFeedbackService', () => {
         },
         {
           reviewerType: 'MANAGER',
+          isCompleted: true,
           responses: [
             { questionId: 'q1', questionText: 'Leadership', rating: 2, comment: 'Needs work' },
             {
@@ -411,6 +523,11 @@ describe('ThreeSixtyFeedbackService', () => {
         employeeId: 'e1',
         cycleId: 'c1',
         totalReviewers: 2,
+        completedResponses: 2,
+        pendingResponses: 0,
+        declinedResponses: 0,
+        minResponses: 2,
+        meetsMinimum: true,
         questions: expect.arrayContaining([
           expect.objectContaining({
             questionId: 'q1',
@@ -447,6 +564,8 @@ describe('ThreeSixtyFeedbackService', () => {
         employeeId: 'e1',
         cycleId: 'c1',
         totalReviewers: 3,
+        meetsMinimum: true,
+        minResponses: 3,
         questions: [
           {
             questionId: 'q1',

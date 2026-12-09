@@ -511,4 +511,172 @@ describe('ReportsService', () => {
       })
     );
   });
+
+  describe('partial email delivery', () => {
+    const report = {
+      id: 'report-1',
+      name: 'Daily Ops',
+      module: 'employees',
+      companyId: 'company-1',
+      queryConfig: {},
+      columns: [],
+    };
+    const schedule = {
+      id: 'schedule-1',
+      reportId: 'report-1',
+      frequency: 'DAILY',
+      dayOfWeek: null,
+      dayOfMonth: null,
+      timeOfDay: '09:00',
+      timezone: 'UTC',
+      exportFormat: 'CSV',
+      recipientEmails: ['ops@example.com', 'finance@example.com'],
+      recipientEmployeeIds: [],
+      isActive: true,
+      lastRunAt: null as Date | null,
+      report,
+    };
+    const partial = {
+      success: false,
+      sentCount: 1,
+      recipientCount: 2,
+      failedRecipients: ['finance@example.com'],
+      error: '1 of 2 recipient(s) failed: mailbox unavailable',
+      timestamp: new Date(),
+    };
+    const nobody = {
+      success: false,
+      sentCount: 0,
+      recipientCount: 2,
+      failedRecipients: ['ops@example.com', 'finance@example.com'],
+      error: '2 of 2 recipient(s) failed: connection refused',
+      timestamp: new Date(),
+    };
+    const runDto = {
+      exportFormat: 'CSV',
+      recipientEmails: ['ops@example.com', 'finance@example.com'],
+    } as any;
+    let warnSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      (prisma as any).persistAuditLog = jest.fn().mockResolvedValue(undefined);
+      jest
+        .spyOn(service as any, 'executeReportQuery')
+        .mockResolvedValue([{ employeeCode: 'EMP001', firstName: 'Asha' }]);
+      prisma.savedReport.update.mockResolvedValue({});
+      prisma.employee.findMany.mockResolvedValue([
+        { workEmail: 'ops@example.com', personalEmail: null },
+        { workEmail: 'finance@example.com', personalEmail: null },
+      ]);
+      prisma.scheduledReport.update.mockResolvedValue({ id: 'schedule-1' });
+      warnSpy = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    });
+
+    it('an ad-hoc run with one failed recipient succeeds and reports who received it', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(report as any);
+      emailService.sendEmail.mockResolvedValue(partial);
+
+      const result = await service.runReport('report-1', runDto, actor);
+
+      expect(result.emailedTo).toEqual(['ops@example.com']);
+      expect(result.emailFailedTo).toEqual(['finance@example.com']);
+      expect((prisma as any).persistAuditLog).toHaveBeenCalledWith({
+        companyId: 'company-1',
+        action: 'REPORT_EMAIL_PARTIAL_DELIVERY',
+        module: 'reports',
+        entityType: 'SavedReport',
+        entityId: 'report-1',
+        newValue: {
+          reportId: 'report-1',
+          scheduleId: null,
+          recipientCount: 2,
+          deliveredCount: 1,
+          failedRecipients: ['finance@example.com'],
+        },
+      });
+      const logged = warnSpy.mock.calls.map(([message]) => String(message)).join('\n');
+      expect(logged).toContain('emailed to 1 of 2 recipient(s)');
+      expect(logged).toContain('fi***@example.com');
+      expect(logged).not.toContain('finance@example.com');
+    });
+
+    it('a scheduled run with one failed recipient advances, so nobody is sent it twice', async () => {
+      const now = new Date('2026-03-05T09:30:00.000Z');
+      prisma.scheduledReport.findMany.mockResolvedValue([schedule]);
+      emailService.sendEmail.mockResolvedValue(partial);
+
+      const first = await service.executeDueSchedules(now);
+
+      expect(first).toEqual(
+        expect.objectContaining({ executed: 1, partialDeliveries: 1, errors: [] })
+      );
+      expect(prisma.scheduledReport.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'schedule-1' },
+          data: expect.objectContaining({ lastRunAt: now, nextRunAt: expect.any(Date) }),
+        })
+      );
+      expect((prisma as any).persistAuditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityType: 'ScheduledReport',
+          entityId: 'schedule-1',
+          newValue: expect.objectContaining({ scheduleId: 'schedule-1' }),
+        })
+      );
+
+      // Next tick, ten minutes later: the schedule already ran this period.
+      prisma.scheduledReport.findMany.mockResolvedValue([{ ...schedule, lastRunAt: now }]);
+      const second = await service.executeDueSchedules(new Date(now.getTime() + 10 * 60 * 1000));
+
+      expect(second).toEqual(expect.objectContaining({ executed: 0, skipped: 1 }));
+      expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('when nobody receives it, the run still fails and the schedule is retried (unchanged)', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(report as any);
+      emailService.sendEmail.mockResolvedValue(nobody);
+
+      await expect(service.runReport('report-1', runDto, actor)).rejects.toBeInstanceOf(
+        BadRequestException
+      );
+
+      prisma.scheduledReport.findMany.mockResolvedValue([schedule]);
+      const result = await service.executeDueSchedules(new Date('2026-03-05T09:30:00.000Z'));
+
+      expect(result.executed).toBe(0);
+      expect(result.errors).toHaveLength(1);
+      expect(prisma.scheduledReport.update).not.toHaveBeenCalled();
+      expect((prisma as any).persistAuditLog).not.toHaveBeenCalled();
+    });
+
+    it('a failure to write the audit row does not fail the run', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(report as any);
+      emailService.sendEmail.mockResolvedValue(partial);
+      (prisma as any).persistAuditLog.mockRejectedValue(new Error('audit store unavailable'));
+      jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
+
+      const result = await service.runReport('report-1', runDto, actor);
+
+      expect(result.emailedTo).toEqual(['ops@example.com']);
+      expect(result.emailFailedTo).toEqual(['finance@example.com']);
+    });
+
+    it('a full delivery records nothing extra', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(report as any);
+      emailService.sendEmail.mockResolvedValue({
+        success: true,
+        sentCount: 2,
+        recipientCount: 2,
+        failedRecipients: [],
+        timestamp: new Date(),
+      });
+
+      const result = await service.runReport('report-1', runDto, actor);
+
+      expect(result.emailedTo).toEqual(['ops@example.com', 'finance@example.com']);
+      expect(result.emailFailedTo).toEqual([]);
+      expect((prisma as any).persistAuditLog).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -94,6 +94,52 @@ type EmployeeCodeClient = {
 import { EmployeesSharedService } from './employees-shared.service';
 
 export abstract class EmployeesCoreService extends EmployeesSharedService {
+  async sendAccountWelcome(employee: {
+    firstName?: string | null;
+    lastName?: string | null;
+    workEmail?: string | null;
+    employeeCode?: string | null;
+    companyId?: string | null;
+    userId?: string | null;
+    user?: { id?: string | null } | null;
+  }) {
+    const email = employee.workEmail?.trim();
+    if (!email || !(employee.userId || employee.user?.id)) return;
+    let companyName = 'HRMS';
+    if (employee.companyId && this.prisma.company?.findUnique) {
+      const company = await this.prisma.company.findUnique({
+        where: { id: employee.companyId },
+        select: { name: true },
+      });
+      if (company?.name) companyName = company.name;
+    }
+    const name = `${employee.firstName || ''} ${employee.lastName || ''}`.trim() || email;
+    try {
+      await this.notificationsService.sendSystemNotification({
+        channels: ['EMAIL'],
+        emailRecipients: [email],
+        companyId: employee.companyId || undefined,
+        recipientPolicy: 'PAYLOAD_ONLY',
+        emailTemplate: 'welcome',
+        subject: `Welcome to ${companyName}`,
+        message: `Your HRMS account is ready. Employee code: ${employee.employeeCode || ''}`,
+        templateVariables: {
+          name,
+          companyName,
+          email,
+          employeeCode: employee.employeeCode || '',
+          year: String(new Date().getFullYear()),
+        },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Welcome email failed for ${employee.employeeCode || email}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+  }
+
   async assertEmployeeCompanyScope(employeeId: string, companyId: string) {
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
@@ -209,6 +255,7 @@ export abstract class EmployeesCoreService extends EmployeesSharedService {
       try {
         const employee = await createEmployeeWithCode(normalizedCode);
         await this.emitEmployeeWebhook(WebhookEventType.EMPLOYEE_CREATED, employee);
+        await this.sendAccountWelcome(employee);
         return employee;
       } catch (error) {
         if (this.isEmployeeCodeConflict(error)) {
@@ -228,6 +275,7 @@ export abstract class EmployeesCoreService extends EmployeesSharedService {
           return createEmployeeRecord(tx, generatedCode);
         });
         await this.emitEmployeeWebhook(WebhookEventType.EMPLOYEE_CREATED, employee);
+        await this.sendAccountWelcome(employee);
         return employee;
       } catch (error) {
         if (this.isEmployeeCodeConflict(error) && attempt < maxAttempts - 1) {
@@ -241,6 +289,96 @@ export abstract class EmployeesCoreService extends EmployeesSharedService {
     }
 
     throw new ConflictException('Unable to generate unique employee code. Please retry.');
+  }
+
+  /**
+   * Same employee-code series and user creation as `create`, using the caller's
+   * transaction so a hire conversion can roll the employee back with the offer.
+   * Does not emit the employee-created webhook; the caller does that after commit.
+   */
+  async createWithinTransaction(createEmployeeDto: CreateEmployeeDto, tx: Prisma.TransactionClient) {
+    const {
+      employeeCode,
+      companyId,
+      workEmail,
+      createUserAccount,
+      password,
+      roleId,
+      ...employeeData
+    } = createEmployeeDto;
+    const normalizedCode = this.normalizeEmployeeCode(employeeCode);
+    const normalizedWorkEmail = this.normalizeOptionalEmail(workEmail);
+    const normalizedEmployeeData = this.normalizeEmployeeMutationData(employeeData);
+    Object.assign(
+      normalizedEmployeeData,
+      await this.resolveBusinessUnitAssignment(companyId, employeeData as Record<string, unknown>),
+      await this.resolveCostCenterAssignment(companyId, employeeData as Record<string, unknown>),
+      await this.resolveTeamAssignment(companyId, employeeData as Record<string, unknown>),
+      await this.resolveProfitCenterAssignment(companyId, employeeData as Record<string, unknown>)
+    );
+
+    if (normalizedCode) {
+      const existingEmployee = await tx.employee.findFirst({
+        where: { employeeCode: normalizedCode, companyId },
+      });
+      if (existingEmployee) {
+        throw new ConflictException('Employee with this code already exists in this company');
+      }
+    }
+
+    if (createUserAccount && normalizedWorkEmail) {
+      const existingUser = await tx.user.findFirst({
+        where: { email: normalizedWorkEmail, companyId },
+      });
+      if (existingUser) {
+        throw new ConflictException('User with this email already exists in this company');
+      }
+    }
+
+    if (createUserAccount && roleId) {
+      await this.assertAssignableRole(roleId, companyId);
+    }
+    if (createUserAccount && password) {
+      await this.assertPasswordMeetsPolicy(password, companyId);
+    }
+
+    await this.acquireEmployeeCodeLock(tx, companyId);
+    const resolvedEmployeeCode =
+      normalizedCode || (await this.generateEmployeeCode(companyId, 0, tx));
+
+    let userId: string | undefined;
+    if (createUserAccount && normalizedWorkEmail && password && roleId) {
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const user = await tx.user.create({
+        data: {
+          email: normalizedWorkEmail,
+          password: hashedPassword,
+          roleId,
+          companyId,
+          isActive: true,
+          isVerified: false,
+        },
+      });
+      userId = user.id;
+    }
+
+    return tx.employee.create({
+      data: {
+        employeeCode: resolvedEmployeeCode,
+        companyId,
+        workEmail: normalizedWorkEmail,
+        userId,
+        ...normalizedEmployeeData,
+      } as Prisma.EmployeeUncheckedCreateInput,
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        lastName: true,
+        workEmail: true,
+        userId: true,
+      },
+    });
   }
 
   async findAll(filterDto: EmployeeFilterDto, viewer?: { canViewContact?: boolean }) {
@@ -368,6 +506,7 @@ export abstract class EmployeesCoreService extends EmployeesSharedService {
           designation: { select: { id: true, name: true, code: true } },
           grade: { select: { id: true, name: true, level: true } },
           location: { select: { id: true, name: true, city: true } },
+          reportingManagerId: true,
           reportingManager: {
             select: {
               id: true,

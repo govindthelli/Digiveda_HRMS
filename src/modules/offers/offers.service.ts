@@ -3,15 +3,19 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
   ApplicationStage,
   ApplicationStatus,
+  EmploymentStatus,
+  Gender,
   OfferStatus,
   Prisma,
   VerificationType,
 } from '@prisma/client';
+import PDFDocument from 'pdfkit';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { assertSafeOutboundUrl } from '../../common/utils/network-security.util';
@@ -21,7 +25,12 @@ import {
   readIntegrationString,
 } from '../../common/utils/outbound-integration.util';
 import { resolveTenantScopeCompanyId } from '../../common/utils/tenant-scope.util';
+import { Optional } from '@nestjs/common';
+import { CandidatesService } from '../candidates/candidates.service';
+import { EmployeesService } from '../employees/employees.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { OnboardingService } from '../onboarding/onboarding.service';
+import { SalaryStructuresService } from '../salary-structures/salary-structures.service';
 import {
   ApproveOfferStepDto,
   CounterOfferDto,
@@ -60,11 +69,31 @@ type OfferWorkflow = {
   steps: OfferWorkflowStep[];
 };
 
+const OFFER_DETAIL_INCLUDE = {
+  application: {
+    include: {
+      candidate: true,
+      requisition: true,
+    },
+  },
+  approver: { select: { id: true, firstName: true, lastName: true } },
+  salaryStructure: { select: { id: true, name: true, code: true, isDefault: true } },
+  hiredEmployee: {
+    select: { id: true, employeeCode: true, firstName: true, lastName: true, workEmail: true },
+  },
+} satisfies Prisma.OfferInclude;
+
 @Injectable()
 export class OffersService {
+  private readonly logger = new Logger(OffersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notificationsService: NotificationsService
+    private readonly notificationsService: NotificationsService,
+    private readonly employeesService: EmployeesService,
+    private readonly onboardingService: OnboardingService,
+    private readonly salaryStructuresService: SalaryStructuresService,
+    @Optional() private readonly candidatesService?: CandidatesService
   ) {}
 
   async create(dto: CreateOfferDto, actor?: AuthenticatedUser) {
@@ -76,23 +105,25 @@ export class OffersService {
       throw new ConflictException('Offer already exists for this application');
     }
 
-    const application = await this.prisma.jobApplication.findUnique({
-      where: { id: dto.applicationId },
-      include: {
-        candidate: { select: { id: true, firstName: true, lastName: true, email: true } },
-        requisition: {
-          select: {
-            id: true,
-            title: true,
-            requisitionCode: true,
-            companyId: true,
-            minSalary: true,
-            maxSalary: true,
-            expectedCost: true,
+    const application = this.candidatesService
+      ? await this.candidatesService.getApplicationForOffer(dto.applicationId, actor)
+      : await this.prisma.jobApplication.findUnique({
+          where: { id: dto.applicationId },
+          include: {
+            candidate: { select: { id: true, firstName: true, lastName: true, email: true } },
+            requisition: {
+              select: {
+                id: true,
+                title: true,
+                requisitionCode: true,
+                companyId: true,
+                minSalary: true,
+                maxSalary: true,
+                expectedCost: true,
+              },
+            },
           },
-        },
-      },
-    });
+        });
 
     if (!application) {
       throw new NotFoundException('Application not found');
@@ -111,6 +142,11 @@ export class OffersService {
     );
     this.validateExpectedBudget(application.requisition.expectedCost, dto.ctc);
 
+    const salaryStructureId = await this.resolveSalaryStructureId(
+      application.requisition.companyId,
+      dto.salaryStructureId
+    );
+
     const revision = {
       version: 1,
       createdAt: new Date().toISOString(),
@@ -122,11 +158,12 @@ export class OffersService {
         variables: dto.variables,
         bonus: dto.bonus,
         validUntil: dto.validUntil,
+        salaryStructureId,
       },
     };
 
-    const [offer] = await this.prisma.$transaction([
-      this.prisma.offer.create({
+    const offer = await this.prisma.$transaction(async tx => {
+      const created = await tx.offer.create({
         data: {
           applicationId: dto.applicationId,
           designation: dto.designation,
@@ -144,25 +181,24 @@ export class OffersService {
           documentsRequired: this.toJsonValue(dto.documentsRequired || []),
           revisions: this.toJsonValue([revision]),
           eSignatureProvider: dto.eSignatureProvider,
+          salaryStructureId,
           workflow: this.toJsonValue(this.createDefaultWorkflow()),
         },
-        include: {
-          application: {
-            include: {
-              candidate: { select: { id: true, firstName: true, lastName: true, email: true } },
-              requisition: { select: { id: true, title: true, requisitionCode: true } },
-            },
+        include: OFFER_DETAIL_INCLUDE,
+      });
+      if (this.candidatesService) {
+        await this.candidatesService.markApplicationOffered(tx, dto.applicationId);
+      } else {
+        await tx.jobApplication.update({
+          where: { id: dto.applicationId },
+          data: {
+            stage: ApplicationStage.OFFER,
+            status: ApplicationStatus.ACTIVE,
           },
-        },
-      }),
-      this.prisma.jobApplication.update({
-        where: { id: dto.applicationId },
-        data: {
-          stage: ApplicationStage.OFFER,
-          status: ApplicationStatus.ACTIVE,
-        },
-      }),
-    ]);
+        });
+      }
+      return created;
+    });
 
     return offer;
   }
@@ -184,14 +220,7 @@ export class OffersService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: {
-          application: {
-            include: {
-              candidate: { select: { id: true, firstName: true, lastName: true, email: true } },
-              requisition: { select: { id: true, title: true, requisitionCode: true } },
-            },
-          },
-        },
+        include: OFFER_DETAIL_INCLUDE,
       }),
       this.prisma.offer.count({ where }),
     ]);
@@ -199,18 +228,18 @@ export class OffersService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  async listSalaryStructures(actor?: AuthenticatedUser) {
+    const companyId = resolveTenantScopeCompanyId(actor);
+    if (!companyId) {
+      throw new BadRequestException('Company context is required');
+    }
+    return this.salaryStructuresService.findAllStructures(companyId);
+  }
+
   async findOne(id: string, actor?: AuthenticatedUser) {
     const offer = await this.prisma.offer.findUnique({
       where: { id },
-      include: {
-        application: {
-          include: {
-            candidate: true,
-            requisition: true,
-          },
-        },
-        approver: { select: { id: true, firstName: true, lastName: true } },
-      },
+      include: OFFER_DETAIL_INCLUDE,
     });
 
     if (!offer) {
@@ -299,6 +328,14 @@ export class OffersService {
       this.validateExpectedBudget(offer.application.requisition.expectedCost, dto.ctc);
     }
 
+    const salaryStructureId =
+      dto.salaryStructureId !== undefined
+        ? await this.resolveSalaryStructureId(
+            offer.application.requisition.companyId,
+            dto.salaryStructureId
+          )
+        : undefined;
+
     const revisions = this.toArray(offer.revisions);
     revisions.push({
       version: revisions.length + 1,
@@ -314,6 +351,7 @@ export class OffersService {
         variables: dto.variables,
         bonus: dto.bonus,
         validUntil: dto.validUntil,
+        salaryStructureId: dto.salaryStructureId,
       },
     });
 
@@ -330,6 +368,7 @@ export class OffersService {
         templateVariables: this.toJsonValue(dto.templateVariables),
         documentsRequired: this.toJsonValue(dto.documentsRequired),
         eSignatureProvider: dto.eSignatureProvider,
+        salaryStructureId,
         revisions: this.toJsonValue(revisions),
       },
     });
@@ -438,6 +477,15 @@ export class OffersService {
       throw new BadRequestException('Offer validity has already expired');
     }
 
+    // One conditional update: a second release loses when the row is no longer APPROVED.
+    const released = await this.prisma.offer.updateMany({
+      where: { id, status: OfferStatus.APPROVED },
+      data: { status: OfferStatus.SENT },
+    });
+    if (released.count !== 1) {
+      throw new BadRequestException('Offer must be approved before sending');
+    }
+
     const templateVariables = this.toObject(offer.templateVariables);
     const revisionCount = this.toArray(offer.revisions).length || 1;
     const letterUrl = offer.letterUrl || (await this.generateOfferLetterUrl(offer, revisionCount));
@@ -447,7 +495,6 @@ export class OffersService {
     const updated = await this.prisma.offer.update({
       where: { id },
       data: {
-        status: OfferStatus.SENT,
         letterUrl,
         templateVariables: this.toJsonValue({
           ...templateVariables,
@@ -459,7 +506,14 @@ export class OffersService {
       },
     });
 
-    await this.sendOfferNotification(
+    const joiningDate = offer.joiningDate.toISOString().slice(0, 10);
+    const letterPdf = await this.buildOfferLetterPdf({
+      candidateName,
+      jobTitle: offer.application.requisition.title,
+      joiningDate,
+      designation: offer.designation,
+    });
+    const emailNotification = await this.sendOfferNotification(
       offer.application.candidate.email,
       `Offer released: ${offer.application.requisition.title}`,
       [
@@ -467,18 +521,30 @@ export class OffersService {
         '',
         `Your offer for ${offer.application.requisition.title} has been released.`,
         `Offer reference: ${offer.id}`,
-        `Letter: ${letterUrl}`,
+        `Joining date: ${joiningDate}`,
         offer.validUntil ? `Expiry: ${offer.validUntil.toISOString().split('T')[0]}` : '',
       ]
         .filter(Boolean)
-        .join('\n')
+        .join('\n'),
+      {
+        template: 'offer-released',
+        variables: { candidateName, jobTitle: offer.application.requisition.title, joiningDate },
+        pdf: letterPdf,
+        companyId: offer.application.requisition.companyId,
+        offerId: offer.id,
+      }
     );
 
-    return updated;
+    return { ...updated, emailNotification };
   }
 
   async accept(id: string, actor?: AuthenticatedUser) {
     const offer = await this.findOne(id, actor);
+
+    if (offer.status === OfferStatus.ACCEPTED) {
+      await this.convertAcceptedOfferToEmployee(id, actor);
+      return this.findOne(id, actor);
+    }
 
     if (offer.status !== OfferStatus.SENT) {
       throw new BadRequestException('Offer is not in sent status');
@@ -555,18 +621,45 @@ export class OffersService {
       }
     });
 
-    await this.sendOfferNotification(
+    await this.convertAcceptedOfferToEmployee(id, actor);
+
+    const hired = await this.findOne(id, actor);
+    const employeeCode = hired.hiredEmployee?.employeeCode;
+
+    const acceptedName = `${offer.application.candidate.firstName} ${offer.application.candidate.lastName}`.trim();
+    const acceptedJoining = offer.joiningDate.toISOString().slice(0, 10);
+    const acceptedPdf = await this.buildOfferLetterPdf({
+      candidateName: acceptedName,
+      jobTitle: offer.application.requisition.title,
+      joiningDate: acceptedJoining,
+      designation: offer.designation,
+    });
+    const emailNotification = await this.sendOfferNotification(
       offer.application.candidate.email,
       `Offer accepted: ${offer.application.requisition.title}`,
       [
-        `Hello ${offer.application.candidate.firstName} ${offer.application.candidate.lastName},`,
+        `Hello ${acceptedName},`,
         '',
         'Your offer acceptance has been recorded.',
-        'Background verification has been initiated.',
-      ].join('\n')
+        employeeCode ? `Employee code: ${employeeCode}` : '',
+        'Background verification has been initiated and onboarding has been started.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      {
+        template: 'offer-accepted',
+        variables: {
+          candidateName: acceptedName,
+          jobTitle: offer.application.requisition.title,
+          joiningDate: acceptedJoining,
+        },
+        pdf: acceptedPdf,
+        companyId: offer.application.requisition.companyId,
+        offerId: offer.id,
+      }
     );
 
-    return this.findOne(id, actor);
+    return { ...hired, emailNotification };
   }
 
   async reject(
@@ -1092,16 +1185,110 @@ export class OffersService {
     return value as Prisma.InputJsonValue;
   }
 
-  private async sendOfferNotification(email: string | null, subject: string, message: string) {
+  private async sendOfferNotification(
+    email: string | null,
+    subject: string,
+    message: string,
+    options?: {
+      template?: string;
+      variables?: Record<string, unknown>;
+      pdf?: Buffer;
+      companyId?: string;
+      offerId?: string;
+    }
+  ) {
     if (!email) {
-      return;
+      return { sent: false, failed: false };
     }
 
-    await this.notificationsService.sendSystemNotification({
+    const result = await this.notificationsService.sendSystemNotification({
       subject,
       message,
       emailRecipients: [email],
+      companyId: options?.companyId,
+      ...(options?.template
+        ? { emailTemplate: options.template, templateVariables: options.variables || {} }
+        : {}),
+      ...(options?.pdf
+        ? {
+            attachments: [
+              {
+                filename: 'offer-letter.pdf',
+                content: options.pdf,
+                contentType: 'application/pdf',
+              },
+            ],
+          }
+        : {}),
+      ...(options?.offerId
+        ? {
+            trace: {
+              event: options.template || 'offer-notification',
+              entityType: 'offer',
+              entityId: options.offerId,
+              companyId: options.companyId,
+            },
+          }
+        : {}),
     });
+    const sent = Number(result?.emailSent || 0) > 0;
+    const failed = Array.isArray(result?.errors)
+      ? result.errors.some(entry => String(entry).startsWith('EMAIL'))
+      : !sent;
+    return { sent, failed };
+  }
+
+  async rebuildOfferLetterAttachment(offerId: string) {
+    const offer = await this.prisma.offer.findUnique({
+      where: { id: offerId },
+      include: {
+        application: {
+          include: {
+            candidate: { select: { firstName: true, lastName: true } },
+            requisition: { select: { title: true } },
+          },
+        },
+      },
+    });
+    if (!offer?.application?.candidate || !offer.application.requisition || !offer.joiningDate) {
+      return null;
+    }
+    const candidateName =
+      `${offer.application.candidate.firstName} ${offer.application.candidate.lastName}`.trim();
+    const content = await this.buildOfferLetterPdf({
+      candidateName,
+      jobTitle: offer.application.requisition.title,
+      joiningDate: offer.joiningDate.toISOString().slice(0, 10),
+      designation: offer.designation,
+    });
+    return {
+      filename: 'offer-letter.pdf',
+      content,
+      contentType: 'application/pdf',
+    };
+  }
+
+  private buildOfferLetterPdf(input: {
+    candidateName: string;
+    jobTitle: string;
+    joiningDate: string;
+    designation: string;
+  }): Promise<Buffer> {
+    const doc = new PDFDocument({ margin: 48, size: 'A4' });
+    const chunks: Buffer[] = [];
+    doc.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+    const done = new Promise<Buffer>((resolve, reject) => {
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    doc.fontSize(18).text('Offer letter');
+    doc.moveDown();
+    doc.fontSize(12).text(`Candidate: ${input.candidateName}`);
+    doc.text(`Position: ${input.jobTitle}`);
+    doc.text(`Designation: ${input.designation}`);
+    doc.text(`Joining date: ${input.joiningDate}`);
+    doc.end();
+    return done;
   }
 
   private async generateOfferLetterUrl(
@@ -1241,5 +1428,181 @@ export class OffersService {
     }
 
     return headers;
+  }
+
+  private asUuid(value?: string | null): string | undefined {
+    const trimmed = String(value || '').trim();
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      trimmed
+    )
+      ? trimmed
+      : undefined;
+  }
+
+  private async resolveSalaryStructureId(
+    companyId: string,
+    requestedId?: string | null
+  ): Promise<string | null> {
+    if (requestedId) {
+      const structure = await this.prisma.salaryStructure.findFirst({
+        where: { id: requestedId, companyId, isActive: true },
+        select: { id: true },
+      });
+      if (!structure) {
+        throw new BadRequestException('Salary structure is not available for this company');
+      }
+      return structure.id;
+    }
+
+    const fallback = await this.prisma.salaryStructure.findFirst({
+      where: { companyId, isActive: true },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true },
+    });
+    return fallback?.id ?? null;
+  }
+
+  private async convertAcceptedOfferToEmployee(offerId: string, actor?: AuthenticatedUser) {
+    const offer = await this.findOne(offerId, actor);
+    if (offer.hiredEmployeeId) {
+      await this.ensureOnboardingStarted(offer.hiredEmployeeId, offer.joiningDate, actor);
+      return;
+    }
+
+    const companyId = offer.application.requisition.companyId;
+    const candidate = offer.application.candidate;
+    const email = String(candidate.email || '')
+      .trim()
+      .toLowerCase();
+
+    const existingEmployee = email
+      ? await this.prisma.employee.findFirst({
+          where: {
+            companyId,
+            OR: [{ workEmail: email }, { personalEmail: email }],
+          },
+          select: { id: true },
+        })
+      : null;
+
+    const designation = await this.prisma.designation.findFirst({
+      where: {
+        companyId,
+        isActive: true,
+        deletedAt: null,
+        name: { equals: offer.designation, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+
+    let employee = existingEmployee;
+    if (!employee) {
+      const gender =
+        candidate.gender && Object.values(Gender).includes(candidate.gender as Gender)
+          ? (candidate.gender as Gender)
+          : undefined;
+      try {
+        employee = await this.employeesService.create({
+          companyId,
+          firstName: candidate.firstName,
+          lastName: candidate.lastName || candidate.firstName,
+          personalEmail: email || undefined,
+          workEmail: email || undefined,
+          mobilePersonal: candidate.phone || undefined,
+          gender,
+          departmentId: offer.departmentId,
+          locationId: offer.locationId,
+          designationId: designation?.id,
+          reportingManagerId: this.asUuid(offer.application.requisition.requesterId),
+          dateOfJoining: new Date(offer.joiningDate).toISOString().split('T')[0],
+          employmentStatus: EmploymentStatus.PROBATION,
+          createUserAccount: false,
+        });
+      } catch (error) {
+        if (!(error instanceof ConflictException) || !email) {
+          throw error;
+        }
+        employee = await this.prisma.employee.findFirst({
+          where: {
+            companyId,
+            OR: [{ workEmail: email }, { personalEmail: email }],
+          },
+          select: { id: true },
+        });
+        if (!employee) {
+          throw error;
+        }
+      }
+    }
+
+    await this.prisma.offer.update({
+      where: { id: offer.id },
+      data: { hiredEmployeeId: employee.id },
+    });
+
+    const structureId = await this.resolveSalaryStructureId(companyId, offer.salaryStructureId);
+    if (structureId) {
+      try {
+        const monthlyGross = Number(offer.ctc || 0) / 12;
+        const breakdown = await this.salaryStructuresService.calculateSalaryBreakdown(
+          monthlyGross,
+          structureId
+        );
+        await this.salaryStructuresService.assignSalary(
+          {
+            employeeId: employee.id,
+            structureId,
+            annualCTC: Number(offer.ctc || 0),
+            monthlyGross,
+            revisionReason: `Offer ${offer.id} accepted`,
+            effectiveFrom: new Date(offer.joiningDate).toISOString().split('T')[0],
+            components: breakdown.map(item => ({
+              componentId: item.componentId,
+              monthlyAmount: item.monthly,
+              annualAmount: item.annual,
+            })),
+          },
+          companyId
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Salary assignment failed for offer ${offer.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        );
+      }
+    }
+
+    await this.ensureOnboardingStarted(employee.id, new Date(offer.joiningDate), actor);
+  }
+
+  private async ensureOnboardingStarted(
+    employeeId: string,
+    joiningDate: Date,
+    actor?: AuthenticatedUser
+  ) {
+    try {
+      await this.onboardingService.startOnboarding(
+        {
+          employeeId,
+          startDate: joiningDate.toISOString().split('T')[0],
+        },
+        {
+          companyId: resolveTenantScopeCompanyId(actor) || undefined,
+          employeeId: actor?.employee?.id,
+          roleCode: actor?.role?.code || actor?.role?.name,
+          isSuperAdmin: actor?.isSuperAdmin === true,
+        }
+      );
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        return;
+      }
+      this.logger.warn(
+        `Onboarding start failed for employee ${employeeId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
   }
 }

@@ -1740,6 +1740,8 @@ export class CommunicationHubService {
       pushRecipients,
       companyId: announcement.companyId,
       channels: ['EMAIL', 'SMS', 'PUSH'],
+      // General announcement: Bcc batches keep the audience hidden from each other.
+      deliveryMode: 'BULK',
       context: {
         announcementId: announcement.id,
         type: announcement.type,

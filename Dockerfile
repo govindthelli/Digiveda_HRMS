@@ -28,10 +28,10 @@ FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d
 ARG DUMB_INIT_VERSION
 ARG CA_CERTIFICATES_VERSION
 
-COPY .tools/corepack/pnpm-8.14.0.tgz /tmp/corepack-pnpm.tgz
-RUN corepack enable \
-    && corepack install -g /tmp/corepack-pnpm.tgz \
-    && rm /tmp/corepack-pnpm.tgz
+# pnpm is provisioned by corepack, which resolves the exact version from the
+# `packageManager` field in package.json.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
 
 WORKDIR /app
 
@@ -114,6 +114,9 @@ RUN python3 -m venv /opt/ocr-venv \
     && rm /tmp/requirements-ocr.txt
 
 # Built app + prod-only node_modules (with the generated Prisma client) + prisma + scripts.
+# dist includes src/modules/job-postings/fonts (Noto Sans, Noto Sans Devanagari, OFL).
+# scripts/build.cjs copies those files after nest build. The PDF resolves them
+# next to the compiled module, so this image does not need a second font copy.
 COPY --chown=nestjs:nodejs --from=builder /app/dist ./dist
 COPY --chown=nestjs:nodejs --from=builder /app/node_modules ./node_modules
 COPY --chown=nestjs:nodejs --from=builder /app/scripts ./scripts

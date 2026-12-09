@@ -541,10 +541,9 @@ export abstract class PayrollSharedService {
             code: 'PT_SLAB_MISSING',
             message: `Professional tax slab missing for state ${employee.location?.state ?? 'DEFAULT'}`,
           });
-          professionalTax = 0;
-        } else {
-          professionalTax = ptResolution.tax;
+          continue;
         }
+        professionalTax = ptResolution.tax;
       }
       const lwf =
         isOffCycle || isCustomRegime

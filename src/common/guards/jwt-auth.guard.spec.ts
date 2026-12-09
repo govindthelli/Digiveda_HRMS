@@ -1,4 +1,4 @@
-import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
@@ -60,6 +60,31 @@ describe('JwtAuthGuard', () => {
 
     return { context, request };
   }
+
+  it('keeps a public route open when the bearer token is invalid', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(true);
+    const parent = Object.getPrototypeOf(JwtAuthGuard.prototype);
+    const spy = jest.spyOn(parent, 'canActivate').mockImplementation(() => {
+      throw new UnauthorizedException();
+    });
+    const { context, request } = createContext({ authorization: 'Bearer not-a-jwt' });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.user).toBeUndefined();
+    spy.mockRestore();
+  });
+
+  it('returns 401 for a protected route when the bearer token is invalid', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(false);
+    const parent = Object.getPrototypeOf(JwtAuthGuard.prototype);
+    const spy = jest.spyOn(parent, 'canActivate').mockImplementation(() => {
+      throw new UnauthorizedException();
+    });
+    const { context } = createContext({ authorization: 'Bearer not-a-jwt' });
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+    spy.mockRestore();
+  });
 
   it('allows public routes without calling parent auth guard', async () => {
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue(true);

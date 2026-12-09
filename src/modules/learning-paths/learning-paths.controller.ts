@@ -16,9 +16,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { LearningPathsService } from './learning-paths.service';
 import { CreateLearningPathDto, UpdateLearningPathDto, AddPathCourseDto } from './dto';
-
-const LEARNING_ADMIN_ROLES = ['MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN'];
-const LEARNER_ROLES = ['EMPLOYEE', ...LEARNING_ADMIN_ROLES];
+import { LEARNER_ROLES, LEARNING_ADMIN_ROLES } from '../../common/constants/learning-roles';
 
 @ApiTags('Learning Paths')
 @ApiBearerAuth('JWT-auth')

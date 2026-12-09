@@ -2,25 +2,31 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
+  Header,
   Param,
   Patch,
   Post,
   Query,
+  StreamableFile,
   Request,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '@common/interfaces/authenticated-request.interface';
 import type { Request as ExpressRequest } from 'express';
-import { CurrentUser, Roles } from '../../common/decorators';
+import { CurrentUser, RequirePermission, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { getRequestIpAddress } from '../../common/utils/request-ip.util';
 import { JobPostingsService } from './job-postings.service';
 import {
+  AutoCloseJobPostingsDto,
+  RunAutoCloseDto,
   BulkBoardSyncDto,
+  BulkDeleteJobPostingsDto,
   CareerPortalApplicationDto,
   CreateJobPostingDto,
   FilterJobPostingsDto,
@@ -38,6 +44,15 @@ import {
 @Controller('job-postings')
 export class JobPostingsController {
   constructor(private readonly jobPostingsService: JobPostingsService) {}
+
+  private canReadConfidential(user: AuthenticatedUser | null | undefined) {
+    if (!user) return false;
+    if (user.isSuperAdmin === true) return true;
+    const permissions = (user as { permissions?: unknown }).permissions;
+    return (
+      Array.isArray(permissions) && permissions.includes('recruitment.job_posting.read_confidential')
+    );
+  }
 
   private resolveCompanyId(
     requestedCompanyId: string | undefined,
@@ -85,6 +100,7 @@ export class JobPostingsController {
 
     return {
       employeeId: user?.employee?.id as string | undefined,
+      userId: user?.id,
       companyId: this.resolveCompanyId(requestedCompanyId, user),
       isSuperAdmin: this.isSuperAdmin(user),
       roleCode: role?.code ?? role?.name ?? null,
@@ -103,6 +119,7 @@ export class JobPostingsController {
   }
 
   @Post()
+  @RequirePermission('recruitment.job.read')
   @ApiOperation({ summary: 'Create job posting from approved requisition' })
   create(@Body() dto: CreateJobPostingDto, @CurrentUser() user: AuthenticatedUser | null) {
     const companyId = this.resolveCompanyId(dto.companyId, user);
@@ -117,6 +134,7 @@ export class JobPostingsController {
   }
 
   @Get()
+  @RequirePermission('recruitment.job.read')
   @ApiOperation({ summary: 'List job postings' })
   findAll(@Query() filters: FilterJobPostingsDto, @CurrentUser() user: AuthenticatedUser | null) {
     const companyId = this.resolveCompanyId(filters.companyId, user);
@@ -129,6 +147,43 @@ export class JobPostingsController {
     );
   }
 
+  @Get('auto-close')
+  @RequirePermission('recruitment.job.read')
+  @ApiOperation({ summary: 'Read the company auto-close setting. Default is off.' })
+  getAutoClose(@CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.getAutoClose(this.toActorContext(user));
+  }
+
+  @Patch('auto-close')
+  @RequirePermission('admin-config:update')
+  @ApiOperation({ summary: 'Turn auto-close on due date on or off for this company' })
+  setAutoClose(@Body() dto: AutoCloseJobPostingsDto, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.setAutoClose(this.toActorContext(user), dto.enabled);
+  }
+
+  @Post('auto-close/run')
+  @RequirePermission('admin-config:update')
+  @ApiOperation({ summary: 'Dev runner. Requires ENABLE_DEV_RUNNERS=true and admin-config:update.' })
+  runAutoClose(@Body() dto: RunAutoCloseDto, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.runDevAutoClose(this.toActorContext(user), dto.now);
+  }
+
+  @Post('bulk-delete')
+  @RequirePermission('recruitment.job_posting.delete')
+  @ApiOperation({ summary: 'Soft-delete job postings. Applications stay on the requisition.' })
+  bulkDelete(@Body() dto: BulkDeleteJobPostingsDto, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.softDeleteMany(dto.ids, this.toActorContext(user));
+  }
+
+  @Get('internal')
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'ADMIN', 'SUPER_ADMIN')
+  @RequirePermission('recruitment.job.internal.read')
+  @ApiOperation({ summary: 'Published jobs open to employees' })
+  listInternal(@CurrentUser() user: AuthenticatedUser | null) {
+    const companyId = this.resolveCompanyId(undefined, user);
+    return this.jobPostingsService.listInternal(companyId, this.canReadConfidential(user));
+  }
+
   @Get('public/listings')
   @Public()
   @ApiOperation({ summary: 'Public career portal listings' })
@@ -136,12 +191,17 @@ export class JobPostingsController {
   getPublicListings(
     @Query('companyId') companyId?: string,
     @Query('take') take?: string,
-    @Query('skip') skip?: string
+    @Query('skip') skip?: string,
+    @CurrentUser() user?: AuthenticatedUser | null
   ) {
-    return this.jobPostingsService.getPublicListings(companyId, {
-      take: this.parsePaginationParam(take),
-      skip: this.parsePaginationParam(skip),
-    });
+    return this.jobPostingsService.getPublicListings(
+      companyId,
+      {
+        take: this.parsePaginationParam(take),
+        skip: this.parsePaginationParam(skip),
+      },
+      this.canReadConfidential(user)
+    );
   }
 
   private parsePaginationParam(value: string | undefined): number | undefined {
@@ -152,8 +212,11 @@ export class JobPostingsController {
   @Get('public/:slug')
   @Public()
   @ApiOperation({ summary: 'Public career portal job detail by slug' })
-  getPublicListingBySlug(@Param('slug') slug: string) {
-    return this.jobPostingsService.getPublicListingBySlug(slug);
+  getPublicListingBySlug(
+    @Param('slug') slug: string,
+    @CurrentUser() user?: AuthenticatedUser | null
+  ) {
+    return this.jobPostingsService.getPublicListingBySlug(slug, this.canReadConfidential(user));
   }
 
   @Post('public/:slug/apply')
@@ -169,15 +232,21 @@ export class JobPostingsController {
   applyFromCareerPortal(
     @Param('slug') slug: string,
     @Body() dto: CareerPortalApplicationDto,
-    @Request() request: ExpressRequest
+    @Request() request: ExpressRequest,
+    @CurrentUser() user?: AuthenticatedUser | null
   ) {
-    return this.jobPostingsService.applyFromCareerPortal(slug, dto, {
-      ipAddress: getRequestIpAddress(request),
-      userAgent:
-        typeof request.headers['user-agent'] === 'string'
-          ? request.headers['user-agent']
-          : undefined,
-    });
+    return this.jobPostingsService.applyFromCareerPortal(
+      slug,
+      dto,
+      {
+        ipAddress: getRequestIpAddress(request),
+        userAgent:
+          typeof request.headers['user-agent'] === 'string'
+            ? request.headers['user-agent']
+            : undefined,
+      },
+      this.canReadConfidential(user)
+    );
   }
 
   @Get('public/applications/verify')
@@ -247,6 +316,50 @@ export class JobPostingsController {
   @ApiOperation({ summary: 'Archive job posting' })
   archive(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
     return this.jobPostingsService.archive(id, this.toActorContext(user));
+  }
+
+  @Post(':id/close')
+  @RequirePermission('recruitment.job.read')
+  @ApiOperation({ summary: 'Close a posting, hide it from careers and Open jobs, and queue portal CLOSE for sent rows' })
+  close(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.close(id, this.toActorContext(user));
+  }
+
+  @Post(':id/duplicate')
+  @RequirePermission('recruitment.job.read')
+  @ApiOperation({ summary: 'Copy a closed posting into a new draft. Portal selections are not copied.' })
+  duplicate(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.duplicate(id, this.toActorContext(user));
+  }
+
+  @Delete(':id')
+  @RequirePermission('recruitment.job_posting.delete')
+  @ApiOperation({ summary: 'Soft-delete a job posting after it is closed' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.softDelete(id, this.toActorContext(user));
+  }
+
+  @Get(':id/activity')
+  @RequirePermission('recruitment.job.read')
+  @ApiOperation({ summary: 'Audit trail and portal events for a posting' })
+  activity(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
+    return this.jobPostingsService.activity(id, this.toActorContext(user));
+  }
+
+  @Get(':id/description.pdf')
+  @RequirePermission('recruitment.job.read')
+  @Header('Content-Type', 'application/pdf')
+  @ApiOperation({ summary: 'Download the job description as a PDF' })
+  async descriptionPdf(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
+    const file = await this.jobPostingsService.renderDescriptionPdf(
+      id,
+      this.toActorContext(user),
+      this.canReadConfidential(user)
+    );
+    return new StreamableFile(file.buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${file.filename}"`,
+    });
   }
 
   @Post(':id/sync-board')

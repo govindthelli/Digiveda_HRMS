@@ -32,6 +32,7 @@ describe('AttendanceService', () => {
       attendanceAlert: {
         create: jest.fn(),
         findMany: jest.fn(),
+        findFirst: jest.fn(),
       },
       attendanceExportTemplate: {
         findFirst: jest.fn(),
@@ -42,6 +43,7 @@ describe('AttendanceService', () => {
     prisma.biometricDevice.findFirst.mockResolvedValue(null);
     prisma.attendanceAlert.create.mockResolvedValue({ id: 'alert-1' });
     prisma.attendanceAlert.findMany.mockResolvedValue([]);
+    prisma.attendanceAlert.findFirst.mockResolvedValue(null);
     prisma.attendanceExportTemplate.findFirst.mockResolvedValue(null);
 
     shiftsService = {
@@ -63,9 +65,12 @@ describe('AttendanceService', () => {
 
     prisma.location.findUnique.mockResolvedValue({
       id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
       latitude: 12.9,
       longitude: 77.5,
       radiusMeters: 100,
+      geoFenceEnabled: true,
     });
     const result = await service.verifyGeoFence(12.9, 77.5, 'loc-1');
     expect(result.isWithinFence).toBe(true);
@@ -100,9 +105,12 @@ describe('AttendanceService', () => {
     });
     prisma.location.findUnique.mockResolvedValue({
       id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
       latitude: 12.9,
       longitude: 77.5,
       radiusMeters: 1,
+      geoFenceEnabled: true,
     });
 
     await expect(
@@ -114,19 +122,37 @@ describe('AttendanceService', () => {
       } as any)
     ).rejects.toBeInstanceOf(BadRequestException);
 
-    await expect(
-      service.checkIn({
-        employeeId: 'emp-1',
-        isMockLocation: true,
-      } as any)
-    ).rejects.toBeInstanceOf(BadRequestException);
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: 12.9,
+      longitude: 77.5,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
 
     await expect(
       service.checkIn({
         employeeId: 'emp-1',
+        locationId: 'loc-1',
+        latitude: 12.9,
+        longitude: 77.5,
+        locationAccuracyMeters: 10,
+        isMockLocation: true,
+      } as any)
+    ).rejects.toMatchObject({ message: expect.stringMatching(/Mock location/i) });
+
+    await expect(
+      service.checkIn({
+        employeeId: 'emp-1',
+        locationId: 'loc-1',
+        latitude: 12.9,
+        longitude: 77.5,
+        locationAccuracyMeters: 10,
         isVpnDetected: true,
       } as any)
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({ message: expect.stringMatching(/VPN/i) });
   });
 
   it('should allow re-check-in after a completed same-day session', async () => {
@@ -147,9 +173,23 @@ describe('AttendanceService', () => {
     shiftsService.getEmployeeCurrentShift.mockResolvedValue(null);
     prisma.attendance.upsert.mockResolvedValue({ id: 'att-1' });
 
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: 12.9,
+      longitude: 77.5,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
+
     const result = await service.checkIn({
       employeeId: 'emp-1',
       method: 'GPS',
+      locationId: 'loc-1',
+      latitude: 12.9,
+      longitude: 77.5,
+      locationAccuracyMeters: 10,
     } as any);
 
     expect(result.success).toBe(true);
@@ -179,10 +219,24 @@ describe('AttendanceService', () => {
     });
     prisma.attendance.upsert.mockResolvedValue({ id: 'att-1' });
 
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: 12.9,
+      longitude: 77.5,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
+
     const result = await service.checkIn({
       employeeId: 'emp-1',
       method: 'GPS',
       deviceId: 'device-1',
+      locationId: 'loc-1',
+      latitude: 12.9,
+      longitude: 77.5,
+      locationAccuracyMeters: 10,
     } as any);
 
     expect(result.success).toBe(true);
@@ -268,9 +322,29 @@ describe('AttendanceService', () => {
     });
     prisma.attendance.update.mockResolvedValue({ id: 'att-1' });
 
+    prisma.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      location: { id: 'loc-1', timezone: 'Asia/Kolkata' },
+      company: { timezone: 'Asia/Kolkata' },
+    });
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: 12.9,
+      longitude: 77.5,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
+
     const result = await service.checkOut({
       employeeId: 'emp-1',
       method: 'GPS',
+      locationId: 'loc-1',
+      latitude: 12.9,
+      longitude: 77.5,
+      locationAccuracyMeters: 10,
     } as any);
 
     expect(result.success).toBe(true);
@@ -399,5 +473,132 @@ describe('AttendanceService', () => {
         }),
       })
     );
+  });
+
+  it('rejects GPS check-in when coordinates are omitted under strict setup', async () => {
+    prisma.attendance.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      departmentId: null,
+      gradeId: null,
+      location: { id: 'loc-1' },
+    });
+
+    await expect(
+      service.checkIn({
+        employeeId: 'emp-1',
+        method: 'GPS',
+      } as any)
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/GPS coordinates are required/i),
+    });
+  });
+
+  it('rejects a punch against an unconfigured office and flags HR', async () => {
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: null,
+      longitude: null,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
+
+    await expect(service.verifyGeoFence(12.9, 77.5, 'loc-1')).rejects.toMatchObject({
+      message: expect.stringMatching(/not geo-configured/i),
+    });
+    expect(prisma.attendanceAlert.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          alertType: 'GEO_FENCE_UNCONFIGURED',
+          companyId: 'company-1',
+        }),
+      })
+    );
+  });
+
+  it('skips distance checks only when geo-fence is explicitly disabled', async () => {
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: null,
+      longitude: null,
+      radiusMeters: 100,
+      geoFenceEnabled: false,
+    });
+
+    const result = await service.verifyGeoFence(12.9, 77.5, 'loc-1');
+    expect(result.isWithinFence).toBe(true);
+    expect(prisma.attendanceAlert.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects selfie-required punches without a photo', async () => {
+    prisma.attendance.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      departmentId: null,
+      gradeId: null,
+      location: { id: 'loc-1' },
+    });
+    prisma.attendancePolicy.findUnique.mockResolvedValue({ requireSelfieOnPunch: true });
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: 12.9,
+      longitude: 77.5,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
+
+    await expect(
+      service.checkIn({
+        employeeId: 'emp-1',
+        method: 'GPS',
+        locationId: 'loc-1',
+        latitude: 12.9,
+        longitude: 77.5,
+        locationAccuracyMeters: 10,
+      } as any)
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/selfie is required/i),
+    });
+  });
+
+  it('rejects GPS punches with accuracy worse than the allowed threshold', async () => {
+    prisma.attendance.findUnique.mockResolvedValue(null);
+    prisma.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      departmentId: null,
+      gradeId: null,
+      location: { id: 'loc-1' },
+    });
+    prisma.location.findUnique.mockResolvedValue({
+      id: 'loc-1',
+      companyId: 'company-1',
+      name: 'TEST_ONLY_Sample_Office',
+      latitude: 12.9,
+      longitude: 77.5,
+      radiusMeters: 100,
+      geoFenceEnabled: true,
+    });
+
+    await expect(
+      service.checkIn({
+        employeeId: 'emp-1',
+        method: 'GPS',
+        locationId: 'loc-1',
+        latitude: 12.9,
+        longitude: 77.5,
+        locationAccuracyMeters: 400,
+      } as any)
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Low location accuracy/i),
+    });
   });
 });
