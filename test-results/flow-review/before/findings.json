@@ -1,0 +1,274 @@
+[
+  {
+    "role": "hr",
+    "route": "/performance/goals",
+    "width": 360,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "hr_performance_goals-360.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/goals",
+    "width": 768,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "hr_performance_goals-768.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/goals",
+    "width": 1366,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "hr_performance_goals-1366.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/goals",
+    "width": 1920,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "hr_performance_goals-1920.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/my-goals",
+    "width": 360,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "hr_performance_my-goals-360.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/my-goals",
+    "width": 768,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "hr_performance_my-goals-768.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/my-goals",
+    "width": 1366,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "hr_performance_my-goals-1366.png"
+  },
+  {
+    "role": "hr",
+    "route": "/performance/my-goals",
+    "width": 1920,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "hr_performance_my-goals-1920.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/goals",
+    "width": 360,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "manager_performance_goals-360.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/goals",
+    "width": 768,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "manager_performance_goals-768.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/goals",
+    "width": 1366,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "manager_performance_goals-1366.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/goals",
+    "width": 1920,
+    "finalUrl": "/performance/goals",
+    "heading": "Goals Management",
+    "overflowPx": 0,
+    "textHits": {
+      "test-data": [
+        "live test"
+      ]
+    },
+    "screenshot": "manager_performance_goals-1920.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/my-goals",
+    "width": 360,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "manager_performance_my-goals-360.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/my-goals",
+    "width": 768,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "manager_performance_my-goals-768.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/my-goals",
+    "width": 1366,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "manager_performance_my-goals-1366.png"
+  },
+  {
+    "role": "manager",
+    "route": "/performance/my-goals",
+    "width": 1920,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "manager_performance_my-goals-1920.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/my-goals",
+    "width": 360,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_my-goals-360.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/my-goals",
+    "width": 768,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_my-goals-768.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/my-goals",
+    "width": 1366,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_my-goals-1366.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/my-goals",
+    "width": 1920,
+    "finalUrl": "/performance/my-goals",
+    "heading": "My Goals",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_my-goals-1920.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/goals",
+    "width": 360,
+    "finalUrl": "/dashboard",
+    "heading": "Welcome back, Imran!",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_goals-360.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/goals",
+    "width": 768,
+    "finalUrl": "/dashboard",
+    "heading": "Welcome back, Imran!",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_goals-768.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/goals",
+    "width": 1366,
+    "finalUrl": "/dashboard",
+    "heading": "Welcome back, Imran!",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_goals-1366.png"
+  },
+  {
+    "role": "employee",
+    "route": "/performance/goals",
+    "width": 1920,
+    "finalUrl": "/dashboard",
+    "heading": "Welcome back, Imran!",
+    "overflowPx": 0,
+    "textHits": {},
+    "screenshot": "employee_performance_goals-1920.png"
+  }
+]

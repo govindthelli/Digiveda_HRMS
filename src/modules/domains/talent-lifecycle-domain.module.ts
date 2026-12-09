@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ManpowerPlanningModule } from '../manpower-planning/manpower-planning.module';
 import { JobPostingsModule } from '../job-postings/job-postings.module';
-import { JobPortalsModule } from '../job-portals/job-portals.module';
 import { JobRequisitionsModule } from '../job-requisitions/job-requisitions.module';
 import { CandidatesModule } from '../candidates/candidates.module';
 import { JobApplicationsModule } from '../job-applications/job-applications.module';
@@ -41,7 +40,6 @@ import { SuccessionModule } from '../succession/succession.module';
   imports: [
     ManpowerPlanningModule,
     JobPostingsModule,
-    JobPortalsModule,
     JobRequisitionsModule,
     CandidatesModule,
     JobApplicationsModule,

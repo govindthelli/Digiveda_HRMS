@@ -23,7 +23,6 @@ describe('ProjectsService', () => {
     ),
     employee: {
       findFirst: jest.fn(),
-      findMany: jest.fn(),
       count: jest.fn(),
     },
     department: {
@@ -100,7 +99,6 @@ describe('ProjectsService', () => {
 
     service = module.get<ProjectsService>(ProjectsService);
     jest.clearAllMocks();
-    prismaMock.employee.findMany.mockResolvedValue([]);
   });
 
   it('findProjects should query by company id', async () => {
@@ -110,29 +108,6 @@ describe('ProjectsService', () => {
 
     expect(result).toEqual([]);
     expect(prismaMock.project.findMany).toHaveBeenCalled();
-  });
-
-  it('findProjects should limit employees to allocated or booked projects', async () => {
-    prismaMock.project.findMany.mockResolvedValue([]);
-
-    await service.findProjects('company-1', undefined, undefined, {
-      companyId: 'company-1',
-      employeeId: 'employee-1',
-      roleCode: 'EMPLOYEE',
-      isSuperAdmin: false,
-    });
-
-    expect(prismaMock.project.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          companyId: 'company-1',
-          OR: expect.arrayContaining([
-            { resourceAllocations: { some: { employeeId: 'employee-1' } } },
-            { timesheets: { some: { employeeId: 'employee-1' } } },
-          ]),
-        }),
-      })
-    );
   });
 
   it('findProjectById should throw NotFoundException when missing', async () => {
@@ -150,62 +125,6 @@ describe('ProjectsService', () => {
     expect(prismaMock.timesheetEntry.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ companyId: 'company-1' }),
-      })
-    );
-  });
-
-  it('findTimesheetEntries should scope managers to self and reportees', async () => {
-    prismaMock.employee.findMany.mockResolvedValue([{ id: 'employee-2' }]);
-    prismaMock.timesheetEntry.findMany.mockResolvedValue([]);
-
-    await service.findTimesheetEntries('company-1', undefined, undefined, undefined, {
-      companyId: 'company-1',
-      employeeId: 'manager-1',
-      roleCode: 'MANAGER',
-      isSuperAdmin: false,
-    });
-
-    expect(prismaMock.timesheetEntry.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          companyId: 'company-1',
-          employeeId: { in: ['manager-1', 'employee-2'] },
-        }),
-      })
-    );
-  });
-
-  it('findTimesheetEntries should reject a manager listing someone outside their team', async () => {
-    prismaMock.employee.findMany.mockResolvedValue([{ id: 'employee-2' }]);
-
-    await expect(
-      service.findTimesheetEntries('company-1', 'employee-9', undefined, undefined, {
-        companyId: 'company-1',
-        employeeId: 'manager-1',
-        roleCode: 'HR_MANAGER',
-        isSuperAdmin: false,
-      })
-    ).rejects.toThrow(ForbiddenException);
-  });
-
-  it('getDashboard should not count company-wide projects for an employee', async () => {
-    prismaMock.project.count.mockResolvedValueOnce(1).mockResolvedValueOnce(1);
-    prismaMock.timesheetEntry.aggregate.mockResolvedValue({ _sum: { hours: 8 } });
-    prismaMock.timesheetEntry.groupBy.mockResolvedValue([]);
-
-    await service.getDashboard('company-1', {
-      companyId: 'company-1',
-      employeeId: 'employee-1',
-      roleCode: 'EMPLOYEE',
-      isSuperAdmin: false,
-    });
-
-    expect(prismaMock.project.count).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          companyId: 'company-1',
-          OR: expect.any(Array),
-        }),
       })
     );
   });

@@ -3,19 +3,8 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma';
-import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
-import {
-  applyEmployeeIdScope,
-  AuthorizationService,
-} from '../../common/authorization/authorization.service';
-import { DomainEventsService } from '../notifications/domain-events.service';
-import {
-  goalScoreFromSnapshot,
-  redactUnpublishedResult,
-} from './performance-review-window';
 import { ReviewEvidenceStage, ReviewStatus, Prisma } from '@prisma/client';
 import {
   AddReviewEvidenceAttachmentDto,
@@ -26,16 +15,11 @@ import {
   FinalizeReviewDto,
   CalibrateReviewDto,
   ReviewAssessmentDto,
-  PublishReviewCycleDto,
 } from './dto';
 
 @Injectable()
 export class PerformanceReviewsService {
-  constructor(
-    private prisma: PrismaService,
-    @Optional() private readonly domainEvents?: DomainEventsService,
-    @Optional() private readonly authorization?: AuthorizationService
-  ) {}
+  constructor(private prisma: PrismaService) {}
 
   private requireEmployeeActor(actorEmployeeId?: string | null) {
     const normalized = String(actorEmployeeId || '').trim();
@@ -53,25 +37,6 @@ export class PerformanceReviewsService {
     if (review.employeeId !== employeeId) {
       throw new ForbiddenException('You can only access your own performance reviews');
     }
-  }
-
-  /**
-   * Employees may read their own review; assigned managers and HR/admin may read
-   * any in-tenant review. Call this on GET-by-id / evidence so opening those
-   * routes to EMPLOYEE does not become an IDOR.
-   */
-  assertCanReadReview(
-    review: { employeeId?: string | null; managerId?: string | null },
-    actor?: { employeeId?: string | null; isHrAdmin?: boolean }
-  ) {
-    if (actor?.isHrAdmin) {
-      return;
-    }
-    const employeeId = this.requireEmployeeActor(actor?.employeeId);
-    if (review.employeeId === employeeId || review.managerId === employeeId) {
-      return;
-    }
-    throw new ForbiddenException('You do not have access to this performance review');
   }
 
   private assertManagerOwnsReview(
@@ -137,130 +102,6 @@ export class PerformanceReviewsService {
     if (!actor || !reviewee || actor.companyId !== reviewee.companyId) {
       throw new ForbiddenException('You are not an eligible peer reviewer for this review');
     }
-  }
-
-  /** Closed cycles stay readable, but assessments and initiation stop. */
-  private assertCycleAcceptsChanges(review: {
-    reviewCycle?: { isActive?: boolean | null; isCompleted?: boolean | null } | null;
-  }) {
-    const cycle = review.reviewCycle;
-    if (!cycle) {
-      return;
-    }
-    if (cycle.isCompleted || cycle.isActive === false) {
-      throw new BadRequestException('This review cycle is closed');
-    }
-  }
-
-  private assertStageWindow(
-    review: { reviewCycle?: Record<string, unknown> | null },
-    stage: 'self' | 'manager' | 'calibration',
-    override?: { enabled?: boolean; reason?: string; isHr?: boolean }
-  ) {
-    if (override?.enabled) {
-      if (!override.isHr) {
-        throw new ForbiddenException('Only HR can override an assessment window');
-      }
-      if (!String(override.reason || '').trim()) {
-        throw new BadRequestException('A reason is required to override the assessment window');
-      }
-      return;
-    }
-    const cycle = review.reviewCycle || {};
-    const bounds =
-      stage === 'self'
-        ? [cycle.selfAssessmentStart, cycle.selfAssessmentEnd]
-        : stage === 'manager'
-          ? [cycle.managerAssessmentStart, cycle.managerAssessmentEnd]
-          : [cycle.calibrationStart, cycle.calibrationEnd];
-    const [start, end] = bounds;
-    if (!start || !end) {
-      return;
-    }
-    const now = Date.now();
-    const endAt = new Date(end as string | Date);
-    endAt.setHours(23, 59, 59, 999);
-    if (now < new Date(start as string | Date).getTime() || now > endAt.getTime()) {
-      throw new BadRequestException('This assessment window is closed');
-    }
-  }
-
-  private async emitReviewEvent(
-    review: { id: string; employeeId: string; managerId?: string | null; employee?: { companyId?: string | null } | null },
-    eventKey: string,
-    recipientEmployeeId?: string | null,
-    actorEmployeeId?: string | null
-  ) {
-    const companyId = review.employee?.companyId;
-    if (!this.domainEvents || !companyId || !recipientEmployeeId) return;
-    if (recipientEmployeeId === actorEmployeeId) return;
-    await this.domainEvents.enqueue(this.prisma, {
-      companyId,
-      eventKey,
-      idempotencyKey: `${eventKey}:${review.id}`,
-      payload: {
-        recipientEmployeeIds: [recipientEmployeeId],
-        actorEmployeeId,
-        entityType: 'performance_review',
-        entityId: review.id,
-        link: '/performance/reviews',
-      },
-    });
-    this.domainEvents.kick();
-  }
-
-  private assertReviewStatus(
-    review: { status?: ReviewStatus | string | null },
-    allowed: ReviewStatus[]
-  ) {
-    const status = review.status as ReviewStatus | undefined;
-    if (!status || !allowed.includes(status)) {
-      throw new BadRequestException(
-        `This action is not available while the review is ${status || 'unknown'}`
-      );
-    }
-  }
-
-  private selfAssessmentRequired(review: {
-    reviewCycle?: { includeSelfAssessment?: boolean | null } | null;
-  }) {
-    return review.reviewCycle?.includeSelfAssessment !== false;
-  }
-
-  private managerAssessmentRequired(review: {
-    reviewCycle?: { includeManagerAssessment?: boolean | null } | null;
-  }) {
-    return review.reviewCycle?.includeManagerAssessment !== false;
-  }
-
-  /** Statuses from which a rater may still add manager, peer, or skip-level input. */
-  private openRaterStatuses(review: {
-    reviewCycle?: { includeSelfAssessment?: boolean | null } | null;
-  }) {
-    return this.selfAssessmentRequired(review)
-      ? [ReviewStatus.SELF_ASSESSMENT, ReviewStatus.MANAGER_ASSESSMENT, ReviewStatus.PEER_REVIEW]
-      : [ReviewStatus.NOT_STARTED, ReviewStatus.MANAGER_ASSESSMENT, ReviewStatus.PEER_REVIEW];
-  }
-
-  /** Calibration and final rating follow the collected assessments. */
-  private calibrationStatuses(review: {
-    reviewCycle?: {
-      includeSelfAssessment?: boolean | null;
-      includeManagerAssessment?: boolean | null;
-    } | null;
-  }) {
-    const statuses: ReviewStatus[] = [
-      ReviewStatus.MANAGER_ASSESSMENT,
-      ReviewStatus.PEER_REVIEW,
-      ReviewStatus.CALIBRATION,
-    ];
-    if (!this.managerAssessmentRequired(review) && this.selfAssessmentRequired(review)) {
-      statuses.unshift(ReviewStatus.SELF_ASSESSMENT);
-    }
-    if (!this.managerAssessmentRequired(review) && !this.selfAssessmentRequired(review)) {
-      statuses.unshift(ReviewStatus.NOT_STARTED);
-    }
-    return statuses;
   }
 
   private async assertSkipLevelOwnsReview(
@@ -584,12 +425,6 @@ export class PerformanceReviewsService {
   async createCycle(dto: CreateReviewCycleDto, companyId?: string | null) {
     await this.ensureThreeSixtyCycleForReviewCycle(dto);
     const reviewFormTemplate = await this.resolveReviewFormTemplate(dto);
-    // The template stays the reusable definition. The cycle stores a snapshot of the
-    // competencies used for this period so later template edits do not rewrite history.
-    const cycleCompetencies =
-      Array.isArray(dto.competencies) && dto.competencies.length > 0
-        ? dto.competencies
-        : this.normalizeCycleCompetencies(reviewFormTemplate?.competencies);
 
     return this.prisma.reviewCycle.create({
       data: {
@@ -618,91 +453,18 @@ export class PerformanceReviewsService {
         includeManagerAssessment: dto.includeManagerAssessment ?? true,
         includePeerReview: dto.includePeerReview ?? false,
         include360Feedback: dto.include360Feedback ?? false,
-        competencies: cycleCompetencies,
+        competencies: dto.competencies || [],
         ratingScale: this.buildRatingScaleConfig(dto),
         reviewFormTemplateId: reviewFormTemplate?.id || dto.reviewFormTemplateId,
         threeSixtyCycleId: dto.threeSixtyCycleId,
-        goalSubmissionDeadline: dto.goalSubmissionDeadline
-          ? new Date(dto.goalSubmissionDeadline)
-          : undefined,
-        resultsPublicationDate: dto.resultsPublicationDate
-          ? new Date(dto.resultsPublicationDate)
-          : undefined,
-        isActive: false,
       },
     });
   }
 
-  async activateCycle(id: string, companyId?: string | null) {
-    const cycle = await this.findCycle(id, companyId);
-    if (cycle.isCompleted) {
-      throw new BadRequestException('A completed review cycle cannot be activated');
-    }
-    return this.prisma.reviewCycle.update({
-      where: { id },
-      data: { isActive: true, activatedAt: cycle.activatedAt ?? new Date() },
-    });
-  }
-
-  async publishCycle(
-    id: string,
-    dto: PublishReviewCycleDto,
-    companyId?: string | null,
-    actor?: { isHr?: boolean; userId?: string | null; employeeId?: string | null }
-  ) {
-    const cycle = await this.findCycle(id, companyId);
-    const publicationDate = cycle.resultsPublicationDate
-      ? new Date(cycle.resultsPublicationDate)
-      : null;
-    const arrived = !publicationDate || Date.now() >= publicationDate.getTime();
-    if (!arrived) {
-      if (!dto.override || !actor?.isHr) {
-        throw new BadRequestException('Results cannot be published before the publication date');
-      }
-      if (!String(dto.reason || '').trim()) {
-        throw new BadRequestException('A reason is required to publish before the publication date');
-      }
-    }
-    const published = await this.prisma.reviewCycle.update({
-      where: { id },
-      data: { resultsPublishedAt: new Date() },
-    });
-    if (this.domainEvents && cycle.companyId) {
-      const reviews = await this.prisma.performanceReview.findMany({
-        where: { reviewCycleId: id },
-        select: { id: true, employeeId: true, managerId: true },
-      });
-      const recipients = Array.from(
-        new Set(
-          reviews.flatMap(review => [review.employeeId, review.managerId].filter(Boolean) as string[])
-        )
-      ).filter(employeeId => employeeId !== actor?.employeeId);
-      if (recipients.length) {
-        await this.domainEvents.enqueue(this.prisma, {
-          companyId: cycle.companyId,
-          eventKey: 'review.published',
-          idempotencyKey: `review.published:${id}`,
-          actorUserId: actor?.userId,
-          payload: {
-            recipientEmployeeIds: recipients,
-            actorUserId: actor?.userId,
-            actorEmployeeId: actor?.employeeId,
-            entityType: 'review_cycle',
-            entityId: id,
-            link: '/performance/my-review',
-            variables: { name: cycle.name },
-          },
-        });
-        this.domainEvents.kick();
-      }
-    }
-    return published;
-  }
-
   /**
-   * Review cycles are owned by companyId. A newly created cycle has that column set and
-   * no reviews yet, so it must still appear for the owning company. Legacy rows with a
-   * null companyId stay visible only when they already contain this company's reviews.
+   * ReviewCycle has no companyId column. Build a tenant filter via the cycle's reviews
+   * (each PerformanceReview is relation-scoped through its reviewee employee). Include
+   * cycles with no reviews yet (freshly created, not yet bound to any tenant's data).
    * Returns undefined for super-admins / unscoped callers (no filter).
    */
   private cycleCompanyScope(
@@ -711,10 +473,7 @@ export class PerformanceReviewsService {
     if (!companyId) {
       return undefined;
     }
-    return [
-      { companyId },
-      { companyId: null, reviews: { some: { employee: { companyId } } } },
-    ];
+    return [{ reviews: { some: { employee: { companyId } } } }, { reviews: { none: {} } }];
   }
 
   /**
@@ -725,13 +484,6 @@ export class PerformanceReviewsService {
   private async assertCycleInCompany(cycleId: string, companyId?: string | null) {
     if (!companyId) {
       return;
-    }
-    const owned = await this.prisma.reviewCycle.findUnique({
-      where: { id: cycleId },
-      select: { companyId: true },
-    });
-    if (owned?.companyId && owned.companyId !== companyId) {
-      throw new NotFoundException('Review cycle not found');
     }
     const foreignReview = await this.prisma.performanceReview.findFirst({
       where: { reviewCycleId: cycleId, employee: { companyId: { not: companyId } } },
@@ -806,17 +558,8 @@ export class PerformanceReviewsService {
   }
 
   // Initialize reviews for a cycle
-  async initiateReviews(
-    cycleId: string,
-    employeeIds: string[],
-    companyId?: string | null,
-    actor?: AuthenticatedUser | null
-  ) {
+  async initiateReviews(cycleId: string, employeeIds: string[], companyId?: string | null) {
     const cycle = await this.findCycle(cycleId, companyId);
-    if (!cycle.isActive) {
-      throw new BadRequestException('Activate the review cycle before initiating reviews');
-    }
-    this.assertCycleAcceptsChanges({ reviewCycle: cycle });
     const cycleCompetencies = this.normalizeCycleCompetencies(cycle.competencies);
 
     // SEC-022: only enroll employees that belong to the actor's company so a caller
@@ -896,29 +639,6 @@ export class PerformanceReviewsService {
       }
     }
 
-    if (this.domainEvents && reviewsToCreate.length > 0) {
-      const createdByEmployee = new Map(allReviews.map(review => [review.employeeId, review.id]));
-      for (const row of reviewsToCreate) {
-        const reviewId = createdByEmployee.get(row.employeeId);
-        if (!reviewId || !row.companyId) continue;
-        await this.domainEvents.enqueue(this.prisma, {
-          companyId: row.companyId,
-          eventKey: 'review.assigned',
-          idempotencyKey: `review.assigned:${reviewId}`,
-          actorUserId: actor?.id,
-          payload: {
-            recipientEmployeeIds: [row.employeeId, row.managerId].filter(Boolean),
-            actorUserId: actor?.id,
-            entityType: 'performance_review',
-            entityId: reviewId,
-            link: '/performance/my-review',
-            variables: { title: cycle.name || 'Performance review' },
-          },
-        });
-      }
-      this.domainEvents.kick();
-    }
-
     return {
       created: reviewsToCreate.length,
       skipped: skippedEmployeeIds.length,
@@ -935,20 +655,13 @@ export class PerformanceReviewsService {
     managerId?: string;
     status?: ReviewStatus;
     companyId?: string | null;
-    actor?: AuthenticatedUser | null;
   }) {
-    const { skip, take, cycleId, employeeId, managerId, status, companyId, actor } = params;
+    const { skip, take, cycleId, employeeId, managerId, status, companyId } = params;
 
     const where: Prisma.PerformanceReviewWhereInput = {};
     if (cycleId) where.reviewCycleId = cycleId;
+    if (employeeId) where.employeeId = employeeId;
     if (managerId) where.managerId = managerId;
-    if (actor && this.authorization) {
-      const scope = await this.authorization.scopeWhere(actor, 'performance.review.read');
-      const scoped = applyEmployeeIdScope(employeeId, scope);
-      if (scoped) where.employeeId = scoped;
-    } else if (employeeId) {
-      where.employeeId = employeeId;
-    }
     if (status) where.status = status;
     // PerformanceReview has no companyId column; scope via the reviewee employee.
     if (companyId) where.employee = { companyId };
@@ -974,58 +687,7 @@ export class PerformanceReviewsService {
     return { data, total, skip, take };
   }
 
-  private async buildGoalSnapshot(
-    employeeId: string,
-    cycle?: {
-      id?: string;
-      periodStart?: Date | null;
-      periodEnd?: Date | null;
-    } | null
-  ) {
-    if (!cycle?.periodStart || !cycle.periodEnd) {
-      return [];
-    }
-    const goals = await this.prisma.goal.findMany({
-      where: {
-        employeeId,
-        status: { not: 'CANCELLED' },
-        OR: [
-          ...(cycle.id ? [{ reviewCycleId: cycle.id }] : []),
-          {
-            startDate: { lt: cycle.periodEnd },
-            endDate: { gt: cycle.periodStart },
-          },
-        ],
-      },
-      select: {
-        id: true,
-        title: true,
-        weight: true,
-        status: true,
-        completionStatus: true,
-        currentValue: true,
-        targetValue: true,
-      },
-    });
-    return goals.map(goal => {
-      const target = goal.targetValue ? Number(goal.targetValue) : 0;
-      const current = goal.currentValue ? Number(goal.currentValue) : 0;
-      return {
-        goalId: goal.id,
-        title: goal.title,
-        weight: goal.weight,
-        status: goal.status,
-        completionStatus: goal.completionStatus,
-        progress: target > 0 ? Math.round((current / target) * 10000) / 100 : null,
-      };
-    });
-  }
-
-  async findReview(
-    id: string,
-    companyId?: string | null,
-    actor?: { employeeId?: string | null; isHrAdmin?: boolean }
-  ) {
+  async findReview(id: string, companyId?: string | null) {
     const review = await this.prisma.performanceReview.findUnique({
       where: { id },
       include: {
@@ -1043,11 +705,7 @@ export class PerformanceReviewsService {
     if (!review || (companyId && review.employee?.companyId !== companyId)) {
       throw new NotFoundException('Review not found');
     }
-    if (actor) {
-      this.assertCanReadReview(review, actor);
-    }
-    const presented = { ...review, computedWeightedScore: this.computeWeightedScore(review) };
-    return redactUnpublishedResult(presented, actor) as typeof presented;
+    return { ...review, computedWeightedScore: this.computeWeightedScore(review) };
   }
 
   /**
@@ -1181,47 +839,11 @@ export class PerformanceReviewsService {
   async submitSelfAssessment(
     id: string,
     dto: SubmitSelfAssessmentDto,
-    actorEmployeeId?: string | null,
-    options?: { isHr?: boolean }
+    actorEmployeeId?: string | null
   ) {
     const review = await this.findReview(id);
     this.assertEmployeeOwnsReview(review, actorEmployeeId);
-    this.assertCycleAcceptsChanges(review);
-    this.assertStageWindow(review, 'self', {
-      enabled: dto.override,
-      reason: dto.overrideReason,
-      isHr: options?.isHr,
-    });
-    if (review.reviewCycle?.includeSelfAssessment === false) {
-      throw new BadRequestException('This review cycle does not include self assessment');
-    }
-    this.assertReviewStatus(review, [ReviewStatus.NOT_STARTED, ReviewStatus.SELF_ASSESSMENT]);
     const goalsReviewed = this.normalizeGoalsReviewed(review.goalsReviewed);
-    const hasSnapshot = goalsReviewed.some(
-      item => item && typeof item === 'object' && 'goalId' in (item as Record<string, unknown>)
-    );
-    const snapshot = hasSnapshot
-      ? []
-      : await this.buildGoalSnapshot(review.employeeId, review.reviewCycle);
-    const selfTrail = [
-      ...snapshot,
-      ...goalsReviewed,
-      {
-        submittedBy: actorEmployeeId,
-        submittedAt: new Date().toISOString(),
-        fromStatus: review.status,
-        toStatus: ReviewStatus.SELF_ASSESSMENT,
-      },
-      ...(dto.evidenceAttachments?.length
-        ? [
-            {
-              stage: 'SELF_ASSESSMENT',
-              evidenceAttachments: dto.evidenceAttachments,
-              submittedAt: new Date().toISOString(),
-            },
-          ]
-        : []),
-    ];
 
     const updatedReview = await this.prisma.performanceReview.update({
       where: { id },
@@ -1229,7 +851,17 @@ export class PerformanceReviewsService {
         selfAssessment: dto.selfAssessment,
         selfRating: dto.selfRating,
         selfCompetencyRatings: dto.selfCompetencyRatings || [],
-        goalsReviewed: selfTrail as Prisma.InputJsonValue,
+        goalsReviewed:
+          dto.evidenceAttachments && dto.evidenceAttachments.length > 0
+            ? [
+                ...goalsReviewed,
+                {
+                  stage: 'SELF_ASSESSMENT',
+                  evidenceAttachments: dto.evidenceAttachments,
+                  submittedAt: new Date().toISOString(),
+                },
+              ]
+            : undefined,
         selfSubmittedAt: new Date(),
         status: ReviewStatus.SELF_ASSESSMENT,
       },
@@ -1242,51 +874,21 @@ export class PerformanceReviewsService {
       attachments: dto.evidenceAttachments,
       uploadedById: actorEmployeeId || undefined,
     });
-    await this.emitReviewEvent(review, 'review.self.submitted', review.managerId, actorEmployeeId);
     return updatedReview;
   }
 
   async submitManagerAssessment(
     id: string,
     dto: SubmitManagerAssessmentDto,
-    actorEmployeeId?: string | null,
-    options?: { isHr?: boolean }
+    actorEmployeeId?: string | null
   ) {
     const review = await this.findReview(id);
     this.assertManagerOwnsReview(review, actorEmployeeId);
-    this.assertCycleAcceptsChanges(review);
-    this.assertStageWindow(review, 'manager', {
-      enabled: dto.override,
-      reason: dto.overrideReason,
-      isHr: options?.isHr,
-    });
-    if (review.reviewCycle?.includeManagerAssessment === false) {
-      throw new BadRequestException('This review cycle does not include manager assessment');
-    }
-    this.assertReviewStatus(review, this.openRaterStatuses(review));
     const goalsReviewed = this.normalizeGoalsReviewed(review.goalsReviewed);
-    const ratings = new Map(
-      (dto.goalsReviewed || [])
-        .filter(row => row.goalId)
-        .map(row => [String(row.goalId), row])
-    );
-    const ratedGoals = goalsReviewed.map(item => {
-      const row = item as Record<string, unknown>;
-      const incoming = row.goalId ? ratings.get(String(row.goalId)) : undefined;
-      if (!incoming) return item;
-      return {
-        ...row,
-        managerRating: incoming.managerRating ?? incoming.rating,
-        comment: incoming.comment,
-      };
-    });
-    const goalAchievementScore = goalScoreFromSnapshot(
-      ratedGoals.filter(item => item && typeof item === 'object') as Array<Record<string, unknown>>
-    );
 
     const reviewInputs = [];
-    if (!ratedGoals.some(item => item && typeof item === 'object' && 'goalId' in (item as object))) {
-      if (dto.goalsReviewed?.length) reviewInputs.push(...dto.goalsReviewed);
+    if (dto.goalsReviewed?.length) {
+      reviewInputs.push(...dto.goalsReviewed);
     }
     if (dto.peerReviewFeedback?.length) {
       reviewInputs.push({
@@ -1321,17 +923,7 @@ export class PerformanceReviewsService {
         promotionRecommendation: dto.promotionRecommendation || false,
         salaryIncreaseRecommendation: dto.salaryIncreaseRecommendation,
         pipRecommendation: dto.pipRecommendation || false,
-        goalAchievementScore: goalAchievementScore ?? undefined,
-        goalsReviewed: [
-          ...ratedGoals,
-          ...reviewInputs,
-          {
-            submittedBy: actorEmployeeId,
-            submittedAt: new Date().toISOString(),
-            fromStatus: review.status,
-            toStatus: ReviewStatus.MANAGER_ASSESSMENT,
-          },
-        ] as Prisma.InputJsonValue,
+        goalsReviewed: reviewInputs.length > 0 ? [...goalsReviewed, ...reviewInputs] : undefined,
         managerSubmittedAt: new Date(),
         status: ReviewStatus.MANAGER_ASSESSMENT,
       },
@@ -1344,12 +936,6 @@ export class PerformanceReviewsService {
       attachments: dto.evidenceAttachments,
       uploadedById: actorEmployeeId || undefined,
     });
-    await this.emitReviewEvent(
-      review,
-      'review.manager.submitted',
-      review.employeeId,
-      actorEmployeeId
-    );
     return updatedReview;
   }
 
@@ -1360,8 +946,6 @@ export class PerformanceReviewsService {
   ) {
     const review = await this.findReview(id, actor?.companyId);
     this.assertManagerOrHrCanManage(review, actor?.employeeId, actor?.isHrAdmin);
-    this.assertCycleAcceptsChanges(review);
-    this.assertReviewStatus(review, this.calibrationStatuses(review));
     const ratingScale = (review.reviewCycle?.ratingScale as Record<string, unknown> | null) || {};
     const minRating = Number(ratingScale.min ?? 1);
     const maxRating = Number(ratingScale.max ?? 5);
@@ -1388,7 +972,6 @@ export class PerformanceReviewsService {
   async acknowledgeReview(id: string, actorEmployeeId?: string | null) {
     const review = await this.findReview(id);
     this.assertEmployeeOwnsReview(review, actorEmployeeId);
-    this.assertReviewStatus(review, [ReviewStatus.COMPLETED]);
 
     return this.prisma.performanceReview.update({
       where: { id },
@@ -1406,11 +989,6 @@ export class PerformanceReviewsService {
   ) {
     const review = await this.findReview(id, actor?.companyId);
     await this.assertPeerReviewerEligible(review, actor?.employeeId);
-    this.assertCycleAcceptsChanges(review);
-    if (review.reviewCycle?.includePeerReview !== true) {
-      throw new BadRequestException('This review cycle does not include peer review');
-    }
-    this.assertReviewStatus(review, this.openRaterStatuses(review));
     const goalsReviewed = this.normalizeGoalsReviewed(review.goalsReviewed);
 
     return this.prisma.performanceReview.update({
@@ -1434,8 +1012,6 @@ export class PerformanceReviewsService {
   async submitSkipLevelReview(id: string, dto: ReviewAssessmentDto, actorEmployeeId?: string) {
     const review = await this.findReview(id);
     await this.assertSkipLevelOwnsReview(review, actorEmployeeId);
-    this.assertCycleAcceptsChanges(review);
-    this.assertReviewStatus(review, this.openRaterStatuses(review));
     const goalsReviewed = this.normalizeGoalsReviewed(review.goalsReviewed);
 
     return this.prisma.performanceReview.update({
@@ -1465,13 +1041,6 @@ export class PerformanceReviewsService {
   ) {
     const review = await this.findReview(id, actor?.companyId);
     this.assertManagerOrHrCanManage(review, actor?.employeeId, actor?.isHrAdmin);
-    this.assertCycleAcceptsChanges(review);
-    this.assertStageWindow(review, 'calibration', {
-      enabled: dto.override,
-      reason: dto.overrideReason,
-      isHr: actor?.isHrAdmin,
-    });
-    this.assertReviewStatus(review, this.calibrationStatuses(review));
     const goalsReviewed = this.normalizeGoalsReviewed(review.goalsReviewed);
 
     return this.prisma.performanceReview.update({
@@ -1630,10 +1199,9 @@ export class PerformanceReviewsService {
     reviewId: string,
     uploadedById: string,
     dto: AddReviewEvidenceAttachmentDto,
-    companyId?: string | null,
-    actor?: { employeeId?: string | null; isHrAdmin?: boolean }
+    companyId?: string | null
   ) {
-    await this.findReview(reviewId, companyId, actor);
+    await this.findReview(reviewId, companyId);
     const [attachment] = [
       this.normalizeEvidenceAttachment(
         {
@@ -1657,12 +1225,8 @@ export class PerformanceReviewsService {
     });
   }
 
-  async getEvidenceAttachments(
-    reviewId: string,
-    companyId?: string | null,
-    actor?: { employeeId?: string | null; isHrAdmin?: boolean }
-  ) {
-    await this.findReview(reviewId, companyId, actor);
+  async getEvidenceAttachments(reviewId: string, companyId?: string | null) {
+    await this.findReview(reviewId, companyId);
     return this.prisma.reviewEvidenceAttachment.findMany({
       where: { reviewId },
       orderBy: { createdAt: 'desc' },
@@ -1679,28 +1243,11 @@ export class PerformanceReviewsService {
       where: { employeeId },
       include: {
         reviewCycle: {
-          select: {
-            id: true,
-            name: true,
-            type: true,
-            year: true,
-            isActive: true,
-            isCompleted: true,
-            includeSelfAssessment: true,
-            includeManagerAssessment: true,
-            includePeerReview: true,
-            include360Feedback: true,
-            resultsPublishedAt: true,
-          },
+          select: { id: true, name: true, type: true, year: true },
         },
       },
       orderBy: { createdAt: 'desc' },
-    }).then(rows =>
-      rows.map(row => redactUnpublishedResult(row as Record<string, unknown>, {
-        employeeId: normalizedActorEmployeeId,
-        isHrAdmin: false,
-      }) as typeof row)
-    );
+    });
   }
 
   async getDashboardStats(cycleId?: string, companyId?: string | null) {

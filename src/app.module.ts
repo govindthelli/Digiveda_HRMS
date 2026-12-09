@@ -11,7 +11,6 @@ import emailConfig from './config/email.config';
 import fileUploadConfig from './config/file-upload.config';
 import securityConfig from './config/security.config';
 import { PrismaModule } from './common/prisma/prisma.module';
-import { AuthorizationModule } from './common/authorization/authorization.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
@@ -27,7 +26,6 @@ import { IntelligenceEnterpriseDomainModule } from './modules/domains/intelligen
 import { SchedulerModule } from './modules/scheduler/scheduler.module';
 import { ApiPlatformModule } from './modules/api-platform/api-platform.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
-import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SearchModule } from './modules/search/search.module';
 
 const backgroundProcessingImports = isBackgroundJobsEnabled()
@@ -48,13 +46,11 @@ const backgroundProcessingImports = isBackgroundJobsEnabled()
       ],
     }),
     PrismaModule,
-    AuthorizationModule,
     SearchModule,
     ApiPlatformModule,
     AdminConfigModule,
     ...backgroundProcessingImports,
     RealtimeModule,
-    NotificationsModule,
     FoundationDomainModule,
     WorkforceOperationsDomainModule,
     TalentLifecycleDomainModule,

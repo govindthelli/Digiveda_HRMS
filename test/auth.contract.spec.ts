@@ -41,14 +41,6 @@ describe('Auth provider Pact verification', () => {
   beforeAll(async () => {
     const authService = {
       getProfile: jest.fn().mockResolvedValue(authenticatedProfile),
-      // AuthController calls this on the profile route; without it the mock threw
-      // "resolveActiveCompanyId is not a function" and /auth/me answered 500, so the
-      // pact verification failed on the mock rather than on the contract.
-      resolveActiveCompanyId: jest
-        .fn()
-        .mockImplementation(async ({ homeCompanyId }: { homeCompanyId?: string | null }) =>
-          homeCompanyId ?? authenticatedProfile.employee?.companyId ?? null
-        ),
     } as Partial<AuthService>;
 
     const testingModule = await Test.createTestingModule({

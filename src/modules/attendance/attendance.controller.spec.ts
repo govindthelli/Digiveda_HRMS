@@ -5,7 +5,6 @@ import { AttendanceService } from './attendance.service';
 describe('AttendanceController', () => {
   let controller: AttendanceController;
   let service: jest.Mocked<AttendanceService>;
-  let setupService: { getSetupHealth: jest.Mock };
 
   const employeeUser = {
     id: 'user-1',
@@ -39,13 +38,7 @@ describe('AttendanceController', () => {
       generateAutoCheckoutReminders: jest.fn(),
     } as any;
 
-    setupService = { getSetupHealth: jest.fn() };
-    controller = new AttendanceController(
-      service,
-      setupService as any,
-      { getTeamDay: jest.fn(), correctPunch: jest.fn() } as any,
-      { assertPunchAllowed: jest.fn().mockResolvedValue({ swipe: 'GEOFENCE', storedMethod: 'GPS' }) } as any
-    );
+    controller = new AttendanceController(service);
   });
 
   afterEach(() => {
@@ -61,7 +54,6 @@ describe('AttendanceController', () => {
     expect(service.checkIn).toHaveBeenCalledWith({
       ...dto,
       employeeId: 'emp-1',
-      method: 'GPS',
     });
     expect(service.assertAttendanceAccess).not.toHaveBeenCalled();
   });
@@ -73,7 +65,7 @@ describe('AttendanceController', () => {
     await controller.checkOut(managerUser, dto);
 
     expect(service.assertAttendanceAccess).toHaveBeenCalledWith(managerUser, 'emp-2');
-    expect(service.checkOut).toHaveBeenCalledWith({ employeeId: 'emp-2', method: 'GPS' });
+    expect(service.checkOut).toHaveBeenCalledWith({ employeeId: 'emp-2' });
   });
 
   it('gets today status for the authenticated employee when a non-privileged user supplies another id', async () => {
@@ -166,19 +158,5 @@ describe('AttendanceController', () => {
     await controller.verifyLocation(body);
 
     expect(service.verifyGeoFence).toHaveBeenCalledWith(12.34, 56.78, 'loc-1', undefined);
-  });
-
-  it('returns setup status for HR in the actor company', async () => {
-    setupService.getSetupHealth.mockResolvedValue({ findings: [] });
-    const hrUser = {
-      id: 'user-3',
-      role: { code: 'HR_ADMIN' },
-      employee: { id: 'hr-1', companyId: 'company-1' },
-      companyId: 'company-1',
-    } as any;
-
-    await controller.getSetupStatus(hrUser);
-
-    expect(setupService.getSetupHealth).toHaveBeenCalledWith('company-1');
   });
 });

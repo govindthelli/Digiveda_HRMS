@@ -61,7 +61,10 @@ describe('OfferConversionService', () => {
       auditLog: { create: jest.fn() },
       $queryRaw: jest.fn(),
     };
-    employees = { createWithinTransaction: jest.fn() };
+    employees = {
+      createWithinTransaction: jest.fn(),
+      sendAccountWelcome: jest.fn().mockResolvedValue(undefined),
+    };
     onboarding = { createCaseForHire: jest.fn() };
     salary = {
       calculateSalaryBreakdown: jest.fn(),

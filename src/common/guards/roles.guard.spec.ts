@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RolesGuard } from './roles.guard';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { EXACT_ROLES_KEY } from '../decorators/exact-roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 describe('RolesGuard', () => {
@@ -23,10 +24,11 @@ describe('RolesGuard', () => {
 
   // Key-aware reflector mock: required roles for ROLES_KEY, and @Public flag for
   // IS_PUBLIC_KEY. The guard now reads both, so the mock must distinguish them.
-  function reflect(roles: string[] | undefined, isPublic = false) {
+  function reflect(roles: string[] | undefined, isPublic = false, exactRoles = false) {
     (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) => {
       if (key === IS_PUBLIC_KEY) return isPublic;
       if (key === ROLES_KEY) return roles;
+      if (key === EXACT_ROLES_KEY) return exactRoles;
       return undefined;
     });
   }
@@ -140,6 +142,31 @@ describe('RolesGuard', () => {
         })
       )
     ).resolves.toBe(true);
+  });
+
+  it('denies hierarchy inheritance when @ExactRoles is set', async () => {
+    reflect(['HR_MANAGER'], false, true);
+    prisma.company.findUnique.mockResolvedValue({
+      settings: {
+        module25: {
+          systemAdministration: {
+            roleHierarchy: {
+              HR_ADMIN: ['HR_MANAGER'],
+            },
+          },
+        },
+      },
+    });
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          role: { code: 'HR_ADMIN', name: 'HR Admin' },
+          employee: { companyId: 'company-1' },
+        })
+      )
+    ).rejects.toThrow(new ForbiddenException('Insufficient role permissions'));
+    expect(prisma.company.findUnique).not.toHaveBeenCalled();
   });
 
   it('allows request via role hierarchy inheritance', async () => {

@@ -1,0 +1,1340 @@
+[
+  {
+    "route": "/payroll/runs",
+    "runStatus": "n/a",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": 201,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs",
+    "runStatus": "n/a",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": 201,
+    "pass": false
+  },
+  {
+    "route": "/payroll/runs",
+    "runStatus": "n/a",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": 201,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs",
+    "runStatus": "n/a",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": 201,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs",
+    "runStatus": "n/a",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": 403,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs",
+    "runStatus": "n/a",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": 403,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs/:id/process",
+    "runStatus": "DRAFT",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": 201,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs/:id/process",
+    "runStatus": "DRAFT",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": 201,
+    "pass": false
+  },
+  {
+    "route": "/payroll/runs/:id/process",
+    "runStatus": "DRAFT",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": 201,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs/:id/process",
+    "runStatus": "DRAFT",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": 201,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs/:id/process",
+    "runStatus": "DRAFT",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": 403,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs/:id/process",
+    "runStatus": "DRAFT",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": 403,
+    "pass": true
+  },
+  {
+    "route": "/payroll/runs/:id/lock",
+    "runStatus": "PROCESSED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: \nInvalid `prismaAdmin.payrollRun.findUnique()` invocation in\nC:\\Users\\AshuJaiswal\\OneDrive - Stannik Technologies LLP\\Desktop\\HRMS\\HRMS\\backend\\test\\payroll-approval-route-matrix.e2e-spec.ts:116:48\n\n  113 \n  114 async function waitForStatus(runId: string, status: PayrollStatus, attempts = 60) {\n  115   for (let i = 0; i < attempts; i += 1) {\n→ 116     const row = await prismaAdmin.payrollRun.findUnique(\nServer has closed the connection."
+  },
+  {
+    "route": "/payroll/runs/:id/lock",
+    "runStatus": "PROCESSED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: \nInvalid `prismaAdmin.payrollRun.findUnique()` invocation in\nC:\\Users\\AshuJaiswal\\OneDrive - Stannik Technologies LLP\\Desktop\\HRMS\\HRMS\\backend\\test\\payroll-approval-route-matrix.e2e-spec.ts:116:48\n\n  113 \n  114 async function waitForStatus(runId: string, status: PayrollStatus, attempts = 60) {\n  115   for (let i = 0; i < attempts; i += 1) {\n→ 116     const row = await prismaAdmin.payrollRun.findUnique(\nServer has closed the connection."
+  },
+  {
+    "route": "/payroll/runs/:id/lock",
+    "runStatus": "PROCESSED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: \nInvalid `prismaAdmin.payrollRun.findUnique()` invocation in\nC:\\Users\\AshuJaiswal\\OneDrive - Stannik Technologies LLP\\Desktop\\HRMS\\HRMS\\backend\\test\\payroll-approval-route-matrix.e2e-spec.ts:116:48\n\n  113 \n  114 async function waitForStatus(runId: string, status: PayrollStatus, attempts = 60) {\n  115   for (let i = 0; i < attempts; i += 1) {\n→ 116     const row = await prismaAdmin.payrollRun.findUnique(\nServer has closed the connection."
+  },
+  {
+    "route": "/payroll/runs/:id/lock",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: \nInvalid `prismaAdmin.payrollRun.findUnique()` invocation in\nC:\\Users\\AshuJaiswal\\OneDrive - Stannik Technologies LLP\\Desktop\\HRMS\\HRMS\\backend\\test\\payroll-approval-route-matrix.e2e-spec.ts:116:48\n\n  113 \n  114 async function waitForStatus(runId: string, status: PayrollStatus, attempts = 60) {\n  115   for (let i = 0; i < attempts; i += 1) {\n→ 116     const row = await prismaAdmin.payrollRun.findUnique(\nServer has closed the connection."
+  },
+  {
+    "route": "/payroll/runs/:id/lock",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: \nInvalid `prismaAdmin.payrollRun.findUnique()` invocation in\nC:\\Users\\AshuJaiswal\\OneDrive - Stannik Technologies LLP\\Desktop\\HRMS\\HRMS\\backend\\test\\payroll-approval-route-matrix.e2e-spec.ts:116:48\n\n  113 \n  114 async function waitForStatus(runId: string, status: PayrollStatus, attempts = 60) {\n  115   for (let i = 0; i < attempts; i += 1) {\n→ 116     const row = await prismaAdmin.payrollRun.findUnique(\nServer has closed the connection."
+  },
+  {
+    "route": "/payroll/runs/:id/lock",
+    "runStatus": "PROCESSED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: \nInvalid `prismaAdmin.payrollRun.findUnique()` invocation in\nC:\\Users\\AshuJaiswal\\OneDrive - Stannik Technologies LLP\\Desktop\\HRMS\\HRMS\\backend\\test\\payroll-approval-route-matrix.e2e-spec.ts:116:48\n\n  113 \n  114 async function waitForStatus(runId: string, status: PayrollStatus, attempts = 60) {\n  115   for (let i = 0; i < attempts; i += 1) {\n→ 116     const row = await prismaAdmin.payrollRun.findUnique(\nServer has closed the connection."
+  },
+  {
+    "route": "/payroll/runs/:id/submit",
+    "runStatus": "PROCESSED",
+    "role": "SUPER_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/submit",
+    "runStatus": "PROCESSED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/submit",
+    "runStatus": "PROCESSED",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/submit",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/submit",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/submit",
+    "runStatus": "PROCESSED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hr-verify",
+    "runStatus": "SUBMITTED",
+    "role": "SUPER_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hr-verify",
+    "runStatus": "SUBMITTED",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hr-verify",
+    "runStatus": "SUBMITTED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hr-verify",
+    "runStatus": "SUBMITTED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hr-verify",
+    "runStatus": "SUBMITTED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hr-verify",
+    "runStatus": "SUBMITTED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/final-approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/final-approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/final-approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/final-approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/final-approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/final-approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "PROCESSED",
+    "role": "SUPER_ADMIN",
+    "expected": "400",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "PROCESSED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "PROCESSED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approve",
+    "runStatus": "PROCESSED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hierarchy-reject",
+    "runStatus": "SUBMITTED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hierarchy-reject",
+    "runStatus": "SUBMITTED",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hierarchy-reject",
+    "runStatus": "SUBMITTED",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hierarchy-reject",
+    "runStatus": "SUBMITTED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hierarchy-reject",
+    "runStatus": "SUBMITTED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/hierarchy-reject",
+    "runStatus": "SUBMITTED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unfreeze-verification",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unfreeze-verification",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unfreeze-verification",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unfreeze-verification",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unfreeze-verification",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unfreeze-verification",
+    "runStatus": "HR_ADMIN_APPROVED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock-request",
+    "runStatus": "PROCESSED+locked",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock-request",
+    "runStatus": "PROCESSED+locked",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock-request",
+    "runStatus": "PROCESSED+locked",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock-request",
+    "runStatus": "PROCESSED+locked",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock-request",
+    "runStatus": "PROCESSED+locked",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock-request",
+    "runStatus": "PROCESSED+locked",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "PROCESSED+locked",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "PROCESSED+locked",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "PROCESSED+locked",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "PROCESSED+locked",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "PROCESSED+locked",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "PROCESSED+locked",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "HR_ADMIN_APPROVED (frozen)",
+    "role": "SUPER_ADMIN",
+    "expected": "400/422",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "HR_ADMIN_APPROVED (frozen)",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "HR_ADMIN_APPROVED (frozen)",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "HR_ADMIN_APPROVED (frozen)",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "HR_ADMIN_APPROVED (frozen)",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/unlock",
+    "runStatus": "HR_ADMIN_APPROVED (frozen)",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "APPROVED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "APPROVED",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "APPROVED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "APPROVED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "APPROVED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "APPROVED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "PROCESSED",
+    "role": "SUPER_ADMIN",
+    "expected": "400",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "PROCESSED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "PROCESSED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/pay",
+    "runStatus": "PROCESSED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/reverse",
+    "runStatus": "APPROVED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/reverse",
+    "runStatus": "APPROVED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/reverse",
+    "runStatus": "APPROVED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/reverse",
+    "runStatus": "APPROVED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/reverse",
+    "runStatus": "APPROVED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/reverse",
+    "runStatus": "APPROVED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "DRAFT",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "DRAFT",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "DRAFT",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "DRAFT",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "DRAFT",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "DRAFT",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "SUBMITTED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "SUBMITTED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "SUBMITTED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "SUBMITTED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "SUBMITTED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/cancel",
+    "runStatus": "SUBMITTED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "APPROVED",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "APPROVED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "APPROVED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "APPROVED",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "APPROVED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "APPROVED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "PROCESSED",
+    "role": "SUPER_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "PROCESSED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "PROCESSED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/bank-file",
+    "runStatus": "PROCESSED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/statutory-filings",
+    "runStatus": "PROCESSED",
+    "role": "SUPER_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/statutory-filings",
+    "runStatus": "PROCESSED",
+    "role": "HR_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/statutory-filings",
+    "runStatus": "PROCESSED",
+    "role": "HR_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/statutory-filings",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_ADMIN",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/statutory-filings",
+    "runStatus": "PROCESSED",
+    "role": "FINANCE_MANAGER",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/statutory-filings",
+    "runStatus": "PROCESSED",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approval-timeline",
+    "runStatus": "any",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approval-timeline",
+    "runStatus": "any",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approval-timeline",
+    "runStatus": "any",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approval-timeline",
+    "runStatus": "any",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approval-timeline",
+    "runStatus": "any",
+    "role": "FINANCE_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/approval-timeline",
+    "runStatus": "any",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/exceptions",
+    "runStatus": "any",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/exceptions",
+    "runStatus": "any",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/exceptions",
+    "runStatus": "any",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/exceptions",
+    "runStatus": "any",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/exceptions",
+    "runStatus": "any",
+    "role": "FINANCE_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id/exceptions",
+    "runStatus": "any",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs?companyId={{companyId}}",
+    "runStatus": "any",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs?companyId={{companyId}}",
+    "runStatus": "any",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs?companyId={{companyId}}",
+    "runStatus": "any",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs?companyId={{companyId}}",
+    "runStatus": "any",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs?companyId={{companyId}}",
+    "runStatus": "any",
+    "role": "FINANCE_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs?companyId={{companyId}}",
+    "runStatus": "any",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id",
+    "runStatus": "any",
+    "role": "SUPER_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id",
+    "runStatus": "any",
+    "role": "HR_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id",
+    "runStatus": "any",
+    "role": "HR_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id",
+    "runStatus": "any",
+    "role": "FINANCE_ADMIN",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id",
+    "runStatus": "any",
+    "role": "FINANCE_MANAGER",
+    "expected": "allow",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  },
+  {
+    "route": "/payroll/runs/:id",
+    "runStatus": "any",
+    "role": "EMPLOYEE",
+    "expected": "403",
+    "actual": -1,
+    "pass": false,
+    "note": "SETUP_SKIP: Error: connect ECONNREFUSED 127.0.0.1:3000"
+  }
+]

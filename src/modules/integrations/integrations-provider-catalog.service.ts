@@ -935,22 +935,6 @@ export abstract class IntegrationsProviderCatalogService {
         icon: 'razorpay',
       },
       {
-        key: 'LINKEDIN',
-        name: 'LinkedIn Job Feed',
-        category: 'JOB_PORTAL',
-        description: 'LinkedIn-compatible company job feed integration',
-        requiredFields: ['adapterMode'],
-        icon: 'linkedin',
-      },
-      {
-        key: 'ZWAYAM_AMPLIFY',
-        name: 'Zwayam Amplify',
-        category: 'JOB_PORTAL',
-        description: 'Zwayam Amplify job portal adapter (contract pending)',
-        requiredFields: ['apiKey', 'adapterMode'],
-        icon: 'zwayam',
-      },
-      {
         key: 'CUSTOM',
         name: 'Custom Integration',
         category: 'CUSTOM',
@@ -1029,12 +1013,6 @@ export abstract class IntegrationsProviderCatalogService {
         icon: 'cloud',
       },
       {
-        key: 'JOB_PORTAL',
-        name: 'Job Portals',
-        description: 'External job portal connections and publishing feeds',
-        icon: 'briefcase-business',
-      },
-      {
         key: 'CUSTOM',
         name: 'Custom',
         description: 'Custom integrations and webhooks',
@@ -1061,13 +1039,6 @@ export abstract class IntegrationsProviderCatalogService {
     if (missingFields.length > 0) {
       throw new BadRequestException(
         `Missing required configuration fields for ${provider}: ${missingFields.join(', ')}`
-      );
-    }
-
-    if ((provider === 'LINKEDIN' || provider === 'ZWAYAM_AMPLIFY') &&
-      !['SANDBOX', 'PRODUCTION'].includes(String(config.adapterMode || '').toUpperCase())) {
-      throw new BadRequestException(
-        `adapterMode must be SANDBOX or PRODUCTION for ${provider}`
       );
     }
   }
@@ -1124,13 +1095,6 @@ export abstract class IntegrationsProviderCatalogService {
     config: Record<string, unknown>
   ): string[] {
     const errors: string[] = [];
-
-    if (provider === 'LINKEDIN' || provider === 'ZWAYAM_AMPLIFY') {
-      const mode = String(config.adapterMode || '').toUpperCase();
-      if (!['SANDBOX', 'PRODUCTION'].includes(mode)) {
-        errors.push('adapterMode must be SANDBOX or PRODUCTION');
-      }
-    }
     const urlFieldsByProvider: Record<string, string[]> = {
       AZURE_AD: ['ssoUrl', 'graphEndpoint', 'syncEndpoint'],
       GOOGLE_WORKSPACE: ['discoveryUrl', 'syncEndpoint'],

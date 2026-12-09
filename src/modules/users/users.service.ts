@@ -8,7 +8,6 @@ import {
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma';
-import { getEffectiveRoleCode } from '../../common/utils/access-control.util';
 import {
   buildEmployeeContactContainsClauses,
   matchesAnyEmployeeContactSearch,
@@ -706,8 +705,6 @@ export class UsersService {
       select: {
         id: true,
         code: true,
-        name: true,
-        systemKey: true,
         isSystem: true,
         companyId: true,
         permissions: { select: { permission: { select: { code: true } } } },
@@ -718,28 +715,18 @@ export class UsersService {
       throw new NotFoundException('Role not found');
     }
 
-    // Only the PLATFORM-GLOBAL super admin bypasses the guards below. Deliberately
-    // NOT widened to `actor.roleCode === 'SUPER_ADMIN'`: deriving super-admin powers
-    // from the role code instead of the vetted isSuperAdmin flag is the service-layer
-    // short-circuit that produced a cross-tenant breach here before. A tenant-bound
-    // SUPER_ADMIN does not need it — it holds a superset of the other roles'
-    // permissions, so it clears the (b) ceiling on its own for every role it may grant.
+    // Super-admins are exempt from the privilege-ceiling / system-role guards.
     if (actor.isSuperAdmin) {
       return;
     }
 
-    // (a) A non-super-admin must never be able to grant a privileged role code.
-    // NOTE: every seeded role is a system record (isSystem true, companyId null), so a
-    // blanket veto on system roles left NO assignable role at all and made user creation
-    // impossible for every tenant actor. The privileged-code list plus the (b) permission
-    // ceiling below is what bounds a tenant actor; a role belonging to another company is
-    // already excluded by the `allowedRoleScopes` lookup above.
-    // Match on the EFFECTIVE code (systemKey wins over code), because that is what
-    // RolesGuard/PermissionsGuard will treat the assignee as. A seeded role whose code was
-    // remapped -- code 'HELPER', systemKey 'SUPER_ADMIN' -- is still a super-admin role, and
-    // checking the raw `code` here would hand it out.
-    const targetCode = getEffectiveRoleCode(role);
-    if (PRIVILEGED_ROLE_CODES.has(targetCode)) {
+    // (a) A non-super-admin must never be able to grant a system role
+    // (companyId === null / isSystem === true) nor any privileged role code —
+    // the seeded SUPER_ADMIN/ADMIN roles are exactly such records.
+    const targetCode = String(role.code || '')
+      .trim()
+      .toUpperCase();
+    if (role.isSystem || role.companyId === null || PRIVILEGED_ROLE_CODES.has(targetCode)) {
       throw new ForbiddenException('You are not allowed to assign this role');
     }
 

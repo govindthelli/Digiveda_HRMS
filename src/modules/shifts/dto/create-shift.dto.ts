@@ -122,14 +122,6 @@ export class CreateShiftDto {
   @Type(() => Number)
   minimumWorkingHours?: number;
 
-  @ApiPropertyOptional({ example: 4, description: 'Hours that count as a half day' })
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
-  @Max(12)
-  @Type(() => Number)
-  halfDayMinimumHours?: number;
-
   @ApiPropertyOptional({ example: true, description: 'Whether shift is eligible for overtime pay' })
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')

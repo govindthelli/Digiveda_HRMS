@@ -213,6 +213,9 @@ export class JobPortalWorkerService {
       where: { id: row.jobPostingId },
     });
     if (!jobPosting) return { row, reason: 'Job posting no longer exists' };
+    if (jobPosting.isConfidential) {
+      return { row, reason: 'A confidential job cannot be published to a portal' };
+    }
     if (jobPosting.companyId !== row.companyId) {
       return { row, reason: 'Job posting belongs to another company' };
     }

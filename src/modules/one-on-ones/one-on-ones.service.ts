@@ -3,9 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
-import { DomainEventsService } from '../notifications/domain-events.service';
 import { PrismaService } from '../../common/prisma';
 import { OneOnOneTalkingPointSource, Prisma } from '@prisma/client';
 import { assertRecordInTenant } from '../../common/utils/tenant-scope.util';
@@ -27,10 +25,7 @@ interface OneOnOneActor {
 
 @Injectable()
 export class OneOnOnesService {
-  constructor(
-    private prisma: PrismaService,
-    @Optional() private readonly domainEvents?: DomainEventsService
-  ) {}
+  constructor(private prisma: PrismaService) {}
 
   /**
    * A one-on-one meeting carries the manager's confidential `privateNotes`. The
@@ -75,9 +70,7 @@ export class OneOnOnesService {
     // Only the meeting's manager (or HR) may mutate the record; the employee
     // participant must not overwrite the manager's private notes/agenda.
     if (action === 'manage' && !isManager) {
-      throw new ForbiddenException(
-        'Only the meeting manager or an HR admin can update this meeting'
-      );
+      throw new ForbiddenException('Only the meeting manager or an HR admin can update this meeting');
     }
 
     return { isManager };
@@ -90,7 +83,10 @@ export class OneOnOnesService {
    * their own id or a manager who reports (directly/indirectly) to them. HR admins
    * (and internal callers with no actor) keep tenant-wide oversight.
    */
-  private async assertActorCanReadManagerScope(targetManagerId: string, actor?: OneOnOneActor) {
+  private async assertActorCanReadManagerScope(
+    targetManagerId: string,
+    actor?: OneOnOneActor
+  ) {
     if (!actor || actor.isHrAdmin) {
       return;
     }
@@ -278,37 +274,13 @@ export class OneOnOnesService {
       },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          select: { id: true, firstName: true, lastName: true },
         },
         actionItems: true,
       },
     });
 
     await this.createStructuredTalkingPoints(meeting.id, dto, agendaTemplate);
-    if (this.domainEvents) {
-      const companyId = (
-        await this.prisma.employee.findUnique({
-          where: { id: dto.employeeId },
-          select: { companyId: true },
-        })
-      )?.companyId;
-      if (companyId) {
-        await this.domainEvents.enqueue(this.prisma, {
-          companyId,
-          eventKey: 'one_on_one.scheduled',
-          idempotencyKey: `one_on_one.scheduled:${meeting.id}`,
-          payload: {
-            recipientEmployeeIds: [dto.employeeId],
-            actorEmployeeId: managerId,
-            entityType: 'one_on_one',
-            entityId: meeting.id,
-            link: '/performance/one-on-ones',
-            variables: { title: meeting.title || 'One-on-one meeting' },
-          },
-        });
-        this.domainEvents.kick();
-      }
-    }
     return meeting;
   }
 
@@ -354,7 +326,7 @@ export class OneOnOnesService {
         take,
         include: {
           employee: {
-            select: { id: true, firstName: true, lastName: true, employeeCode: true },
+            select: { id: true, firstName: true, lastName: true },
           },
           actionItems: true,
         },
@@ -379,13 +351,7 @@ export class OneOnOnesService {
       where: { id },
       include: {
         employee: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            employeeCode: true,
-            companyId: true,
-          },
+          select: { id: true, firstName: true, lastName: true, companyId: true },
         },
         actionItems: {
           orderBy: { createdAt: 'desc' },
@@ -418,12 +384,7 @@ export class OneOnOnesService {
     return meeting;
   }
 
-  async update(
-    id: string,
-    dto: UpdateMeetingDto,
-    companyId?: string | null,
-    actor?: OneOnOneActor
-  ) {
+  async update(id: string, dto: UpdateMeetingDto, companyId?: string | null, actor?: OneOnOneActor) {
     const existingMeeting = await this.findOne(id, companyId, actor);
     // Only the meeting's manager (or an HR admin) may mutate the record; the
     // employee participant must not overwrite the manager's private notes/agenda.
@@ -455,7 +416,7 @@ export class OneOnOnesService {
       },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          select: { id: true, firstName: true, lastName: true },
         },
       },
     });
@@ -571,8 +532,8 @@ export class OneOnOnesService {
     });
   }
 
-  async getTalkingPoints(meetingId: string, companyId?: string | null, actor?: OneOnOneActor) {
-    await this.findOne(meetingId, companyId, actor);
+  async getTalkingPoints(meetingId: string, companyId?: string | null) {
+    await this.findOne(meetingId, companyId);
     return this.prisma.oneOnOneTalkingPoint.findMany({
       where: { meetingId },
       orderBy: { createdAt: 'asc' },
@@ -608,12 +569,8 @@ export class OneOnOnesService {
     });
   }
 
-  async getFeedbackDiscussions(
-    meetingId: string,
-    companyId?: string | null,
-    actor?: OneOnOneActor
-  ) {
-    await this.findOne(meetingId, companyId, actor);
+  async getFeedbackDiscussions(meetingId: string, companyId?: string | null) {
+    await this.findOne(meetingId, companyId);
     return this.prisma.oneOnOneFeedbackDiscussion.findMany({
       where: { meetingId },
       include: { feedback: true },
@@ -655,7 +612,7 @@ export class OneOnOnesService {
       },
       include: {
         employee: {
-          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          select: { id: true, firstName: true, lastName: true },
         },
       },
       orderBy: { scheduledAt: 'asc' },
@@ -689,8 +646,8 @@ export class OneOnOnesService {
     });
   }
 
-  async getCalendarEvent(id: string, companyId?: string | null, actor?: OneOnOneActor) {
-    const meeting = await this.findOne(id, companyId, actor);
+  async getCalendarEvent(id: string, companyId?: string | null) {
+    const meeting = await this.findOne(id, companyId);
 
     const startDate = new Date(meeting.scheduledAt);
     const endDate = new Date(startDate);

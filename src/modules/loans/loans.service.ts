@@ -107,6 +107,10 @@ export class LoansService {
     });
     const salary = employee.salaries[0] ?? fallbackSalary;
 
+    if (!salary) {
+      throw new BadRequestException('Current salary record is required for loan eligibility');
+    }
+
     const activeLoans = await this.prisma.loan.findMany({
       where: {
         employeeId,
@@ -118,8 +122,8 @@ export class LoansService {
       },
     });
 
-    const annualCTC = Number(salary?.annualCTC ?? 0);
-    const monthlyGross = Number(salary?.monthlyGross ?? 0);
+    const annualCTC = Number(salary.annualCTC);
+    const monthlyGross = Number(salary.monthlyGross);
     const maxOutstandingPct = Number(process.env.LOAN_MAX_OUTSTANDING_PCT ?? 50);
     const maxEmiPct = Number(process.env.LOAN_MAX_EMI_PCT ?? 40);
 
@@ -133,13 +137,6 @@ export class LoansService {
     const maxMonthlyEmiAllowed = (monthlyGross * maxEmiPct) / 100;
 
     const reasons: string[] = [];
-    // Having no current salary record is an ordinary state (new joiner, comp not
-    // yet set) and this endpoint already models "cannot borrow, and here is why"
-    // as eligible/reasons. Reporting it as a 400 instead broke the loans page for
-    // every such employee; createLoan still rejects on !eligible below.
-    if (!salary) {
-      reasons.push('no current salary record on file');
-    }
     if (requestedAmount && currentOutstanding + requestedAmount > maxOutstandingAllowed) {
       reasons.push('requested amount exceeds outstanding limit');
     }

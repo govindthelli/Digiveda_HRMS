@@ -1,0 +1,571 @@
+﻿
+> @hrms/api@1.0.0 build C:\Users\AshuJaiswal\OneDrive - Stannik Technologies LLP\Desktop\HRMS\HRMS\backend
+> node ./scripts/build.cjs
+
+node.exe : [96msrc/common/authorization/authorization.service.ts[0m:[93m193[0m:[93m74[0m - [91merror[0m[90m 
+TS2353: [0mObject literal may only specify known properties, and 'canonicalKey' does not exist in type 
+'PermissionSelect<DefaultArgs>'.
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([96msrc/common...<DefaultArgs>'.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+[7m193[0m               select: { scope: true, permission: { select: { code: true, canonicalKey: true } } },
+[7m   [0m [91m                                                                         ~~~~~~~~~~~~[0m
+[96msrc/common/authorization/authorization.service.ts[0m:[93m251[0m:[93m25[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'role' does not exist on type '{ email: string; createdBy: string | null; updatedBy: string | null; 
+companyId: string | null; deletedAt: Date | null; id: string; password: string; passwordChangedAt: Date | null; ... 18 
+more ...; updatedAt: Date; }'.
+
+[7m251[0m     pushRolePerms(user?.role?.permissions || []);
+[7m   [0m [91m                        ~~~~[0m
+[96msrc/common/authorization/authorization.service.ts[0m:[93m252[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'roleAssignments' does not exist on type '{ email: string; createdBy: string | null; updatedBy: string | 
+null; companyId: string | null; deletedAt: Date | null; id: string; password: string; passwordChangedAt: Date | null; 
+... 18 more ...; updatedAt: Date; }'.
+
+[7m252[0m     for (const assignment of user?.roleAssignments || []) {
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~[0m
+[96msrc/common/authorization/authorization.service.ts[0m:[93m256[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'receivedDelegations' does not exist on type '{ email: string; createdBy: string | null; updatedBy: 
+string | null; companyId: string | null; deletedAt: Date | null; id: string; password: string; passwordChangedAt: Date 
+| null; ... 18 more ...; updatedAt: Date; }'.
+
+[7m256[0m     for (const delegation of user?.receivedDelegations || []) {
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m88[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'resolveForDate' does not exist on type 'ShiftsService'.
+
+[7m88[0m       this.shifts.resolveForDate(employeeId, date),
+[7m  [0m [91m                  ~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m24[0m:[93m9[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'selfieReview' does not exist in type 
+'AttendanceSelect<DefaultArgs>'.
+
+[7m24[0m         selfieReview: { select: { status: true, note: true } },
+[7m  [0m [91m        ~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m32[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'selfieReview' does not exist on type '{ createdBy: string | null; updatedBy: string | null; employeeId: 
+string; deletedAt: Date | null; id: string; createdAt: Date; updatedAt: Date; remarks: string | null; ... 40 more ...; 
+isVpnDetected: boolean; }'.
+
+[7m32[0m         row.selfieReview?.status === 'APPROVED'
+[7m  [0m [91m            ~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m34[0m:[93m17[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'selfieReview' does not exist on type '{ createdBy: string | null; updatedBy: string | null; employeeId: 
+string; deletedAt: Date | null; id: string; createdAt: Date; updatedAt: Date; remarks: string | null; ... 40 more ...; 
+isVpnDetected: boolean; }'.
+
+[7m34[0m           : row.selfieReview?.status === 'REJECTED'
+[7m  [0m [91m                ~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m56[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceSelfieReview' does not exist on type 'PrismaService'.
+
+[7m56[0m     return this.prisma.attendanceSelfieReview.upsert({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m89[0m:[93m13[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'attendanceDeviceUnlockedAt' does not exist in type 
+'EmployeeSelect<DefaultArgs>'.
+
+[7m89[0m             attendanceDeviceUnlockedAt: true,
+[7m  [0m [91m            ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m110[0m:[93m23[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'employeeDeviceBinding' does not exist on type 'PrismaService'. Did you mean 'mobileDeviceBinding'?
+
+[7m110[0m     await this.prisma.employeeDeviceBinding.updateMany({
+[7m   [0m [91m                      ~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m6067[
+0m:[93m7[0m
+    [7m6067[0m   get mobileDeviceBinding(): Prisma.MobileDeviceBindingDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~~~~~[0m
+    'mobileDeviceBinding' is declared here.
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m116[0m:[93m15[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'attendanceDeviceUnlockedAt' does not exist in type 
+'(Without<EmployeeUpdateInput, EmployeeUncheckedUpdateInput> & EmployeeUncheckedUpdateInput) | (Without<...> & 
+EmployeeUpdateInput)'.
+
+[7m116[0m       data: { attendanceDeviceUnlockedAt: new Date() },
+[7m   [0m [91m              ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m77025
+[0m:[93m5[0m
+    [7m77025[0m     data: XOR<EmployeeUpdateInput, EmployeeUncheckedUpdateInput>
+    [7m     [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+EmployeeSelect<DefaultArgs> | null | undefined; include?: EmployeeInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & EmployeeUncheckedUpdateInput) | (Without<...> & EmployeeUpdateInput); where: EmployeeWhereUniqueInput; 
+}'
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m117[0m:[93m27[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'attendanceDeviceUnlockedAt' does not exist in type 
+'EmployeeSelect<DefaultArgs>'.
+
+[7m117[0m       select: { id: true, attendanceDeviceUnlockedAt: true },
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m77017
+[0m:[93m5[0m
+    [7m77017[0m     select?: EmployeeSelect<ExtArgs> | null
+    [7m     [0m [96m    ~~~~~~[0m
+    The expected type comes from property 'select' which is declared here on type '{ select?: 
+EmployeeSelect<DefaultArgs> | null | undefined; include?: EmployeeInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & EmployeeUncheckedUpdateInput) | (Without<...> & EmployeeUpdateInput); where: EmployeeWhereUniqueInput; 
+}'
+[96msrc/modules/attendance/attendance-scheme.util.ts[0m:[93m99[0m:[93m52[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'GEOMARK' does not exist on type 'typeof CheckInMethodDto'.
+
+[7m99[0m   if (swipe === 'GEOMARK') return CheckInMethodDto.GEOMARK;
+[7m  [0m [91m                                                   ~~~~~~~[0m
+[96msrc/modules/attendance/attendance-setup.service.ts[0m:[93m42[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'geoFenceEnabled' does not exist in type 
+'LocationSelect<DefaultArgs>'.
+
+[7m42[0m           geoFenceEnabled: true,
+[7m  [0m [91m          ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-setup.service.ts[0m:[93m83[0m:[93m20[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'geoFenceEnabled' does not exist on type '{ email: string | null; companyId: string; name: string; phone: 
+string | null; id: string; isActive: boolean; createdAt: Date; updatedAt: Date; code: string; timezone: string; 
+addressLine1: string | null; ... 13 more ...; isHeadOffice: boolean; }'.
+
+[7m83[0m       if (location.geoFenceEnabled === false) {
+[7m  [0m [91m                   ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-setup.service.ts[0m:[93m203[0m:[93m42[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'requireSelfieOnPunch' does not exist on type '{ companyId: string; id: string; createdAt: Date; 
+updatedAt: Date; departmentGraceMinutes: JsonValue; gradeGraceMinutes: JsonValue; employeeGraceMinutes: JsonValue; ... 
+15 more ...; autoEscalationRules: JsonValue; }'.
+
+[7m203[0m             requireSelfieOnPunch: policy.requireSelfieOnPunch,
+[7m   [0m [91m                                         ~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m286[0m:[93m23[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingAccessAudit' does not exist on type 'PrismaService'.
+
+[7m286[0m     await this.prisma.trackingAccessAudit.create({
+[7m   [0m [91m                      ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.controller.ts[0m:[93m6[0m:[93m31[0m - [91merror[0m[90m TS2305: 
+[0mModule '"../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m6[0m import { CurrentUser, Public, RequirePermission, Roles } from '../../common/decorators';
+[7m [0m [91m                              ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m34[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'verifyAdminConnection' does not exist on type 'EmailService'.
+
+[7m34[0m     return this.emailService.verifyAdminConnection(user.id);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m44[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'sendAdminTest' does not exist on type 'EmailService'.
+
+[7m44[0m     return this.emailService.sendAdminTest(user.id, user.email);
+[7m  [0m [91m                             ~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m52[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'listContentTemplates' does not exist on type 'EmailService'.
+
+[7m52[0m     return this.emailService.listContentTemplates();
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m60[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'createContentTemplate' does not exist on type 'EmailService'.
+
+[7m60[0m     return this.emailService.createContentTemplate(dto);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m71[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'updateContentTemplate' does not exist on type 'EmailService'.
+
+[7m71[0m     return this.emailService.updateContentTemplate(templateKey, dto);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m79[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'previewContentTemplate' does not exist on type 'EmailService'.
+
+[7m79[0m     return this.emailService.previewContentTemplate(templateKey, dto.variables);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m156[0m:[93m77[0m - [91merror[0m[90m TS2367: 
+[0mThis comparison appears to be unintentional because the types 'IntegrationCategory' and '"JOB_PORTAL"' have no 
+overlap.
+
+[7m156[0m       const active = Boolean(connection && connection.isActive !== false && connection.category === 
+'JOB_PORTAL');
+[7m   [0m [91m                                                                            
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m189[0m:[93m17[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'isConfidential' does not exist on type '{ companyId: string; id: string; createdAt: Date; updatedAt: 
+Date; description: string; status: JobPostingStatus; title: string; branding: JsonValue; ... 11 more ...; archivedAt: 
+Date | null; }'.
+
+[7m189[0m     if (posting.isConfidential) {
+[7m   [0m [91m                ~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m226[0m:[93m55[0m - [91merror[0m[90m TS2559: 
+[0mType '{ companyId: string; id: string; createdAt: Date; updatedAt: Date; description: string; status: 
+JobPostingStatus; title: string; branding: JsonValue; ... 11 more ...; archivedAt: Date | null; }' has no properties 
+in common with type '{ showSalary?: boolean | null | undefined; salaryMin?: string | { toString(): string; } | null | 
+undefined; salaryMax?: string | { toString(): string; } | null | undefined; }'.
+
+[7m226[0m       const portalOptions = this.visiblePortalOptions(posting, {
+[7m   [0m [91m                                                      ~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m10[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"../../common/utils/background-jobs.util"' has no exported member 'isJobPortalWorkerEnabled'.
+
+[7m10[0m import { isJobPortalWorkerEnabled } from '../../common/utils/background-jobs.util';
+[7m  [0m [91m         ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m216[0m:[93m20[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'isConfidential' does not exist on type '{ companyId: string; id: string; createdAt: Date; updatedAt: 
+Date; description: string; status: JobPostingStatus; title: string; branding: JsonValue; ... 11 more ...; archivedAt: 
+Date | null; }'.
+
+[7m216[0m     if (jobPosting.isConfidential) {
+[7m   [0m [91m                   ~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m242[0m:[93m33[0m - [91merror[0m[90m TS2367: 
+[0mThis comparison appears to be unintentional because the types 'IntegrationCategory' and '"JOB_PORTAL"' have no 
+overlap.
+
+[7m242[0m     if (!connection.isActive || connection.category !== 'JOB_PORTAL') {
+[7m   [0m [91m                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.controller.ts[0m:[93m5[0m:[93m31[0m - [91merror[0m[90m TS2305: 
+[0mModule '"../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m5[0m import { CurrentUser, Public, RequirePermission, Roles } from '../../common/decorators';
+[7m [0m [91m                              ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m43[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"LINKEDIN" | "ZWAYAM_AMPLIFY"' is not assignable to type 'IntegrationProvider'.
+  Type '"LINKEDIN"' is not assignable to type 'IntegrationProvider'.
+
+[7m43[0m         provider,
+[7m  [0m [91m        ~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m530696
+[0m:[93m5[0m
+    [7m530696[0m     provider: $Enums.IntegrationProvider
+    [7m      [0m [96m    ~~~~~~~~[0m
+    The expected type comes from property 'provider' which is declared here on type 
+'(Without<IntegrationConfigCreateInput, IntegrationConfigUncheckedCreateInput> & 
+IntegrationConfigUncheckedCreateInput) | (Without<...> & IntegrationConfigCreateInput)'
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m44[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory'.
+
+[7m44[0m         category: 'JOB_PORTAL',
+[7m  [0m [91m        ~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m530697
+[0m:[93m5[0m
+    [7m530697[0m     category: $Enums.IntegrationCategory
+    [7m      [0m [96m    ~~~~~~~~[0m
+    The expected type comes from property 'category' which is declared here on type 
+'(Without<IntegrationConfigCreateInput, IntegrationConfigUncheckedCreateInput> & 
+IntegrationConfigUncheckedCreateInput) | (Without<...> & IntegrationConfigCreateInput)'
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m60[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | EnumIntegrationCategoryFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m60[0m         category: 'JOB_PORTAL',
+[7m  [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m61[0m:[93m26[0m - [91merror[0m[90m TS2322: [0mType 
+'"LINKEDIN" | "ZWAYAM_AMPLIFY"' is not assignable to type 'IntegrationProvider'.
+
+[7m61[0m         provider: { in: [...PROVIDERS] },
+[7m  [0m [91m                         ~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m151[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | EnumIntegrationCategoryFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m151[0m         category: 'JOB_PORTAL',
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m152[0m:[93m26[0m - [91merror[0m[90m TS2322: 
+[0mType '"LINKEDIN" | "ZWAYAM_AMPLIFY"' is not assignable to type 'IntegrationProvider'.
+
+[7m152[0m         provider: { in: [...PROVIDERS] },
+[7m   [0m [91m                         ~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m232[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"LINKEDIN"' is not assignable to type 'IntegrationProvider | EnumIntegrationProviderFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m232[0m         provider: 'LINKEDIN',
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m233[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | EnumIntegrationCategoryFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m233[0m         category: 'JOB_PORTAL',
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-posting-portals.controller.ts[0m:[93m4[0m:[93m23[0m - [91merror[0m[90m 
+TS2305: [0mModule '"../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m4[0m import { CurrentUser, RequirePermission, Roles } from '../../common/decorators';
+[7m [0m [91m                      ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m103[0m:[93m29[0m - [91merror[0m[90m TS2322: 
+[0mType '"LINKEDIN"' is not assignable to type 'IntegrationProvider | 
+EnumIntegrationProviderFilter<"IntegrationConfig"> | undefined'.
+
+[7m103[0m         where: { companyId, provider: 'LINKEDIN', category: 'JOB_PORTAL' },
+[7m   [0m [91m                            ~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m103[0m:[93m51[0m - [91merror[0m[90m TS2322: 
+[0mType '"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | 
+EnumIntegrationCategoryFilter<"IntegrationConfig"> | undefined'.
+
+[7m103[0m         where: { companyId, provider: 'LINKEDIN', category: 'JOB_PORTAL' },
+[7m   [0m [91m                                                  ~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m140[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'isConfidential' does not exist in type 
+'Without<JobPostingRelationFilter, JobPostingWhereInput> & JobPostingWhereInput'.
+
+[7m140[0m           isConfidential: false,
+[7m   [0m [91m          ~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m143[0m:[93m41[0m - [91merror[0m[90m TS2322: 
+[0mType '"LINKEDIN"' is not assignable to type 'IntegrationProvider | 
+EnumIntegrationProviderFilter<"IntegrationConfig"> | undefined'.
+
+[7m143[0m         integrationConfig: { companyId, provider: 'LINKEDIN', category: 'JOB_PORTAL', isActive: true },
+[7m   [0m [91m                                        ~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m143[0m:[93m63[0m - [91merror[0m[90m TS2322: 
+[0mType '"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | 
+EnumIntegrationCategoryFilter<"IntegrationConfig"> | undefined'.
+
+[7m143[0m         integrationConfig: { companyId, provider: 'LINKEDIN', category: 'JOB_PORTAL', isActive: true },
+[7m   [0m [91m                                                              ~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m153[0m:[93m15[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'jobPosting' does not exist on type '{ companyId: string; maxAttempts: number; id: string; createdAt: 
+Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'jobPostingId'?
+
+[7m153[0m       if (row.jobPosting.companyId !== companyId || row.integrationConfig.companyId !== companyId) 
+continue;
+[7m   [0m [91m              ~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m153[0m:[93m57[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'integrationConfig' does not exist on type '{ companyId: string; maxAttempts: number; id: string; 
+createdAt: Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'integrationConfigId'?
+
+[7m153[0m       if (row.jobPosting.companyId !== companyId || row.integrationConfig.companyId !== companyId) 
+continue;
+[7m   [0m [91m                                                        ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m154[0m:[93m73[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'integrationConfig' does not exist on type '{ companyId: string; maxAttempts: number; id: string; 
+createdAt: Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'integrationConfigId'?
+
+[7m154[0m       const config = await this.integrations.decryptJobPortalConfig(row.integrationConfig.config);
+[7m   [0m [91m                                                                        ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m158[0m:[93m26[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'jobPosting' does not exist on type '{ companyId: string; maxAttempts: number; id: string; createdAt: 
+Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'jobPostingId'?
+
+[7m158[0m         where: { id: row.jobPosting.requisitionId, companyId },
+[7m   [0m [91m                         ~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m174[0m:[93m50[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'jobPosting' does not exist on type '{ companyId: string; maxAttempts: number; id: string; createdAt: 
+Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'jobPostingId'?
+
+[7m174[0m         applyUrl = this.postings.applyUrlFor(row.jobPosting.slug);
+[7m   [0m [91m                                                 ~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m179[0m:[93m13[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'jobPosting' does not exist on type '{ companyId: string; maxAttempts: number; id: string; createdAt: 
+Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'jobPostingId'?
+
+[7m179[0m         row.jobPosting,
+[7m   [0m [91m            ~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m187[0m:[93m17[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'integrationConfig' does not exist on type '{ companyId: string; maxAttempts: number; id: string; 
+createdAt: Date; updatedAt: Date; status: JobPortalPostingStatus; operation: JobPortalOperation; ... 20 more ...; 
+lastProviderPayload: JsonValue; }'. Did you mean 'integrationConfigId'?
+
+[7m187[0m         id: row.integrationConfig.id,
+[7m   [0m [91m                ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-postings/job-posting-due-date.scheduler.ts[0m:[93m40[0m:[93m32[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'closeDuePostings' does not exist on type 'JobPostingsService'.
+
+[7m40[0m         () => this.jobPostings.closeDuePostings(now, { lock: 'redis' }),
+[7m  [0m [91m                               ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-postings/job-posting-due-date.scheduler.ts[0m:[93m51[0m:[93m32[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'closeDuePostings' does not exist on type 'JobPostingsService'.
+
+[7m51[0m         await this.jobPostings.closeDuePostings(now, { lock: 'unlocked-dev' });
+[7m  [0m [91m                               ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-postings/job-posting-due-date.scheduler.ts[0m:[93m55[0m:[93m30[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'recordAutoCloseSkipped' does not exist on type 'JobPostingsService'.
+
+[7m55[0m       await this.jobPostings.recordAutoCloseSkipped(message);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m25[0m:[93m10[0m - [91merror[0m[90m TS2724: 
+[0m'"./dto"' has no exported member named 'ConvertOfferDto'. Did you mean 'CounterOfferDto'?
+
+[7m25[0m import { ConvertOfferDto, JoiningDateDto, RevokeHireDto } from './dto';
+[7m  [0m [91m         ~~~~~~~~~~~~~~~[0m
+
+  [96msrc/modules/offers/dto/offer.dto.ts[0m:[93m168[0m:[93m14[0m
+    [7m168[0m export class CounterOfferDto {
+    [7m   [0m [96m             ~~~~~~~~~~~~~~~[0m
+    'CounterOfferDto' is declared here.
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m25[0m:[93m27[0m - [91merror[0m[90m TS2305: 
+[0mModule '"./dto"' has no exported member 'JoiningDateDto'.
+
+[7m25[0m import { ConvertOfferDto, JoiningDateDto, RevokeHireDto } from './dto';
+[7m  [0m [91m                          ~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m25[0m:[93m43[0m - [91merror[0m[90m TS2305: 
+[0mModule '"./dto"' has no exported member 'RevokeHireDto'.
+
+[7m25[0m import { ConvertOfferDto, JoiningDateDto, RevokeHireDto } from './dto';
+[7m  [0m [91m                                          ~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m115[0m:[93m22[0m - [91merror[0m[90m TS2322: 
+[0mType 'string | null' is not assignable to type 'string | StringFilter<"Employee"> | undefined'.
+  Type 'null' is not assignable to type 'string | StringFilter<"Employee"> | undefined'.
+
+[7m115[0m             where: { id: employeeId, companyId },
+[7m   [0m [91m                     ~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m138[0m:[93m55[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'createWithinTransaction' does not exist on type 'EmployeesService'.
+
+[7m138[0m           const created = await this.employeesService.createWithinTransaction(
+[7m   [0m [91m                                                      ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m166[0m:[93m18[0m - [91merror[0m[90m TS2322: 
+[0mType 'string | null' is not assignable to type 'string | (EmployeeEmployeeCodeCompanyIdCompoundUniqueInput & 
+string) | undefined'.
+  Type 'null' is not assignable to type 'string | (EmployeeEmployeeCodeCompanyIdCompoundUniqueInput & string) | 
+undefined'.
+
+[7m166[0m         where: { id: employeeId },
+[7m   [0m [91m                 ~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m455981
+[0m:[93m5[0m
+    [7m455981[0m     id?: string
+    [7m      [0m [96m    ~~[0m
+    The expected type comes from property 'id' which is declared here on type 'EmployeeWhereUniqueInput'
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m181[0m:[93m55[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'createCaseForHire' does not exist on type 'OnboardingService'.
+
+[7m181[0m       const onboarding = await this.onboardingService.createCaseForHire(
+[7m   [0m [91m                                                      ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m202[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'salaryDraft' does not exist in type 
+'Without<OfferUpdateInput, OfferUncheckedUpdateInput> & OfferUncheckedUpdateInput'.
+
+[7m202[0m           salaryDraft: salaryDraft as Prisma.InputJsonValue,
+[7m   [0m [91m          ~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m171155
+[0m:[93m5[0m
+    [7m171155[0m     data: XOR<OfferUpdateInput, OfferUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: OfferSelect<DefaultArgs> | 
+null | undefined; include?: OfferInclude<DefaultArgs> | null | undefined; data: (Without<...> & 
+OfferUncheckedUpdateInput) | (Without<...> & OfferUpdateInput); where: OfferWhereUniqueInput; }'
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m265[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'sendAccountWelcome' does not exist on type 'EmployeesService'.
+
+[7m265[0m       await this.employeesService.sendAccountWelcome({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m512[0m:[93m72[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'salaryStructureId' does not exist on type '{ application: { candidate: { email: string; companyId: 
+string | null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: { 
+...; } | null; } & { ......'.
+
+[7m512[0m     const structureId = await this.resolveStructureId(companyId, offer.salaryStructureId);
+[7m   [0m [91m                                                                       ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m436[0m:[93m38[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type '{ employeeId: string; employeeCode?: string | undefined; severity: "MEDIUM" | "HIGH"; code: 
+string; message: string; }' is not assignable to parameter of type 'PayrollComputationException'.
+  Types of property 'employeeCode' are incompatible.
+    Type 'string | undefined' is not assignable to type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
+
+[7m436[0m           computationExceptions.push(lopResolution.warning);
+[7m   [0m [91m                                     ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/reports.service.ts[0m:[93m982[0m:[93m36[0m - [91merror[0m[90m TS2345: [0mArgument of 
+type '{ frequency: string; dayOfWeek?: number | null | undefined; dayOfMonth?: number | null | undefined; timeOfDay: 
+string; timezone: string; }' is not assignable to parameter of type '{ frequency: string; dayOfWeek?: number | 
+undefined; dayOfMonth?: number | undefined; timeOfDay: string; timezone: string; }'.
+  Types of property 'dayOfWeek' are incompatible.
+    Type 'number | null | undefined' is not assignable to type 'number | undefined'.
+      Type 'null' is not assignable to type 'number | undefined'.
+
+[7m982[0m     return this.calculateNextRunAt(schedule, reference);
+[7m   [0m [91m                                   ~~~~~~~~[0m
+[96msrc/modules/reports/reports.service.ts[0m:[93m1030[0m:[93m15[0m - [91merror[0m[90m TS2322: [0mType '{ 
+notIn: readonly ["TERMINATED", "RESIGNED", "RETIRED"]; }' is not assignable to type 
+'EnumEmploymentStatusFilter<"Employee"> | EmploymentStatus | undefined'.
+  Type '{ notIn: readonly ["TERMINATED", "RESIGNED", "RETIRED"]; }' is not assignable to type 
+'EnumEmploymentStatusFilter<"Employee">'.
+    Types of property 'notIn' are incompatible.
+      Type 'readonly ["TERMINATED", "RESIGNED", "RETIRED"]' is not assignable to type 'EmploymentStatus[] | 
+FieldRef<"Employee", "EmploymentStatus[]"> | undefined'.
+        The type 'readonly ["TERMINATED", "RESIGNED", "RETIRED"]' is 'readonly' and cannot be assigned to the mutable 
+type 'EmploymentStatus[]'.
+
+[7m1030[0m               employmentStatus: employmentFilter,
+[7m    [0m [91m              ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.controller.ts[0m:[93m18[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"../../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m18[0m   RequirePermission,
+[7m  [0m [91m  ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m32[0m:[93m29[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'getScheduledReportDeliveryLedger' does not exist on type 
+'AdminConfigService'.
+
+[7m32[0m     return this.adminConfig.getScheduledReportDeliveryLedger(companyId);
+[7m  [0m [91m                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m36[0m:[93m29[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'setScheduledReportDeliveryLedger' does not exist on type 
+'AdminConfigService'.
+
+[7m36[0m     return this.adminConfig.setScheduledReportDeliveryLedger(companyId, enabled, changedById);
+[7m  [0m [91m                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m76[0m:[93m46[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'listCompaniesWithScheduledReportDeliveryLedger' does not exist on type 
+'AdminConfigService'.
+
+[7m76[0m     const companies = await this.adminConfig.listCompaniesWithScheduledReportDeliveryLedger();
+[7m  [0m [91m                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m79[0m:[93m9[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'company' implicitly has an 'any' type.
+
+[7m79[0m         company =>
+[7m  [0m [91m        ~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m82[0m:[93m12[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'company' implicitly has an 'any' type.
+Found 78 error(s).
+
+
+[7m82[0m       .map(company => company.companyId);
+[7m  [0m [91m           ~~~~~~~[0m
+[96msrc/modules/resignations/resignations.controller.ts[0m:[93m70[0m:[93m31[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type 'AuthenticatedUser' is not assignable to parameter of type 'import("C:/Users/AshuJaiswal/OneDrive 
+- Stannik Technologies 
+LLP/Desktop/HRMS/HRMS/backend/src/common/interfaces/authenticated-request.interface").AuthenticatedUser'.
+  Property 'email' is missing in type 'AuthenticatedUser' but required in type 'import("C:/Users/AshuJaiswal/OneDrive 
+- Stannik Technologies 
+LLP/Desktop/HRMS/HRMS/backend/src/common/interfaces/authenticated-request.interface").AuthenticatedUser'.
+
+[7m70[0m     return toResignationActor(user);
+[7m  [0m [91m                              ~~~~[0m
+
+  [96msrc/common/interfaces/authenticated-request.interface.ts[0m:[93m5[0m:[93m3[0m
+    [7m5[0m   email: string;
+    [7m [0m [96m  ~~~~~[0m
+    'email' is declared here.
+[96msrc/modules/resignations/resignations.service.ts[0m:[93m54[0m:[93m5[0m - [91merror[0m[90m TS2322: 
+[0mType '{} | null | undefined' is not assignable to type 'string | null | undefined'.
+  Type '{}' is not assignable to type 'string'.
+
+[7m54[0m     activeCompanyId:
+[7m  [0m [91m    ~~~~~~~~~~~~~~~[0m
+
+  [96msrc/modules/resignations/resignations.service.ts[0m:[93m44[0m:[93m3[0m
+    [7m44[0m   activeCompanyId?: string | null;
+    [7m  [0m [96m  ~~~~~~~~~~~~~~~[0m
+    The expected type comes from property 'activeCompanyId' which is declared here on type 'ResignationActor'
+[96msrc/modules/resignations/resignations.service.ts[0m:[93m56[0m:[93m5[0m - [91merror[0m[90m TS2322: 
+[0mType 'unknown' is not assignable to type 'boolean | undefined'.
+
+[7m56[0m     isSuperAdmin: user?.isSuperAdmin,
+[7m  [0m [91m    ~~~~~~~~~~~~[0m
+
+  [96msrc/modules/resignations/resignations.service.ts[0m:[93m45[0m:[93m3[0m
+    [7m45[0m   isSuperAdmin?: boolean;
+    [7m  [0m [96m  ~~~~~~~~~~~~[0m
+    The expected type comes from property 'isSuperAdmin' which is declared here on type 'ResignationActor'
+
+nest build exited with code 1
+ ELIFECYCLE  Command failed with exit code 1.

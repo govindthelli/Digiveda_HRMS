@@ -913,7 +913,7 @@ function createHarness() {
     undefined as any,
     undefined as any
   );
-  const payrollController = new PayrollController(payrollService, prisma as any);
+  const payrollController = new PayrollController(payrollService, prisma as any, {} as any);
   const resignationsController = new ResignationsController(resignationsService);
   const rolesGuard = new RolesGuard(new Reflector(), prisma as any);
 

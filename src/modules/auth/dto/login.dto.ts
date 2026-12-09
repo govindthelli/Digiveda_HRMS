@@ -1,5 +1,4 @@
 import {
-  IsBoolean,
   IsEmail,
   IsNotEmpty,
   IsOptional,
@@ -8,8 +7,7 @@ import {
   MinLength,
   Matches,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class LoginDto {
   @ApiProperty({ example: 'admin@hrms.com', description: 'User email address' })
@@ -50,12 +48,4 @@ export class LoginDto {
       'MFA code must be a 6-digit authenticator code, an 8-character one-time code, or an XXXX-XXXX recovery code',
   })
   mfaCode?: string;
-
-  @ApiPropertyOptional({ example: true, description: 'Keep the user signed in longer' })
-  @IsOptional()
-  @Transform(({ value }) =>
-    value === true || value === 'true' || value === 'on' || value === '1' || value === 1,
-  )
-  @IsBoolean()
-  rememberMe?: boolean;
 }

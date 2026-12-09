@@ -177,43 +177,6 @@ describe('PermissionsGuard', () => {
     expect(prisma.rolePermission.findMany).toHaveBeenCalled();
   });
 
-  it('does not let ADMIN skip a missing permission', async () => {
-    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
-      key === PERMISSIONS_KEY ? ['iam.role.assign'] : undefined
-    );
-    await expect(
-      guard.canActivate(
-        createContext({
-          role: { code: 'ADMIN' },
-          isSuperAdmin: false,
-          permissions: [],
-        })
-      )
-    ).rejects.toThrow(new ForbiddenException('Insufficient permissions'));
-  });
-
-  it('accepts a canonical permission when the user holds the legacy alias', async () => {
-    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
-      key === PERMISSIONS_KEY ? ['performance.review.assign'] : undefined
-    );
-    await expect(
-      guard.canActivate(
-        createContext({
-          permissions: ['performance-reviews:update'],
-        })
-      )
-    ).resolves.toBe(true);
-  });
-
-  it('lets platform isSuperAdmin skip permission checks', async () => {
-    (reflector.getAllAndOverride as jest.Mock).mockImplementation((key: string) =>
-      key === PERMISSIONS_KEY ? ['iam.role.assign'] : undefined
-    );
-    await expect(
-      guard.canActivate(createContext({ isSuperAdmin: true, permissions: [] }))
-    ).resolves.toBe(true);
-  });
-
   it('still denies when the company declares no role hierarchy to expand', async () => {
     const prisma = {
       company: { findUnique: jest.fn().mockResolvedValue({ settings: {} }) },

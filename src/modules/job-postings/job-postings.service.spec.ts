@@ -53,7 +53,6 @@ describe('JobPostingsService', () => {
         update: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
       },
-      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       jobApplication: {
         findUnique: jest.fn(),
         create: jest.fn(),
@@ -497,22 +496,5 @@ describe('JobPostingsService', () => {
       }),
     ]);
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('lists published internal postings for one company', async () => {
-    prisma.jobPosting.findMany.mockResolvedValue([{ id: 'posting-1', title: 'Platform Engineer' }]);
-
-    await expect(service.listInternal('company-1')).resolves.toEqual([
-      { id: 'posting-1', title: 'Platform Engineer' },
-    ]);
-    expect(prisma.jobPosting.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          companyId: 'company-1',
-          status: 'PUBLISHED',
-          sourceChannels: { array_contains: 'INTERNAL' },
-        },
-      })
-    );
   });
 });

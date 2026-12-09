@@ -9,6 +9,8 @@ export interface EmailRecipient {
   name?: string;
 }
 
+export type EmailRecipientMode = 'INDIVIDUAL' | 'BCC_BATCH';
+
 export interface EmailAttachment {
   filename: string;
   content?: Buffer | string;
@@ -30,6 +32,14 @@ export interface EmailOptions {
   replyTo?: string;
   priority?: 'high' | 'normal' | 'low';
   headers?: Record<string, string>;
+  recipientMode?: EmailRecipientMode;
+  skipTrace?: boolean;
+  trace?: {
+    companyId?: string;
+    event: string;
+    entityType?: string;
+    entityId?: string;
+  };
 }
 
 export interface EmailQueueJob {
@@ -107,6 +117,7 @@ export enum EmailTemplateType {
   PAYSLIP = 'payslip',
   OFFER_LETTER = 'offer-letter',
   INTERVIEW_INVITATION = 'interview-invitation',
+  INTERVIEW_SCHEDULED = 'interview-scheduled',
   RESIGNATION_ACKNOWLEDGMENT = 'resignation-acknowledgment',
   EXIT_CLEARANCE = 'exit-clearance',
   BIRTHDAY_WISH = 'birthday-wish',

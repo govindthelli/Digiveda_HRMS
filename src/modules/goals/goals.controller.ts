@@ -18,7 +18,6 @@ import {
   RateGoalDto,
   RequestGoalRevisionDto,
   DecideGoalRevisionDto,
-  VerifyGoalCompletionDto,
 } from './dto';
 import { GoalStatus, GoalType } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators';
@@ -26,7 +25,6 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { resolveTenantScopeCompanyId } from '../../common/utils/tenant-scope.util';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 
 const GOAL_ADMIN_ROLES = ['MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'] as const;
 const GOAL_ACCESS_ROLES = ['EMPLOYEE', ...GOAL_ADMIN_ROLES] as const;
@@ -68,12 +66,7 @@ export class GoalsController {
   @ApiResponse({ status: 400, description: 'Bad request' })
   create(@Body() dto: CreateGoalDto, @CurrentUser() user: AuthenticatedUser | null) {
     const employeeId = this.resolveRequestedEmployeeId(user, dto.employeeId);
-    return this.goalsService.create(employeeId, dto, {
-      roleCodes: this.getActorRoleCodes(user),
-      employeeId: (user?.employee?.id as string | undefined) ?? null,
-      userId: user?.id ?? null,
-      companyId: resolveTenantScopeCompanyId(user ?? undefined),
-    });
+    return this.goalsService.create(employeeId, dto, { roleCodes: this.getActorRoleCodes(user) });
   }
 
   @Get()
@@ -96,7 +89,6 @@ export class GoalsController {
       type,
       year: year ? parseInt(year) : undefined,
       companyId: resolveTenantScopeCompanyId(user ?? undefined),
-      actor: user,
     });
   }
 
@@ -242,7 +234,6 @@ export class GoalsController {
   }
 
   @Patch(':id/approve')
-  @RequirePermission('performance.goal.assign')
   @ApiOperation({ summary: 'Approve a goal' })
   @ApiResponse({ status: 200, description: 'Goal approved successfully' })
   @ApiResponse({ status: 404, description: 'Goal not found' })
@@ -259,41 +250,7 @@ export class GoalsController {
       {
         roleCodes: this.getActorRoleCodes(user),
         employeeId: (user?.employee?.id as string | undefined) ?? null,
-        userId: user?.id ?? null,
-        companyId: resolveTenantScopeCompanyId(user ?? undefined),
       }
-    );
-  }
-
-  @Post(':id/submit-completion')
-  @Roles(...GOAL_ACCESS_ROLES)
-  @ApiOperation({ summary: 'Submit a finished goal for manager verification' })
-  submitCompletion(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | null) {
-    return this.goalsService.submitCompletion(
-      id,
-      this.resolveEmployeeActorId(user),
-      resolveTenantScopeCompanyId(user ?? undefined)
-    );
-  }
-
-  @Patch(':id/verify-completion')
-  @RequirePermission('performance.goal.assign')
-  @ApiOperation({ summary: 'Verify or send back a completed goal' })
-  verifyCompletion(
-    @Param('id') id: string,
-    @Body() dto: VerifyGoalCompletionDto,
-    @CurrentUser() user: AuthenticatedUser | null
-  ) {
-    return this.goalsService.verifyCompletion(
-      id,
-      {
-        roleCodes: this.getActorRoleCodes(user),
-        employeeId: (user?.employee?.id as string | undefined) ?? null,
-        userId: user?.id ?? null,
-        companyId: resolveTenantScopeCompanyId(user ?? undefined),
-      },
-      dto,
-      resolveTenantScopeCompanyId(user ?? undefined)
     );
   }
 

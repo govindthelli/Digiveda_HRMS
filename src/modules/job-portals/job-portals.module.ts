@@ -9,6 +9,7 @@ import { JobPortalWorkerService } from './job-portal-worker.service';
 import { JobPostingPortalsController } from './job-posting-portals.controller';
 import { JobPortalsController } from './job-portals.controller';
 import { JobPortalsService } from './job-portals.service';
+import { LinkedInFeedService } from './linkedin-feed.service';
 
 @Module({
   imports: [IntegrationsModule],
@@ -16,6 +17,7 @@ import { JobPortalsService } from './job-portals.service';
   providers: [
     JobPortalsService,
     JobPortalPostingsService,
+    LinkedInFeedService,
     JobPortalWorkerService,
     SandboxPortalAdapter,
     LinkedInFeedAdapter,

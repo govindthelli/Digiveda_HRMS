@@ -1,4 +1,3 @@
-import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { EmployeesController } from './employees.controller';
 import { EmployeesService } from './employees.service';
 
@@ -152,15 +151,6 @@ describe('EmployeesController', () => {
     await controller.getStats('company-1', selfUser('emp-1'));
 
     expect(service.getHeadcountStats).toHaveBeenCalledWith('company-1');
-  });
-
-  it('restricts GET /employees/stats to company-admin roles', () => {
-    expect(Reflect.getMetadata(ROLES_KEY, EmployeesController.prototype.getStats)).toEqual([
-      'SUPER_ADMIN',
-      'ADMIN',
-      'HR_ADMIN',
-      'HR_MANAGER',
-    ]);
   });
 
   it('should list active business units in the actor company scope', async () => {

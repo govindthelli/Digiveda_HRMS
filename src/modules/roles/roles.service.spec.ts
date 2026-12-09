@@ -105,8 +105,8 @@ describe('RolesService', () => {
       });
       expect(prisma.rolePermission.createMany).toHaveBeenCalledWith({
         data: [
-          { roleId: 'role-1', permissionId: 'perm-1', scope: 'COMPANY' },
-          { roleId: 'role-1', permissionId: 'perm-2', scope: 'COMPANY' },
+          { roleId: 'role-1', permissionId: 'perm-1' },
+          { roleId: 'role-1', permissionId: 'perm-2' },
         ],
       });
       expect(result.id).toBe('role-1');
@@ -157,7 +157,7 @@ describe('RolesService', () => {
         data: { name: 'Senior Manager' },
       });
       expect(prisma.rolePermission.createMany).toHaveBeenCalledWith({
-        data: [{ roleId: 'role-1', permissionId: 'perm-3', scope: 'COMPANY' }],
+        data: [{ roleId: 'role-1', permissionId: 'perm-3' }],
       });
       expect(result.permissions).toHaveLength(1);
     });
@@ -205,7 +205,7 @@ describe('RolesService', () => {
         },
       });
       expect(prisma.rolePermission.createMany).toHaveBeenCalledWith({
-        data: [{ roleId: 'role-1', permissionId: 'perm-roles', scope: 'COMPANY' }],
+        data: [{ roleId: 'role-1', permissionId: 'perm-roles' }],
       });
       expect(result.effectiveCode).toBe('HR_ADMIN');
     });
@@ -303,7 +303,7 @@ describe('RolesService', () => {
 
       expect(mockPrismaService.user.findUnique).not.toHaveBeenCalled();
       expect(mockPrismaService.rolePermission.createMany).toHaveBeenCalledWith({
-        data: [{ roleId: 'role-1', permissionId: 'perm-payroll', scope: 'COMPANY' }],
+        data: [{ roleId: 'role-1', permissionId: 'perm-payroll' }],
       });
     });
   });

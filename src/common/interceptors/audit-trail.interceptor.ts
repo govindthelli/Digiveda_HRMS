@@ -60,9 +60,6 @@ export class AuditTrailInterceptor implements NestInterceptor {
       : undefined;
     const shouldCaptureDebugContext = Boolean(errorMessage);
 
-    // Fire-and-forget: AuditLogsService.create() is contractually non-rejecting
-    // (it diverts database failures to the durable failover sink), because an
-    // unhandled rejection here would take the whole process down.
     void this.auditLogsService.create({
       companyId: activeCompanyId,
       userId: request?.user?.isApiClient ? undefined : request?.user?.id,

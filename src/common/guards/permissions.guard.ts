@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import { EXACT_ROLES_KEY } from '../decorators/exact-roles.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { ALLOW_ANY_AUTHENTICATED_KEY } from '../decorators/allow-any-authenticated.decorator';
@@ -24,12 +25,6 @@ import {
 import { getRequestIpAddress } from '../utils/request-ip.util';
 import { PrismaService } from '../prisma';
 import { AuditLogsService } from '../../modules/audit-logs/audit-logs.service';
-import { AuthorizationService } from '../authorization/authorization.service';
-import { permissionAliases } from '../authorization/permission-compat';
-import {
-  REQUIRE_PERMISSION_META_KEY,
-  RequirePermissionMeta,
-} from '../decorators/require-permission.decorator';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -38,8 +33,7 @@ export class PermissionsGuard implements CanActivate {
   constructor(
     private reflector: Reflector,
     @Optional() private readonly auditLogsService?: AuditLogsService,
-    @Optional() private readonly prisma?: PrismaService,
-    @Optional() private readonly authorizationService?: AuthorizationService
+    @Optional() private readonly prisma?: PrismaService
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -78,9 +72,6 @@ export class PermissionsGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const { user } = request;
 
-    // Break-glass only: platform-global (tenant-unbound) isSuperAdmin, or an API
-    // client whose scopes were already checked in JwtAuthGuard. ADMIN and tenant
-    // SUPER_ADMIN must hold the permission like everyone else.
     if (user?.isApiClient || user?.isSuperAdmin) {
       return true;
     }
@@ -95,20 +86,22 @@ export class PermissionsGuard implements CanActivate {
         ? user.permissions.map((permission: string) => normalizePermissionCode(permission))
         : []
     );
-    const holds = (permission: string) =>
-      permissionAliases(permission).some(alias =>
-        userPermissions.has(normalizePermissionCode(alias))
-      );
-    let hasPermission = requiredPermissions.every(holds);
+    let hasPermission = requiredPermissions.every(permission => userPermissions.has(permission));
 
     if (!hasPermission) {
+      const exactRoles = this.reflector.getAllAndOverride<boolean>(EXACT_ROLES_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
       // RolesGuard resolves @Roles through the company's role hierarchy, so a role that
       // reaches a route only by INHERITANCE clears the role gate. Its JWT `permissions`
       // carry just its own role's rows, so checking those alone denied it here — the two
       // gates disagreed and the route was unreachable for that role. Expand the same way,
       // on the miss path only, so the happy path stays a pure in-memory set check.
-      await this.collectInheritedPermissions(user, userPermissions);
-      hasPermission = requiredPermissions.every(holds);
+      if (!exactRoles) {
+        await this.collectInheritedPermissions(user, userPermissions);
+        hasPermission = requiredPermissions.every(permission => userPermissions.has(permission));
+      }
     }
 
     if (!hasPermission) {
@@ -116,39 +109,7 @@ export class PermissionsGuard implements CanActivate {
       throw new ForbiddenException('Insufficient permissions');
     }
 
-    const scopeMeta = this.reflector.getAllAndOverride<RequirePermissionMeta>(
-      REQUIRE_PERMISSION_META_KEY,
-      [context.getHandler(), context.getClass()]
-    );
-    if (scopeMeta?.employeeIdParam && this.authorizationService) {
-      const employeeId = this.readRequestValue(request, scopeMeta.employeeIdParam);
-      if (employeeId) {
-        await this.authorizationService.assertPermission(
-          user,
-          scopeMeta.permission,
-          {
-            employeeId,
-            companyId: user?.employee?.companyId || user?.companyId,
-          },
-          { hideNotFound: scopeMeta.hideNotFound !== false }
-        );
-      }
-    }
-
     return true;
-  }
-
-  private readRequestValue(
-    request: {
-      params?: Record<string, unknown>;
-      body?: Record<string, unknown>;
-      query?: Record<string, unknown>;
-    },
-    key: string
-  ): string | undefined {
-    const value = request.params?.[key] ?? request.body?.[key] ?? request.query?.[key];
-    const trimmed = String(value || '').trim();
-    return trimmed || undefined;
   }
 
   /** Adds the permissions of every role `user` inherits (per company role hierarchy) to `into`. */

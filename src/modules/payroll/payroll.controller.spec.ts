@@ -28,7 +28,7 @@ describe('PayrollController', () => {
       },
     } as any;
 
-    controller = new PayrollController(service as any, prisma as any);
+    controller = new PayrollController(service as any, prisma as any, {} as any);
   });
 
   afterEach(() => {

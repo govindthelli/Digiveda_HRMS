@@ -184,6 +184,18 @@ describe('job posting portal hooks', () => {
     expect(jobs.get(JOB).description).toContain('different');
   });
 
+  it('queues UPDATE on a title save only when that portal row was already sent', async () => {
+    const pending = world();
+    const queued = pending.add();
+    await pending.jobsService.update(JOB, { title: 'Staff Engineer' } as any, actor);
+    expect(queued.operation).toBe('PUBLISH');
+
+    const sent = world();
+    const live = sent.add({ status: 'LIVE', operation: 'PUBLISH', liveAt: new Date() });
+    await sent.jobsService.update(JOB, { title: 'Staff Engineer' } as any, actor);
+    expect(live).toMatchObject({ status: 'PENDING', operation: 'UPDATE' });
+  });
+
   it('warns on a LinkedIn title change and not on another portal', async () => {
     const { jobsService, add } = world();
     const linkedIn = add();

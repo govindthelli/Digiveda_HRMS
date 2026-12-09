@@ -14,6 +14,21 @@ import { getEffectiveRoleCode } from './access-control.util';
  *  - the caller's active company id otherwise, so queries can be filtered with
  *    `where: { ...relationToEmployee: { companyId } }`.
  */
+/**
+ * Require a tenant company id for routes that must not run without company context
+ * (e.g. payroll F&F offboarding). Super-admins with no active company also fail closed.
+ */
+export function requireTenantScopeCompanyId(
+  user: AuthenticatedUser | undefined,
+  message = 'Company context is required'
+): string {
+  const scope = resolveTenantScopeCompanyId(user);
+  if (!scope) {
+    throw new ForbiddenException(message);
+  }
+  return scope;
+}
+
 export function resolveTenantScopeCompanyId(user?: AuthenticatedUser): string | null {
   if (!user) {
     return null;
@@ -34,30 +49,6 @@ export function resolveTenantScopeCompanyId(user?: AuthenticatedUser): string | 
   }
 
   return companyId || null;
-}
-
-/**
- * Fail-closed variant of `resolveTenantScopeCompanyId`.
- *
- *  - Returns the caller's company when one resolves.
- *  - Returns `null` (no scope filter) ONLY for platform super-admins
- *    (`user.isSuperAdmin === true`, tenant-unbound), the single break-glass.
- *  - Throws `ForbiddenException(message)` for every other caller with no
- *    resolved company, including a tenant SUPER_ADMIN role holder and a
- *    missing user, so a missing scope never means "unscoped".
- */
-export function requireTenantScopeCompanyId(
-  user: AuthenticatedUser | undefined,
-  message: string
-): string | null {
-  const companyId = resolveTenantScopeCompanyId(user);
-  if (companyId !== null) {
-    return companyId;
-  }
-  if (user?.isSuperAdmin === true) {
-    return null;
-  }
-  throw new ForbiddenException(message);
 }
 
 /**

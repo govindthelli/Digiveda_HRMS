@@ -24,7 +24,45 @@ export const MISSING_CONNECTION_WARNING =
 
 const postingInclude = {
   events: { orderBy: { createdAt: 'asc' as const } },
+  integrationConfig: { select: { name: true, companyId: true } },
 };
+
+export type JobPortalPostingEventView = {
+  id: string;
+  fromStatus: JobPortalPostingStatus | null;
+  toStatus: JobPortalPostingStatus;
+  operation: JobPortalOperation;
+  message: string | null;
+  createdAt: string | null;
+};
+
+export type JobPortalPostingView = {
+  id: string;
+  status: JobPortalPostingStatus;
+  operation: JobPortalOperation;
+  remotePostingId: string | null;
+  remotePostingUrl: string | null;
+  attemptCount: number;
+  lastError: string | null;
+  integrationConfigId: string;
+  portalCode: string;
+  boardCode: JobPortalBoardCode;
+  lastAttemptAt: string | null;
+  updatedAt: string | null;
+  createdAt: string | null;
+  submittedAt: string | null;
+  closedAt: string | null;
+  nextAttemptAt: string | null;
+  maxAttempts: number;
+  connectionName: string | null;
+  events: JobPortalPostingEventView[];
+};
+
+function iso(value: Date | string | null | undefined): string | null {
+  if (value == null) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
 
 export function portalContentHash(input: {
   title: string;
@@ -84,6 +122,61 @@ export class JobPortalPostingsService {
     private readonly registry: PortalAdapterRegistry
   ) {}
 
+  /**
+   * Wizard intent only. An empty list is valid. A confidential posting cannot
+   * name a portal. Each id must be an active LinkedIn or Zwayam connection
+   * for this company.
+   */
+  async validatePortalSelections(
+    companyId: string,
+    selections: Array<{
+      integrationConfigId: string;
+      boardCode?: string;
+      portalOptions?: Record<string, unknown>;
+    }> | undefined,
+    isConfidential: boolean
+  ) {
+    const rows = selections ?? [];
+    if (rows.length === 0) return [];
+    if (isConfidential) {
+      throw new BadRequestException('A confidential job cannot be published to a portal');
+    }
+    const normalized: Array<{
+      integrationConfigId: string;
+      provider: string;
+      boardCode: string;
+      portalOptions: Record<string, unknown>;
+    }> = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const connection = await this.prisma.integrationConfig.findFirst({
+        where: { id: row.integrationConfigId, companyId },
+      });
+      const provider = String(connection?.provider || '').toUpperCase();
+      const active = Boolean(connection && connection.isActive !== false && connection.category === 'JOB_PORTAL');
+      if (!active || (provider !== 'LINKEDIN' && provider !== 'ZWAYAM_AMPLIFY')) {
+        throw new BadRequestException('Portal selection must use an active LinkedIn or Zwayam connection');
+      }
+      const boardCode = provider === 'LINKEDIN' ? 'NONE' : String(row.boardCode || '').toUpperCase();
+      if (provider === 'ZWAYAM_AMPLIFY' && boardCode !== 'NAUKRI' && boardCode !== 'HIRIST' && boardCode !== 'IIMJOBS') {
+        throw new BadRequestException('boardCode must be NAUKRI, HIRIST, or IIMJOBS');
+      }
+      const key = `${connection!.id}:${boardCode}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const options = row.portalOptions && typeof row.portalOptions === 'object' && !Array.isArray(row.portalOptions)
+        ? row.portalOptions
+        : {};
+      normalized.push({
+        integrationConfigId: connection!.id,
+        provider,
+        boardCode,
+        portalOptions: options,
+      });
+    }
+    return normalized;
+  }
+
   async publishToPortals(
     jobPostingId: string,
     body: { connections: PortalPublishConnectionDto[] },
@@ -92,6 +185,9 @@ export class JobPortalPostingsService {
     const posting = await this.findJob(jobPostingId, user);
     if (posting.status !== 'PUBLISHED') {
       throw new BadRequestException('Only a published job can be queued for a portal');
+    }
+    if (posting.isConfidential) {
+      throw new BadRequestException('A confidential job cannot be published to a portal');
     }
     const requisition = await this.prisma.jobRequisition.findFirst({
       where: { id: posting.requisitionId, companyId: posting.companyId },
@@ -127,7 +223,10 @@ export class JobPortalPostingsService {
         });
         continue;
       }
-      const portalOptions = { ...(selection.portalOptions || {}), boardCode };
+      const portalOptions = this.visiblePortalOptions(posting, {
+        ...(selection.portalOptions || {}),
+        boardCode,
+      });
       const applyUrl = this.applyUrlFor(posting.slug);
       const job = this.buildPortalJob(posting, requisition, company, config, portalOptions, applyUrl);
       const adapter = this.registry.get(String(connection.provider));
@@ -291,6 +390,45 @@ export class JobPortalPostingsService {
       }
     }
     return warnings;
+  }
+
+  /**
+   * Job close (manual or due date). Only rows already sent to a portal are queued.
+   * PENDING, FAILED, and CLOSED rows are left as they are.
+   */
+  async closeSentForJob(
+    tx: Prisma.TransactionClient,
+    job: { id: string; companyId: string }
+  ): Promise<void> {
+    const rows = await tx.jobPortalPosting.findMany({
+      where: {
+        jobPostingId: job.id,
+        companyId: job.companyId,
+        status: { in: [JobPortalPostingStatus.SUBMITTED, JobPortalPostingStatus.LIVE] },
+      },
+    });
+    for (const row of rows) {
+      await this.applyQueuedClose(tx, row, 'request');
+    }
+  }
+
+  async listEventsForJob(companyId: string, jobPostingId: string) {
+    return this.prisma.jobPortalPostingEvent.findMany({
+      where: {
+        companyId,
+        jobPortalPosting: { jobPostingId, companyId },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        operation: true,
+        fromStatus: true,
+        toStatus: true,
+        message: true,
+        createdAt: true,
+      },
+    });
   }
 
   /**
@@ -588,7 +726,13 @@ export class JobPortalPostingsService {
   }
 
   private hashFor(
-    posting: { title: string; description: string },
+    posting: {
+      title: string;
+      description: string;
+      showSalary?: boolean | null;
+      salaryMin?: { toString(): string } | string | null;
+      salaryMax?: { toString(): string } | string | null;
+    },
     requisition: {
       requisitionCode: string;
       requisitionType?: string | null;
@@ -601,28 +745,70 @@ export class JobPortalPostingsService {
     boardCode: string,
     applyUrl: string
   ) {
-    const workplace = portalOptions.workplaceType;
+    const visible = this.visiblePortalOptions(posting, portalOptions);
+    const workplace = visible.workplaceType;
     return portalContentHash({
       title: posting.title,
       description: posting.description,
       location: requisition.location || { name: '', city: '', state: '', country: '' },
       employmentType: requisition.requisitionType || '',
       workplaceType: typeof workplace === 'string' ? workplace : '',
-      salary: {
-        min: requisition.minSalary == null ? '' : String(requisition.minSalary),
-        max: requisition.maxSalary == null ? '' : String(requisition.maxSalary),
-      },
+      salary: this.portalSalary(posting),
       requisitionCode: requisition.requisitionCode,
       applyUrl,
-      portalOptions,
+      portalOptions: visible,
       boardCode,
       posterEmail: typeof config.posterEmail === 'string' ? config.posterEmail : '',
     });
   }
 
+  /** Public salary only. The requisition band is not sent to a portal. */
+  private portalSalary(posting: {
+    showSalary?: boolean | null;
+    salaryMin?: { toString(): string } | string | null;
+    salaryMax?: { toString(): string } | string | null;
+  }) {
+    if (posting.showSalary !== true) return { min: '', max: '' };
+    return {
+      min: posting.salaryMin == null ? '' : String(posting.salaryMin),
+      max: posting.salaryMax == null ? '' : String(posting.salaryMax),
+    };
+  }
+
+  private visiblePortalOptions(
+    posting: {
+      showSalary?: boolean | null;
+      salaryMin?: { toString(): string } | string | null;
+      salaryMax?: { toString(): string } | string | null;
+    },
+    portalOptions: Record<string, unknown>
+  ) {
+    const next = { ...portalOptions };
+    if (posting.showSalary !== true) {
+      delete next.salary;
+      return next;
+    }
+    if (next.salary == null || next.salary === '') {
+      const salary = this.portalSalary(posting);
+      if (salary.min || salary.max) next.salary = salary;
+    }
+    return next;
+  }
+
   /** Shared by the queue writer and the worker so the adapter sees one PortalJob shape. */
   buildPortalJob(
-    posting: { id: string; companyId: string; title: string; description: string; slug: string; publishedAt: Date | null; createdAt: Date },
+    posting: {
+      id: string;
+      companyId: string;
+      title: string;
+      description: string;
+      slug: string;
+      publishedAt: Date | null;
+      createdAt: Date;
+      showSalary?: boolean | null;
+      salaryMin?: { toString(): string } | string | null;
+      salaryMax?: { toString(): string } | string | null;
+    },
     requisition: {
       requisitionCode: string;
       requisitionType?: string | null;
@@ -633,7 +819,8 @@ export class JobPortalPostingsService {
     portalOptions: Record<string, unknown>,
     applyUrl: string
   ): PortalJob {
-    const workplace = portalOptions.workplaceType;
+    const visible = this.visiblePortalOptions(posting, portalOptions);
+    const workplace = visible.workplaceType;
     return {
       id: posting.id,
       companyId: posting.companyId,
@@ -652,7 +839,7 @@ export class JobPortalPostingsService {
       requisitionCode: requisition.requisitionCode,
       posterEmail: typeof config.posterEmail === 'string' ? config.posterEmail : undefined,
       portalCompanyId: typeof config.portalCompanyId === 'string' ? config.portalCompanyId : undefined,
-      portalOptions,
+      portalOptions: visible,
       company: {
         name: company?.name || '',
         website: company?.website || undefined,
@@ -696,8 +883,34 @@ export class JobPortalPostingsService {
     remotePostingUrl: string | null;
     attemptCount: number;
     lastError: string | null;
-    events: Array<{ id: string; fromStatus: JobPortalPostingStatus | null; toStatus: JobPortalPostingStatus; operation: JobPortalOperation; message: string | null }>;
-  }) {
+    integrationConfigId: string;
+    portalCode: string;
+    boardCode: JobPortalBoardCode;
+    lastAttemptAt?: Date | string | null;
+    updatedAt?: Date | string | null;
+    createdAt?: Date | string | null;
+    submittedAt?: Date | string | null;
+    closedAt?: Date | string | null;
+    nextAttemptAt?: Date | string | null;
+    maxAttempts: number;
+    companyId?: string;
+    integrationConfig?: { name?: string | null; companyId?: string | null } | null;
+    events: Array<{
+      id: string;
+      fromStatus: JobPortalPostingStatus | null;
+      toStatus: JobPortalPostingStatus;
+      operation: JobPortalOperation;
+      message: string | null;
+      createdAt?: Date | string | null;
+    }>;
+  }): JobPortalPostingView {
+    const connection = row.integrationConfig;
+    const sameCompany = Boolean(connection?.companyId && row.companyId && connection.companyId === row.companyId);
+    const events = [...row.events].sort((left, right) => {
+      const leftAt = left.createdAt ? new Date(left.createdAt).getTime() : 0;
+      const rightAt = right.createdAt ? new Date(right.createdAt).getTime() : 0;
+      return leftAt - rightAt;
+    });
     return {
       id: row.id,
       status: row.status,
@@ -706,7 +919,25 @@ export class JobPortalPostingsService {
       remotePostingUrl: row.remotePostingUrl,
       attemptCount: row.attemptCount,
       lastError: row.lastError,
-      events: row.events,
+      integrationConfigId: row.integrationConfigId,
+      portalCode: row.portalCode,
+      boardCode: row.boardCode,
+      lastAttemptAt: iso(row.lastAttemptAt),
+      updatedAt: iso(row.updatedAt),
+      createdAt: iso(row.createdAt),
+      submittedAt: iso(row.submittedAt),
+      closedAt: iso(row.closedAt),
+      nextAttemptAt: iso(row.nextAttemptAt),
+      maxAttempts: row.maxAttempts,
+      connectionName: sameCompany && typeof connection?.name === 'string' ? connection.name : null,
+      events: events.map(event => ({
+        id: event.id,
+        fromStatus: event.fromStatus,
+        toStatus: event.toStatus,
+        operation: event.operation,
+        message: event.message,
+        createdAt: iso(event.createdAt),
+      })),
     };
   }
 }

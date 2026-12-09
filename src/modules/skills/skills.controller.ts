@@ -22,7 +22,6 @@ import {
   AssessSkillDto,
   UpdateEmployeeSkillDto,
 } from './dto';
-import { LEARNER_ROLES, LEARNING_ADMIN_ROLES } from '../../common/constants/learning-roles';
 
 @ApiTags('Skills')
 @ApiBearerAuth('JWT-auth')
@@ -33,7 +32,7 @@ export class SkillsController {
 
   // ---- Categories ----
   @Post('categories')
-  @Roles(...LEARNING_ADMIN_ROLES)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Create a new skill category' })
   @ApiResponse({ status: 201, description: 'Skill category created successfully' })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
@@ -42,7 +41,7 @@ export class SkillsController {
   }
 
   @Get('categories')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get all skill categories' })
   @ApiResponse({ status: 200, description: 'Skill categories retrieved successfully' })
   findAllCategories() {
@@ -50,7 +49,7 @@ export class SkillsController {
   }
 
   @Patch('categories/:id')
-  @Roles(...LEARNING_ADMIN_ROLES)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Update a skill category by ID' })
   @ApiResponse({ status: 200, description: 'Skill category updated successfully' })
   @ApiResponse({ status: 404, description: 'Skill category not found' })
@@ -60,7 +59,7 @@ export class SkillsController {
 
   // ---- Skills ----
   @Post()
-  @Roles(...LEARNING_ADMIN_ROLES)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Create a new skill' })
   @ApiResponse({ status: 201, description: 'Skill created successfully' })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
@@ -69,7 +68,7 @@ export class SkillsController {
   }
 
   @Get()
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get all skills with optional filters' })
   @ApiResponse({ status: 200, description: 'Skills retrieved successfully' })
   findAllSkills(
@@ -82,7 +81,7 @@ export class SkillsController {
   }
 
   @Get(':id')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get a skill by ID' })
   @ApiResponse({ status: 200, description: 'Skill retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Skill not found' })
@@ -91,7 +90,7 @@ export class SkillsController {
   }
 
   @Patch(':id')
-  @Roles(...LEARNING_ADMIN_ROLES)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Update a skill by ID' })
   @ApiResponse({ status: 200, description: 'Skill updated successfully' })
   @ApiResponse({ status: 404, description: 'Skill not found' })
@@ -101,7 +100,7 @@ export class SkillsController {
 
   // ---- Employee Skills / Assessment ----
   @Post('assess')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Assess an employee skill' })
   @ApiResponse({ status: 201, description: 'Skill assessment recorded successfully' })
   @ApiResponse({ status: 400, description: 'Invalid assessment data' })
@@ -110,7 +109,7 @@ export class SkillsController {
   }
 
   @Patch('employee-skills/:id')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Update an employee skill record' })
   @ApiResponse({ status: 200, description: 'Employee skill updated successfully' })
   @ApiResponse({ status: 404, description: 'Employee skill not found' })
@@ -127,7 +126,7 @@ export class SkillsController {
   }
 
   @Get('employee/:employeeId')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get all skills for an employee' })
   @ApiResponse({ status: 200, description: 'Employee skills retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Employee not found' })
@@ -140,7 +139,7 @@ export class SkillsController {
   }
 
   @Get('gap-analysis/:employeeId')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get skill gap analysis for an employee' })
   @ApiResponse({ status: 200, description: 'Skill gap analysis retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Employee not found' })
@@ -153,7 +152,7 @@ export class SkillsController {
   }
 
   @Get('gap-report/:employeeId')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get skill gap report for an employee' })
   @ApiResponse({ status: 200, description: 'Skill gap report retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Employee not found' })
@@ -163,7 +162,7 @@ export class SkillsController {
   }
 
   @Get('recommendations/:employeeId')
-  @Roles(...LEARNER_ROLES)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get learning recommendations based on skill gaps' })
   @ApiResponse({ status: 200, description: 'Learning recommendations retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Employee not found' })
@@ -176,7 +175,7 @@ export class SkillsController {
   }
 
   @Get('team-matrix/:managerId')
-  @Roles(...LEARNING_ADMIN_ROLES)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN')
   @ApiOperation({ summary: 'Get team skill matrix for a manager' })
   @ApiResponse({ status: 200, description: 'Team skill matrix retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Manager not found' })

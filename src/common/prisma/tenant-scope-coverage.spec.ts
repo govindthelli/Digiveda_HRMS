@@ -19,7 +19,6 @@ const NULLABLE_GLOBAL_CONFIG_MODELS = new Set<string>([
   'OnboardingTemplate',
   'RewardCatalogItem',
   'WellnessProgram',
-  'NotificationTemplate',
 ]);
 
 describe('multi-tenant model coverage', () => {

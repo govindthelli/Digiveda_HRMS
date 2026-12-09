@@ -6,8 +6,6 @@ import { RolesService } from './roles.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignPermissionsDto } from './dto/assign-permissions.dto';
-import { CreateRoleDelegationDto, CreateUserRoleAssignmentDto } from './dto/role-assignment.dto';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -75,57 +73,6 @@ export class RolesController {
   @ApiResponse({ status: 200, description: 'Permissions grouped by module' })
   getPermissionsByModule() {
     return this.rolesService.getPermissionsByModule();
-  }
-
-  @Get('assignments')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'HR_MANAGER')
-  @RequirePermission('iam.role.assign')
-  listAssignments(@CurrentUser() user?: AuthenticatedUser) {
-    return this.rolesService.listRoleAssignments(this.toActor(user));
-  }
-
-  @Post('assignments')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN')
-  @RequirePermission('iam.role.assign')
-  assignExtraRole(
-    @Body() dto: CreateUserRoleAssignmentDto,
-    @CurrentUser() user?: AuthenticatedUser
-  ) {
-    return this.rolesService.assignExtraRole(dto, this.toActor(user));
-  }
-
-  @Post('assignments/:assignmentId/revoke')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN')
-  @RequirePermission('iam.role.assign')
-  revokeExtraRole(
-    @Param('assignmentId') assignmentId: string,
-    @CurrentUser() user?: AuthenticatedUser
-  ) {
-    return this.rolesService.revokeExtraRole(assignmentId, this.toActor(user));
-  }
-
-  @Get('delegations')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'HR_MANAGER')
-  @RequirePermission('iam.role.delegate')
-  listDelegations(@CurrentUser() user?: AuthenticatedUser) {
-    return this.rolesService.listDelegations(this.toActor(user));
-  }
-
-  @Post('delegations')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN')
-  @RequirePermission('iam.role.delegate')
-  createDelegation(@Body() dto: CreateRoleDelegationDto, @CurrentUser() user?: AuthenticatedUser) {
-    return this.rolesService.createDelegation(dto, this.toActor(user));
-  }
-
-  @Post('delegations/:delegationId/revoke')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_ADMIN')
-  @RequirePermission('iam.role.delegate')
-  revokeDelegation(
-    @Param('delegationId') delegationId: string,
-    @CurrentUser() user?: AuthenticatedUser
-  ) {
-    return this.rolesService.revokeDelegation(delegationId, this.toActor(user));
   }
 
   @Get(':id')

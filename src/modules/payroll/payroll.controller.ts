@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '@common/interfaces/authenticated-request.interface';
+import { PayrollApprovalService } from './payroll-approval.service';
 import { PayrollService } from './payroll.service';
 import {
   CreatePayrollRunDto,
@@ -45,6 +46,7 @@ import {
   PayrollUnlockRequestDto,
 } from './dto';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { ExactRoles } from '../../common/decorators/exact-roles.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { PrismaService } from '../../common/prisma';
@@ -61,7 +63,11 @@ import { UpdateClearanceDto } from '../exit-clearances/dto';
 import { MarkGeneratedDto, MarkDeliveredDto } from '../exit-documents/dto';
 import { toExitDocumentActorContext } from '../exit-documents/exit-documents.service';
 import type { FnfOffboardingAccess } from './payroll-full-and-final.service';
-import { PayrollActor, isPayslipReleasedRunStatus } from './payroll-governance';
+import {
+  PayrollActor,
+  PayslipRecipientScope,
+  isPayslipReleasedRunStatus,
+} from './payroll-governance';
 
 /** 403 message for a tenant-bound caller with no resolved company on the F&F offboarding routes. */
 const FNF_OFFBOARDING_COMPANY_REQUIRED = 'Company context is required for F&F offboarding operations';
@@ -74,7 +80,8 @@ const PAYROLL_ADMIN_ROLES = ['HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN'];
 export class PayrollController {
   constructor(
     private readonly payrollService: PayrollService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly payrollApprovalService: PayrollApprovalService
   ) {}
 
   // ============================================
@@ -83,7 +90,7 @@ export class PayrollController {
 
   @Get()
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER')
   @RequirePermission('payroll.run.read')
   @ApiOperation({ summary: 'Legacy route: get payroll runs for a company' })
   @ApiQuery({ name: 'companyId', required: true })
@@ -97,7 +104,8 @@ export class PayrollController {
 
   @Post('runs')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
+  @ExactRoles()
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_MANAGER')
   @RequirePermission('payroll.run.create')
   @ApiOperation({ summary: 'Create a new payroll run' })
   createPayrollRun(@Body() dto: CreatePayrollRunDto, @Request() req: AuthenticatedRequest) {
@@ -110,7 +118,7 @@ export class PayrollController {
   // payroll route stays restricted to SUPER_ADMIN/FINANCE_ADMIN/HR_ADMIN.
   @Get('runs')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER')
   @RequirePermission('payroll.run.read')
   @ApiOperation({ summary: 'Get all payroll runs for a company' })
   @ApiQuery({ name: 'companyId', required: true })
@@ -124,7 +132,7 @@ export class PayrollController {
 
   @Get('runs/:id')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER')
   @RequirePermission('payroll.run.read')
   @ApiOperation({ summary: 'Get a payroll run by ID' })
   findPayrollRunById(@Param('id', ParseUUIDPipe) id: string) {
@@ -133,7 +141,8 @@ export class PayrollController {
 
   @Post('runs/:id/process')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
+  @ExactRoles()
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_MANAGER')
   @RequirePermission('payroll.run.process')
   @ApiOperation({ summary: 'Process payroll - generate payslips' })
   processPayroll(
@@ -146,7 +155,8 @@ export class PayrollController {
 
   @Post('runs/:id/simulate')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @ExactRoles()
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.simulate')
   @ApiOperation({ summary: 'Simulate payroll without persisting payslips' })
   simulatePayroll(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProcessPayrollDto) {
@@ -155,7 +165,7 @@ export class PayrollController {
 
   @Get('runs/:id/exceptions')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER')
   @RequirePermission('payroll.run.read')
   @ApiOperation({ summary: 'Get payroll processing exceptions' })
   getPayrollExceptions(@Param('id', ParseUUIDPipe) id: string) {
@@ -164,6 +174,7 @@ export class PayrollController {
 
   @Post('runs/:id/bulk-corrections')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.correct')
   @ApiOperation({ summary: 'Save bulk payroll corrections for later processing' })
@@ -175,8 +186,74 @@ export class PayrollController {
     return this.payrollService.savePayrollCorrections(id, dto, req.user.id);
   }
 
+  @Post('runs/:id/submit')
+  @UseGuards(RolesGuard)
+  @ExactRoles()
+  @Roles('HR_MANAGER')
+  @RequirePermission('payroll.run.submit')
+  @ApiOperation({ summary: 'HR manager submits a processed run for HR admin verification' })
+  submitPayrollRun(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: PayrollMakerCheckerDto
+  ) {
+    return this.payrollApprovalService.submit(id, this.toFlowActor(req), dto?.overrideReason);
+  }
+
+  @Post('runs/:id/hr-verify')
+  @UseGuards(RolesGuard)
+  @ExactRoles()
+  @Roles('HR_ADMIN')
+  @RequirePermission('payroll.run.verify')
+  @ApiOperation({ summary: 'HR admin verifies a submitted payroll run' })
+  verifyPayrollRun(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: PayrollMakerCheckerDto
+  ) {
+    return this.payrollApprovalService.verify(id, this.toFlowActor(req), dto?.overrideReason);
+  }
+
+  @Post('runs/:id/final-approve')
+  @UseGuards(RolesGuard)
+  @ExactRoles()
+  @Roles('SUPER_ADMIN')
+  @RequirePermission('payroll.run.approve')
+  @ApiOperation({ summary: 'Super admin final approval after HR verification' })
+  finalApprovePayrollRun(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: PayrollMakerCheckerDto
+  ) {
+    return this.payrollApprovalService.finalApprove(id, this.toFlowActor(req), dto?.overrideReason);
+  }
+
+  @Post('runs/:id/hierarchy-reject')
+  @UseGuards(RolesGuard)
+  @ExactRoles()
+  @Roles('HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @RequirePermission('payroll.run.approve')
+  @ApiOperation({ summary: 'Reject a run back to PROCESSED with a mandatory reason' })
+  rejectPayrollHierarchy(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: PayrollUnlockRequestDto
+  ) {
+    return this.payrollApprovalService.reject(id, this.toFlowActor(req), dto.reason);
+  }
+
+  @Get('runs/:id/approval-timeline')
+  @UseGuards(RolesGuard)
+  @Roles('HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'FINANCE_MANAGER')
+  @RequirePermission('payroll.run.read')
+  @ApiOperation({ summary: 'Append-only approval timeline for a payroll run' })
+  payrollApprovalTimeline(@Param('id', ParseUUIDPipe) id: string) {
+    return this.payrollApprovalService.timeline(id);
+  }
+
   @Post('runs/:id/lock')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.lock')
   @ApiOperation({ summary: 'Lock a processed payroll run before approval' })
@@ -186,6 +263,7 @@ export class PayrollController {
 
   @Post('runs/:id/unlock-request')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.unlock')
   @ApiOperation({ summary: 'Request unlocking a locked processed run (needs a second approver)' })
@@ -199,6 +277,7 @@ export class PayrollController {
 
   @Post('runs/:id/unlock')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.unlock')
   @ApiOperation({ summary: 'Approve a pending unlock request (must be a different user)' })
@@ -209,11 +288,29 @@ export class PayrollController {
     return this.payrollService.approvePayrollUnlock(id, req.user.id);
   }
 
+  @Post('runs/:id/unfreeze-verification')
+  @UseGuards(RolesGuard)
+  @ExactRoles()
+  @Roles('SUPER_ADMIN')
+  @RequirePermission('payroll.run.unlock')
+  @ApiOperation({
+    summary:
+      'Super admin unfreezes inputs after HR verification (logged to payroll approval timeline)',
+  })
+  unfreezeVerifiedPayrollRun(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: PayrollUnlockRequestDto
+  ) {
+    return this.payrollApprovalService.unlock(id, this.toFlowActor(req), dto.reason);
+  }
+
   @Post('runs/:id/approve')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
+  @ExactRoles()
+  @Roles('SUPER_ADMIN')
   @RequirePermission('payroll.run.approve')
-  @ApiOperation({ summary: 'Approve a processed payroll' })
+  @ApiOperation({ summary: 'Final approval. Allowed only after HR admin verification.' })
   approvePayroll(
     @Param('id', ParseUUIDPipe) id: string,
     @Request() req: AuthenticatedRequest,
@@ -224,9 +321,10 @@ export class PayrollController {
 
   @Post('runs/:id/pay')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
+  @ExactRoles()
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
   @RequirePermission('payroll.run.pay')
-  @ApiOperation({ summary: 'Mark payroll as paid' })
+  @ApiOperation({ summary: 'Mark an approved payroll run as paid' })
   markAsPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @Request() req: AuthenticatedRequest,
@@ -237,7 +335,8 @@ export class PayrollController {
 
   @Post('runs/:id/reverse')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
+  @ExactRoles()
+  @Roles('SUPER_ADMIN')
   @RequirePermission('payroll.run.reverse')
   @ApiOperation({
     summary:
@@ -248,11 +347,17 @@ export class PayrollController {
     @Request() req: AuthenticatedRequest,
     @Body() dto: ReversePayrollDto
   ) {
-    return this.payrollService.reversePayroll(id, req.user.id, dto.reason);
+    return this.payrollService.reversePayroll(
+      id,
+      req.user.id,
+      dto.reason,
+      getEffectiveRoleCode(req.user?.role)
+    );
   }
 
   @Post('runs/:id/cancel')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.cancel')
   @ApiOperation({ summary: 'Cancel a payroll run' })
@@ -261,7 +366,12 @@ export class PayrollController {
     @Request() req: AuthenticatedRequest,
     @Body() dto: CancelPayrollDto
   ) {
-    return this.payrollService.cancelPayroll(id, req.user.id, dto?.reason);
+    return this.payrollService.cancelPayroll(
+      id,
+      req.user.id,
+      dto?.reason,
+      getEffectiveRoleCode(req.user?.role)
+    );
   }
 
   // ============================================
@@ -319,6 +429,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory-filings')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate statutory filing artifact for a payroll run' })
@@ -335,6 +446,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory/pf-ecr')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate PF ECR filing data' })
@@ -344,6 +456,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory/pf-challan')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate PF challan data' })
@@ -353,6 +466,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory/esi-challan')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate ESI challan data' })
@@ -362,6 +476,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory/pt-return')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate Professional Tax return data' })
@@ -371,6 +486,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory/lwf-return')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate Labour Welfare Fund return data' })
@@ -380,6 +496,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory/form-24q')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Generate Form 24Q quarterly TDS return data' })
@@ -389,6 +506,7 @@ export class PayrollController {
 
   @Post('runs/:id/statutory-filings/:filingId/filed')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.statutory.manage')
   @ApiOperation({ summary: 'Mark generated statutory filing as filed' })
@@ -656,6 +774,7 @@ export class PayrollController {
 
   @Post('runs/:id/bank-file')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.bankfile.generate')
   @ApiOperation({ summary: 'Generate bank disbursement file for an APPROVED payroll run' })
@@ -665,6 +784,7 @@ export class PayrollController {
 
   @Post('runs/:id/payment-confirmations')
   @UseGuards(RolesGuard)
+  @ExactRoles()
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.payment.manage')
   @ApiOperation({ summary: 'Import payment confirmations for a payroll run' })
@@ -712,10 +832,26 @@ export class PayrollController {
     return this.assertAndEmailPayslip(id, req, dto);
   }
 
+  /**
+   * Access is checked here (own payslip, or same company for payroll admins). The service
+   * then refuses unreleased or reversed payslips and any address not on the employee's record.
+   * The recipient scope is decided by the caller's role, never by the request body.
+   */
   private async assertAndEmailPayslip(id: string, req: AuthenticatedRequest, dto: EmailPayslipDto) {
     const payslip = await this.payrollService.findPayslipById(id);
     await this.assertPayslipAccess(req, payslip.employeeId, payslip.payrollRun?.status);
-    return this.payrollService.sendPayslipByEmail(id, dto);
+    const recipientScope: PayslipRecipientScope = PAYROLL_ADMIN_ROLES.includes(
+      this.getRoleCode(req)
+    )
+      ? 'ON_FILE'
+      : 'WORK_EMAIL';
+    return this.payrollService.sendPayslipByEmail(id, {
+      to: dto.to,
+      password: dto.password,
+      templateCode: dto.templateCode,
+      languageCode: dto.languageCode,
+      recipientScope,
+    });
   }
 
   @Get('payslip-templates')
@@ -992,6 +1128,14 @@ export class PayrollController {
       actor: toResignationActor(req.user),
       companyId: requireTenantScopeCompanyId(req.user, FNF_OFFBOARDING_COMPANY_REQUIRED),
       ctx: toExitDocumentActorContext(req.user),
+    };
+  }
+
+  private toFlowActor(req: AuthenticatedRequest) {
+    return {
+      userId: req.user.id,
+      roleCode: this.getRoleCode(req),
+      username: (req.user as { username?: string | null }).username || req.user.email,
     };
   }
 

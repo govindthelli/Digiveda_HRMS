@@ -183,42 +183,6 @@ describe('AllExceptionsFilter', () => {
     expect(status).toHaveBeenCalledWith(HttpStatus.NOT_FOUND);
   });
 
-  it('maps Prisma P1017 (closed connection) to 503', () => {
-    const ex = new Prisma.PrismaClientKnownRequestError('Server has closed the connection.', {
-      code: 'P1017',
-      clientVersion: 'test',
-    });
-    filter.catch(ex, host);
-    expect(status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
-    expect(json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
-        message: 'The service is temporarily unavailable. Please try again.',
-      })
-    );
-  });
-
-  it('maps the idle Prisma engine panic to 503', () => {
-    filter.catch(
-      new Error('Failed to convert JavaScript value `Undefined` into rust type `String`'),
-      host
-    );
-    expect(status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
-  });
-
-  it('includes actor fields in the 500 log line', () => {
-    request.user = {
-      id: 'user-9',
-      role: { code: 'EMPLOYEE' },
-      employee: { companyId: 'company-9' },
-    };
-    filter.catch(new Error('boom'), host);
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('userId=user-9 role=EMPLOYEE companyId=company-9'),
-      expect.any(String)
-    );
-  });
-
   it('keeps unmapped/validation-style Prisma errors as 500 (never masks a code defect)', () => {
     // An unknown Prisma code must not be guessed into a 4xx.
     const ex = new Prisma.PrismaClientKnownRequestError('Some unexpected db error', {

@@ -3,17 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma';
-import { DomainEventsService } from '../notifications/domain-events.service';
 import { Prisma } from '@prisma/client';
 import {
   ApproveParticipantDto,
   CreateCycleDto,
   CreateQuestionBankItemDto,
   CreateRequestDto,
-  EnrollSubjectsDto,
   GenerateGapAnalysisDto,
   NominateParticipantDto,
   SubmitResponseDto,
@@ -22,10 +19,7 @@ import {
 
 @Injectable()
 export class ThreeSixtyFeedbackService {
-  constructor(
-    private prisma: PrismaService,
-    @Optional() private readonly domainEvents?: DomainEventsService
-  ) {}
+  constructor(private prisma: PrismaService) {}
 
   private formatEnumLabel(value?: string | null) {
     return String(value || '')
@@ -196,13 +190,12 @@ export class ThreeSixtyFeedbackService {
     if (year) {
       where.year = year;
     }
-    // Scope by the cycle's own tenant column. It must NOT be scoped transitively
-    // through its requests: a cycle is created empty, so a "has a request whose
-    // subject is in my company" filter hides every freshly created cycle from the
-    // HR admin who just created it (and requests can only be added from the cycle
-    // once it is selectable). null companyId (super-admin) => no scope.
+    // 360 cycles have no companyId column and no Prisma relation to Employee.
+    // Scope by limiting to cycles that have at least one request whose subject is a
+    // member of the caller's company. null companyId (super-admin) => no scope.
     if (companyId) {
-      where.companyId = companyId;
+      const companyEmployeeIds = await this.resolveCompanyEmployeeIds(companyId);
+      where.requests = { some: { subjectEmployeeId: { in: companyEmployeeIds } } };
     }
     return this.prisma.threeSixtyFeedbackCycle.findMany({
       where,
@@ -226,98 +219,32 @@ export class ThreeSixtyFeedbackService {
   }
 
   /**
-   * SEC: a cycle belongs to the tenant named by its own companyId column (set on
-   * create by the Prisma tenant middleware, and enforced by DB RLS). Throws
-   * NotFound (no existence leak) on a cross-tenant cycle. Super-admins / unscoped
-   * callers (companyId null) pass.
+   * SEC: ThreeSixtyFeedbackCycle has no companyId column and no Prisma relation to
+   * Employee. A cycle "belongs" to the actor's company only when it has at least one
+   * request whose subject is a member of that company (the same scoping used by
+   * findAllCycles). Throws NotFound (no existence leak) on a cross-tenant cycle.
+   * Super-admins / unscoped callers (companyId null) pass.
    */
   private async assertCycleInCompany(cycleId: string, companyId?: string | null) {
     if (!companyId) {
       return;
     }
-    const cycle = await this.prisma.threeSixtyFeedbackCycle.findFirst({
-      where: { id: cycleId, companyId },
+    const companyEmployeeIds = await this.resolveCompanyEmployeeIds(companyId);
+    const request = await this.prisma.threeSixtyFeedbackRequest.findFirst({
+      where: {
+        cycleId,
+        subjectEmployeeId: { in: companyEmployeeIds },
+      },
       select: { id: true },
     });
-    if (!cycle) {
+    if (!request) {
       throw new NotFoundException('360 feedback cycle not found');
     }
   }
 
-  private readonly employeeSummarySelect = {
-    id: true,
-    firstName: true,
-    lastName: true,
-    employeeCode: true,
-    workEmail: true,
-    reportingManagerId: true,
-  } as const;
-
-  private async loadEmployeeSummaries(ids: string[]) {
-    const uniqueIds = [...new Set(ids.filter(Boolean))];
-    if (uniqueIds.length === 0) {
-      return new Map<string, {
-        id: string;
-        firstName: string | null;
-        lastName: string | null;
-        employeeCode: string | null;
-        workEmail: string | null;
-        reportingManagerId: string | null;
-      }>();
-    }
-    const employees = (await this.prisma.employee.findMany({
-      where: { id: { in: uniqueIds } },
-      select: this.employeeSummarySelect,
-    })) || [];
-    return new Map(employees.map(employee => [employee.id, employee]));
-  }
-
-  private async withEmployeeSummaries<
-    T extends {
-      subjectEmployeeId?: string;
-      reviewerEmployeeId?: string;
-      nominatedById?: string | null;
-    },
-  >(rows: T[]) {
-    const map = await this.loadEmployeeSummaries(
-      rows.flatMap(row =>
-        [row.subjectEmployeeId, row.reviewerEmployeeId, row.nominatedById].filter(
-          (id): id is string => Boolean(id)
-        )
-      )
-    );
-    return rows.map(row => ({
-      ...row,
-      subjectEmployee: row.subjectEmployeeId ? map.get(row.subjectEmployeeId) || null : null,
-      reviewerEmployee: row.reviewerEmployeeId ? map.get(row.reviewerEmployeeId) || null : null,
-    }));
-  }
-
-  private summarizeCycleProgress(
-    requests: Array<{
-      isCompleted?: boolean | null;
-      isDeclined?: boolean | null;
-      nominatedById?: string | null;
-      approvedById?: string | null;
-    }>
-  ) {
-    const total = requests.length;
-    const completed = requests.filter(request => request.isCompleted).length;
-    const declined = requests.filter(request => request.isDeclined).length;
-    const pendingApproval = requests.filter(
-      request =>
-        Boolean(request.nominatedById) &&
-        !request.approvedById &&
-        !request.isCompleted &&
-        !request.isDeclined
-    ).length;
-    const pending = Math.max(0, total - completed - declined - pendingApproval);
-    return { total, completed, declined, pendingApproval, pending };
-  }
-
   async findCycle(id: string, companyId?: string | null) {
-    // SEC: scope by the cycle's company so a caller cannot read another tenant's
-    // cycle / its request roster.
+    // SEC: scope by the cycle's company (resolved via its requests' subjects) so a
+    // caller cannot read another tenant's cycle / its request roster.
     await this.assertCycleInCompany(id, companyId);
     const cycle = await this.prisma.threeSixtyFeedbackCycle.findUnique({
       where: { id },
@@ -331,12 +258,7 @@ export class ThreeSixtyFeedbackService {
     });
 
     if (!cycle) throw new NotFoundException('360 feedback cycle not found');
-    const requests = await this.withEmployeeSummaries(cycle.requests || []);
-    return {
-      ...cycle,
-      requests,
-      progress: this.summarizeCycleProgress(requests),
-    };
+    return cycle;
   }
 
   /** Formally close a 360 cycle so no further modifications/responses are accepted. */
@@ -386,7 +308,7 @@ export class ThreeSixtyFeedbackService {
       Boolean(dto.nominatedById) &&
       ['PEER', 'DIRECT_REPORT', 'EXTERNAL'].includes(dto.reviewerType.toUpperCase());
 
-    const created = await this.prisma.threeSixtyFeedbackRequest.create({
+    return this.prisma.threeSixtyFeedbackRequest.create({
       data: {
         cycleId,
         subjectEmployeeId: dto.subjectEmployeeId,
@@ -396,26 +318,6 @@ export class ThreeSixtyFeedbackService {
         approvedById: requiresManagerApproval ? null : dto.subjectEmployeeId,
       },
     });
-    if (this.domainEvents && companyId) {
-      const nominated = Boolean(dto.nominatedById);
-      await this.domainEvents.enqueue(this.prisma, {
-        companyId,
-        eventKey: nominated
-          ? 'three_sixty.nomination_requested'
-          : 'three_sixty.evaluation_requested',
-        idempotencyKey: `${nominated ? 'three_sixty.nomination_requested' : 'three_sixty.evaluation_requested'}:${created.id}`,
-        payload: {
-          recipientEmployeeIds: [dto.reviewerEmployeeId],
-          entityType: '360_request',
-          entityId: created.id,
-          link: '/performance/360-feedback',
-          privacy: 'SENSITIVE',
-          variables: { title: '360 evaluation' },
-        },
-      });
-      this.domainEvents.kick();
-    }
-    return created;
   }
 
   async createBulkRequests(
@@ -466,116 +368,16 @@ export class ThreeSixtyFeedbackService {
     return { created: data.length };
   }
 
-  /**
-   * greytHR-style kickoff: pick subjects, then auto-create Self + Manager
-   * (and optional Direct Report) requests so reviewers immediately see pending work.
-   */
-  async enrollSubjects(cycleId: string, dto: EnrollSubjectsDto, companyId?: string | null) {
-    await this.ensureCycleExists(cycleId);
-    await this.assertCycleInCompany(cycleId, companyId);
-
-    const subjectIds = [...new Set((dto.subjectEmployeeIds || []).filter(Boolean))];
-    if (subjectIds.length === 0) {
-      throw new BadRequestException('subjectEmployeeIds is required');
-    }
-
-    const subjects = await this.prisma.employee.findMany({
-      where: {
-        id: { in: subjectIds },
-        ...(companyId ? { companyId } : {}),
-      },
-      select: { id: true, reportingManagerId: true },
-    });
-    if (subjects.length !== subjectIds.length) {
-      throw new NotFoundException('Employee not found');
-    }
-
-    const includeSelf = dto.includeSelf !== false;
-    const includeManager = dto.includeManager !== false;
-    const includeDirectReports = Boolean(dto.includeDirectReports);
-
-    const requests: Array<{
-      cycleId: string;
-      subjectEmployeeId: string;
-      reviewerEmployeeId: string;
-      reviewerType: string;
-      approvedById: string;
-    }> = [];
-
-    for (const subject of subjects) {
-      if (includeSelf) {
-        requests.push({
-          cycleId,
-          subjectEmployeeId: subject.id,
-          reviewerEmployeeId: subject.id,
-          reviewerType: 'SELF',
-          approvedById: subject.id,
-        });
-      }
-      if (
-        includeManager &&
-        subject.reportingManagerId &&
-        subject.reportingManagerId !== subject.id
-      ) {
-        if (companyId) {
-          await this.assertEmployeeInCompany(subject.reportingManagerId, companyId);
-        }
-        requests.push({
-          cycleId,
-          subjectEmployeeId: subject.id,
-          reviewerEmployeeId: subject.reportingManagerId,
-          reviewerType: 'MANAGER',
-          approvedById: subject.id,
-        });
-      }
-    }
-
-    if (includeDirectReports) {
-      const reports = await this.prisma.employee.findMany({
-        where: {
-          reportingManagerId: { in: subjectIds },
-          isActive: true,
-          ...(companyId ? { companyId } : {}),
-        },
-        select: { id: true, reportingManagerId: true },
-      });
-      for (const report of reports) {
-        if (!report.reportingManagerId || report.id === report.reportingManagerId) {
-          continue;
-        }
-        requests.push({
-          cycleId,
-          subjectEmployeeId: report.reportingManagerId,
-          reviewerEmployeeId: report.id,
-          reviewerType: 'DIRECT_REPORT',
-          approvedById: report.reportingManagerId,
-        });
-      }
-    }
-
-    if (requests.length === 0) {
-      return { created: 0, requested: 0 };
-    }
-
-    const result = await this.prisma.threeSixtyFeedbackRequest.createMany({
-      data: requests,
-      skipDuplicates: true,
-    });
-
-    return { created: result.count, requested: requests.length };
-  }
-
   async getPendingRequests(reviewerEmployeeId: string, companyId?: string | null) {
     // SEC-024: a reviewer's pending queue may only be read by the reviewer themselves or
     // an HR admin within the same tenant. Verify the reviewer belongs to the actor company.
     await this.assertEmployeeInCompany(reviewerEmployeeId, companyId);
-    const pending = await this.prisma.threeSixtyFeedbackRequest.findMany({
+    return this.prisma.threeSixtyFeedbackRequest.findMany({
       where: {
         reviewerEmployeeId,
         isCompleted: false,
         isDeclined: false,
         OR: [{ nominatedById: null }, { approvedById: { not: null } }],
-        cycle: { isCompleted: false },
       },
       include: {
         cycle: {
@@ -584,94 +386,14 @@ export class ThreeSixtyFeedbackService {
       },
       orderBy: { createdAt: 'desc' },
     });
-    return this.withEmployeeSummaries(pending);
-  }
-
-  /**
-   * greytHR-style ESS: cycles the employee is enrolled in as the person being
-   * reviewed, with rater progress so they can nominate peers and open a report.
-   */
-  async getMyParticipation(employeeId: string, companyId?: string | null) {
-    await this.assertEmployeeInCompany(employeeId, companyId);
-    const requests = await this.prisma.threeSixtyFeedbackRequest.findMany({
-      where: { subjectEmployeeId: employeeId },
-      include: {
-        cycle: {
-          select: {
-            id: true,
-            name: true,
-            year: true,
-            startDate: true,
-            endDate: true,
-            isCompleted: true,
-            isAnonymous: true,
-            minResponses: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    const hydrated = await this.withEmployeeSummaries(requests);
-    const byCycle = new Map<string, typeof hydrated>();
-    for (const request of hydrated) {
-      const list = byCycle.get(request.cycleId) || [];
-      list.push(request);
-      byCycle.set(request.cycleId, list);
-    }
-
-    return {
-      cycles: [...byCycle.values()].map(cycleRequests => {
-        const cycle = cycleRequests[0]?.cycle;
-        const isAnonymous = Boolean(cycle?.isAnonymous);
-        const progress = this.summarizeCycleProgress(cycleRequests);
-        return {
-          cycleId: cycle?.id || cycleRequests[0]?.cycleId,
-          name: cycle?.name,
-          year: cycle?.year,
-          startDate: cycle?.startDate,
-          endDate: cycle?.endDate,
-          isCompleted: Boolean(cycle?.isCompleted),
-          isAnonymous,
-          minResponses: cycle?.minResponses ?? 0,
-          progress,
-          meetsMinimum: progress.completed >= (cycle?.minResponses || 0),
-          requests: cycleRequests.map(request => {
-            const hideReviewer =
-              isAnonymous &&
-              !['SELF', 'PEER', 'EXTERNAL'].includes(
-                String(request.reviewerType || '').toUpperCase()
-              );
-            return hideReviewer
-              ? { ...request, reviewerEmployee: null, redactReviewer: true }
-              : { ...request, redactReviewer: false };
-          }),
-        };
-      }),
-    };
   }
 
   async nominateParticipant(
     cycleId: string,
     nominatedById: string,
     dto: NominateParticipantDto,
-    companyId?: string | null,
-    options?: { actorIsHrAdmin?: boolean }
+    companyId?: string | null
   ) {
-    if (!options?.actorIsHrAdmin && nominatedById !== dto.subjectEmployeeId) {
-      const subject = await this.prisma.employee.findUnique({
-        where: { id: dto.subjectEmployeeId },
-        select: { reportingManagerId: true, skipLevelManagerId: true },
-      });
-      const isManager =
-        !!subject &&
-        (subject.reportingManagerId === nominatedById ||
-          subject.skipLevelManagerId === nominatedById);
-      if (!isManager) {
-        throw new ForbiddenException(
-          'You can only nominate reviewers for yourself or your direct reports'
-        );
-      }
-    }
     return this.createRequest(
       cycleId,
       {
@@ -804,16 +526,13 @@ export class ThreeSixtyFeedbackService {
   async declineRequest(requestId: string, reason?: string, reviewerEmployeeId?: string) {
     const request = await this.prisma.threeSixtyFeedbackRequest.findUnique({
       where: { id: requestId },
-      select: { id: true, reviewerEmployeeId: true, cycle: { select: { isCompleted: true } } },
+      select: { id: true, reviewerEmployeeId: true },
     });
     if (!request) {
       throw new NotFoundException('Feedback request not found');
     }
     if (!reviewerEmployeeId || request.reviewerEmployeeId !== reviewerEmployeeId) {
       throw new BadRequestException('You can only decline feedback requests assigned to you');
-    }
-    if (request.cycle.isCompleted) {
-      throw new BadRequestException('Cannot decline a request in a completed cycle');
     }
 
     return this.prisma.threeSixtyFeedbackRequest.update({
@@ -862,6 +581,7 @@ export class ThreeSixtyFeedbackService {
         where: {
           cycleId,
           subjectEmployeeId: employeeId,
+          isCompleted: true,
         },
         include: {
           responses: true,
@@ -873,9 +593,11 @@ export class ThreeSixtyFeedbackService {
       throw new NotFoundException('360 feedback cycle not found');
     }
 
-    const completedRequests = requests.filter(request => request.isCompleted);
-    const declinedRequests = requests.filter(request => request.isDeclined);
-    const meetsMinimum = completedRequests.length >= cycle.minResponses;
+    if (requests.length < cycle.minResponses) {
+      throw new BadRequestException(
+        `Minimum ${cycle.minResponses} completed responses are required for report generation`
+      );
+    }
 
     // Aggregate responses by question
     const questionAggregates: Record<
@@ -888,7 +610,7 @@ export class ThreeSixtyFeedbackService {
       }
     > = {};
 
-    for (const request of completedRequests) {
+    for (const request of requests) {
       for (const response of request.responses) {
         if (!questionAggregates[response.questionId]) {
           questionAggregates[response.questionId] = {
@@ -960,15 +682,9 @@ export class ThreeSixtyFeedbackService {
     return {
       employeeId,
       cycleId,
-      totalReviewers: requests.filter(request => !request.isDeclined).length,
-      completedResponses: completedRequests.length,
-      pendingResponses: requests.filter(request => !request.isCompleted && !request.isDeclined)
-        .length,
-      declinedResponses: declinedRequests.length,
-      minResponses: cycle.minResponses,
-      meetsMinimum,
+      totalReviewers: requests.length,
       questions: report,
-      gapAnalysis: meetsMinimum ? gapAnalysis : [],
+      gapAnalysis,
     };
   }
 
@@ -1025,11 +741,6 @@ export class ThreeSixtyFeedbackService {
     // SEC-024 + SEC: getEmployeeReport enforces both tenant scope and that the actor is
     // the subject, the subject's manager, or an HR admin before disclosing comments.
     const report = await this.getEmployeeReport(cycleId, employeeId, companyId, viewer);
-    if (!report.meetsMinimum) {
-      throw new BadRequestException(
-        `Minimum ${report.minResponses} completed responses are required for report generation`
-      );
-    }
     const threshold = dto.threshold ?? 3;
     const competencyGroups = new Map<
       string,

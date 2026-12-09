@@ -13,6 +13,7 @@ import {
   IsObject,
   IsIn,
   IsEnum,
+  IsEmail,
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
@@ -483,9 +484,14 @@ export class ImportPaymentConfirmationsDto {
 }
 
 export class EmailPayslipDto {
-  @ApiPropertyOptional({ description: 'Explicit recipient email override' })
+  @ApiPropertyOptional({
+    description:
+      "Recipient. Must be one of the employee's emails on file: work or personal for HR and finance, work email only for the employee",
+  })
   @IsOptional()
   @IsString()
+  @IsEmail()
+  @MaxLength(254)
   to?: string;
 
   @ApiPropertyOptional({ description: 'PDF password override' })

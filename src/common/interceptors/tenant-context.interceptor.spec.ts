@@ -267,32 +267,6 @@ describe('TenantContextInterceptor', () => {
     );
   });
 
-  it('does not open an RLS transaction for GET /auth/csrf-token', async () => {
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(false);
-
-    const next: CallHandler = {
-      handle: () => of({ csrfToken: 'token' }),
-    };
-
-    await expect(
-      lastValueFrom(
-        interceptor.intercept(
-          createContext({
-            user: undefined,
-            headers: {},
-            ip: '10.0.0.1',
-            originalUrl: '/api/v1/auth/csrf-token',
-            url: '/api/v1/auth/csrf-token',
-            method: 'GET',
-          }),
-          next
-        )
-      )
-    ).resolves.toEqual({ csrfToken: 'token' });
-
-    expect(prisma.runInDatabaseRlsScope).not.toHaveBeenCalled();
-  });
-
   it('handles requests without an authenticated user', async () => {
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue(false);
 

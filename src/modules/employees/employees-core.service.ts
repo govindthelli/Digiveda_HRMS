@@ -243,96 +243,6 @@ export abstract class EmployeesCoreService extends EmployeesSharedService {
     throw new ConflictException('Unable to generate unique employee code. Please retry.');
   }
 
-  /**
-   * Same employee-code series and user creation as `create`, using the caller's
-   * transaction so a hire conversion can roll the employee back with the offer.
-   * Does not emit the employee-created webhook; the caller does that after commit.
-   */
-  async createWithinTransaction(createEmployeeDto: CreateEmployeeDto, tx: Prisma.TransactionClient) {
-    const {
-      employeeCode,
-      companyId,
-      workEmail,
-      createUserAccount,
-      password,
-      roleId,
-      ...employeeData
-    } = createEmployeeDto;
-    const normalizedCode = this.normalizeEmployeeCode(employeeCode);
-    const normalizedWorkEmail = this.normalizeOptionalEmail(workEmail);
-    const normalizedEmployeeData = this.normalizeEmployeeMutationData(employeeData);
-    Object.assign(
-      normalizedEmployeeData,
-      await this.resolveBusinessUnitAssignment(companyId, employeeData as Record<string, unknown>),
-      await this.resolveCostCenterAssignment(companyId, employeeData as Record<string, unknown>),
-      await this.resolveTeamAssignment(companyId, employeeData as Record<string, unknown>),
-      await this.resolveProfitCenterAssignment(companyId, employeeData as Record<string, unknown>)
-    );
-
-    if (normalizedCode) {
-      const existingEmployee = await tx.employee.findFirst({
-        where: { employeeCode: normalizedCode, companyId },
-      });
-      if (existingEmployee) {
-        throw new ConflictException('Employee with this code already exists in this company');
-      }
-    }
-
-    if (createUserAccount && normalizedWorkEmail) {
-      const existingUser = await tx.user.findFirst({
-        where: { email: normalizedWorkEmail, companyId },
-      });
-      if (existingUser) {
-        throw new ConflictException('User with this email already exists in this company');
-      }
-    }
-
-    if (createUserAccount && roleId) {
-      await this.assertAssignableRole(roleId, companyId);
-    }
-    if (createUserAccount && password) {
-      await this.assertPasswordMeetsPolicy(password, companyId);
-    }
-
-    await this.acquireEmployeeCodeLock(tx, companyId);
-    const resolvedEmployeeCode =
-      normalizedCode || (await this.generateEmployeeCode(companyId, 0, tx));
-
-    let userId: string | undefined;
-    if (createUserAccount && normalizedWorkEmail && password && roleId) {
-      const hashedPassword = await bcrypt.hash(password, 10);
-      const user = await tx.user.create({
-        data: {
-          email: normalizedWorkEmail,
-          password: hashedPassword,
-          roleId,
-          companyId,
-          isActive: true,
-          isVerified: false,
-        },
-      });
-      userId = user.id;
-    }
-
-    return tx.employee.create({
-      data: {
-        employeeCode: resolvedEmployeeCode,
-        companyId,
-        workEmail: normalizedWorkEmail,
-        userId,
-        ...normalizedEmployeeData,
-      } as Prisma.EmployeeUncheckedCreateInput,
-      select: {
-        id: true,
-        employeeCode: true,
-        firstName: true,
-        lastName: true,
-        workEmail: true,
-        userId: true,
-      },
-    });
-  }
-
   async findAll(filterDto: EmployeeFilterDto, viewer?: { canViewContact?: boolean }) {
     const canViewContact = viewer?.canViewContact !== false;
     const {
@@ -458,7 +368,6 @@ export abstract class EmployeesCoreService extends EmployeesSharedService {
           designation: { select: { id: true, name: true, code: true } },
           grade: { select: { id: true, name: true, level: true } },
           location: { select: { id: true, name: true, city: true } },
-          reportingManagerId: true,
           reportingManager: {
             select: {
               id: true,

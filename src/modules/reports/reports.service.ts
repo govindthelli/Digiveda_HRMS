@@ -4,8 +4,15 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Prisma, ReportExportFormat, ReportFormat, ScheduleFrequency } from '@prisma/client';
+import {
+  EmploymentStatus,
+  Prisma,
+  ReportExportFormat,
+  ReportFormat,
+  ScheduleFrequency,
+} from '@prisma/client';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Workbook } from 'exceljs';
 import PDFDocument from 'pdfkit';
@@ -40,6 +47,15 @@ type ReportQueryDelegate = {
   findMany(args: Record<string, unknown>): Promise<unknown[]>;
 };
 
+type ScheduleDeliveryFlags = {
+  resolvePipeline(
+    companyId: string,
+    now: Date,
+    cache?: Map<string, 'LEDGER' | 'LEGACY' | 'SETTLING'>
+  ): Promise<'LEDGER' | 'LEGACY' | 'SETTLING'>;
+  hasLedgerRun(scheduleId: string, periodKey: string): Promise<boolean>;
+};
+
 @Injectable()
 export class ReportsService {
   private readonly logger = new Logger(ReportsService.name);
@@ -47,7 +63,8 @@ export class ReportsService {
   constructor(
     private prisma: PrismaService,
     private emailService: EmailService,
-    private readonly distributedJobLockService: DistributedJobLockService
+    private readonly distributedJobLockService: DistributedJobLockService,
+    @Optional() private readonly scheduleDeliveryFlags?: ScheduleDeliveryFlags
   ) {}
 
   private toJsonValue(value: unknown) {
@@ -845,7 +862,9 @@ export class ReportsService {
 
     let executed = 0;
     let skipped = 0;
+    let ledgerManaged = 0;
     const errors: Array<{ scheduleId: string; error: string }> = [];
+    const pipelineCache = new Map<string, 'LEDGER' | 'LEGACY' | 'SETTLING'>();
 
     for (const schedule of schedules) {
       if (!this.isScheduleDue(schedule, now)) {
@@ -856,6 +875,30 @@ export class ReportsService {
       try {
         if (!schedule.report?.companyId) {
           throw new BadRequestException('Scheduled report is missing company scope');
+        }
+
+        if (this.scheduleDeliveryFlags) {
+          const pipeline = await this.scheduleDeliveryFlags.resolvePipeline(
+            schedule.report.companyId,
+            now,
+            pipelineCache
+          );
+          if (pipeline !== 'LEGACY') {
+            if (pipeline === 'LEDGER') {
+              ledgerManaged += 1;
+            } else {
+              skipped += 1;
+            }
+            continue;
+          }
+          const periodKey = this.schedulePeriodKey(
+            { frequency: schedule.frequency, timezone: schedule.timezone },
+            now
+          );
+          if (await this.scheduleDeliveryFlags.hasLedgerRun(schedule.id, periodKey)) {
+            ledgerManaged += 1;
+            continue;
+          }
         }
 
         const recipients = await this.resolveScheduleRecipients(
@@ -906,7 +949,182 @@ export class ReportsService {
       }
     }
 
-    return { executed, skipped, errors };
+    const result: {
+      executed: number;
+      skipped: number;
+      partialDeliveries: number;
+      errors: Array<{ scheduleId: string; error: string }>;
+      ledgerManaged?: number;
+    } = { executed, skipped, partialDeliveries: 0, errors };
+    if (ledgerManaged > 0) {
+      result.ledgerManaged = ledgerManaged;
+    }
+    return result;
+  }
+
+  isScheduleDueAt(
+    schedule: {
+      frequency: string;
+      dayOfWeek: number | null;
+      dayOfMonth: number | null;
+      timeOfDay: string;
+      timezone: string;
+      lastRunAt: Date | null;
+    },
+    now: Date
+  ) {
+    return this.isScheduleDue(schedule, now);
+  }
+
+  nextScheduledRunAt(
+    schedule: {
+      frequency: string;
+      dayOfWeek?: number | null;
+      dayOfMonth?: number | null;
+      timeOfDay: string;
+      timezone: string;
+    },
+    reference: Date
+  ) {
+    return this.calculateNextRunAt(
+      {
+        frequency: schedule.frequency,
+        dayOfWeek: schedule.dayOfWeek ?? undefined,
+        dayOfMonth: schedule.dayOfMonth ?? undefined,
+        timeOfDay: schedule.timeOfDay,
+        timezone: schedule.timezone,
+      },
+      reference
+    );
+  }
+
+  schedulePeriodKey(
+    schedule: { frequency: string; timezone: string },
+    now: Date
+  ): string {
+    const parts = this.getZonedParts(now, schedule.timezone || 'UTC');
+    const month = String(parts.month).padStart(2, '0');
+    const day = String(parts.day).padStart(2, '0');
+    switch (schedule.frequency) {
+      case 'DAILY':
+        return `DAILY:${parts.year}-${month}-${day}`;
+      case 'WEEKLY':
+        return `WEEKLY:${this.getIsoWeekKey(parts)}`;
+      case 'BIWEEKLY':
+        return `BIWEEKLY:${this.getIsoWeekKey(parts)}`;
+      case 'MONTHLY':
+        return `MONTHLY:${parts.year}-${month}`;
+      case 'QUARTERLY':
+        return `QUARTERLY:${parts.year}-Q${Math.floor((parts.month - 1) / 3) + 1}`;
+      case 'YEARLY':
+        return `YEARLY:${parts.year}`;
+      default:
+        return `${schedule.frequency}:${parts.year}-${month}-${day}`;
+    }
+  }
+
+  async resolveLedgerRecipients(
+    recipientEmails: string[],
+    recipientEmployeeIds: string[],
+    companyId: string
+  ): Promise<string[]> {
+    const scopedCompanyId = String(companyId || '').trim();
+    if (!scopedCompanyId) {
+      return [];
+    }
+
+    const employmentFilter = {
+      notIn: ['TERMINATED', 'RESIGNED', 'RETIRED'] as EmploymentStatus[],
+    };
+
+    const employeeRows =
+      recipientEmployeeIds.length > 0
+        ? await this.prisma.employee.findMany({
+            where: {
+              id: { in: recipientEmployeeIds },
+              companyId: scopedCompanyId,
+              employmentStatus: employmentFilter,
+            },
+            select: { workEmail: true, personalEmail: true },
+          })
+        : [];
+
+    const fromEmployees = employeeRows
+      .map(employee => employee.workEmail || employee.personalEmail)
+      .filter((email): email is string => Boolean(email));
+
+    const fromAdHoc = await this.filterEmailsToCompanyMembers(recipientEmails || [], scopedCompanyId);
+
+    return this.normalizeEmails([...fromAdHoc, ...fromEmployees]);
+  }
+
+  async employeeEmailAddresses(employeeId: string, companyId: string): Promise<string[]> {
+    const scopedCompanyId = String(companyId || '').trim();
+    if (!scopedCompanyId || !String(employeeId || '').trim()) {
+      return [];
+    }
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId: scopedCompanyId },
+      select: { workEmail: true, personalEmail: true },
+    });
+    if (!employee) {
+      return [];
+    }
+    return this.normalizeEmails(
+      [employee.workEmail, employee.personalEmail].filter((email): email is string => Boolean(email))
+    );
+  }
+
+  async buildScheduledExport(
+    report: {
+      id: string;
+      name: string;
+      module: string;
+      companyId: string;
+      queryConfig: unknown;
+      columns: unknown;
+    },
+    exportFormat: string | ReportExportFormat
+  ): Promise<{
+    buffer: Buffer;
+    fileName: string;
+    mimeType: string;
+    totalRecords: number;
+  }> {
+    const queryConfig = this.readRecord(report.queryConfig);
+    const data = await this.executeReportQuery(
+      report.module,
+      queryConfig,
+      undefined,
+      report.companyId,
+      report.columns
+    );
+    const rows = Array.isArray(data) ? data : [];
+    const format = String(exportFormat || 'EXCEL').toUpperCase();
+    const baseName = this.toSafeFileBaseName(report.name);
+
+    await this.prisma.savedReport.update({
+      where: { id: report.id },
+      data: { lastRunAt: new Date(), runCount: { increment: 1 } },
+    });
+
+    if (format === 'CSV') {
+      return {
+        buffer: Buffer.from(this.toCsv(rows), 'utf8'),
+        fileName: `${baseName}.csv`,
+        mimeType: 'text/csv',
+        totalRecords: rows.length,
+      };
+    }
+
+    const normalizedRows = this.normalizeRowsForExport(rows);
+    const buffer = await this.toExcelBuffer(normalizedRows);
+    return {
+      buffer,
+      fileName: `${baseName}.xlsx`,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      totalRecords: rows.length,
+    };
   }
 
   private async resolveScheduleRecipients(

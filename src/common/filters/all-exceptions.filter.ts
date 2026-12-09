@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
-import { isTransientPrismaUnavailable } from '../prisma/prisma-transient.util';
 
 interface ErrorResponse {
   statusCode: number;
@@ -23,12 +22,6 @@ type RequestWithContext = Request & {
   id?: string;
   route?: {
     path?: string;
-  };
-  user?: {
-    id?: string;
-    role?: { code?: string };
-    companyId?: string | null;
-    employee?: { companyId?: string | null };
   };
 };
 
@@ -80,10 +73,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = mapped.message;
         error = mapped.error;
       }
-    } else if (isTransientPrismaUnavailable(exception)) {
-      status = HttpStatus.SERVICE_UNAVAILABLE;
-      message = 'The service is temporarily unavailable. Please try again.';
-      error = 'Service Unavailable';
     } else if (exception instanceof Error) {
       if (exposeErrorDetails) {
         message = exception.message;
@@ -106,9 +95,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // client-visible (the HTTP response payload is built separately above and never carries
       // the stack), and without this a 500 with SENTRY_DSN unset/unreachable is undiagnosable
       // from logs. Winston redaction/file controls still apply to these log lines.
-      const actor = this.describeActor(request);
       this.logger.error(
-        `${requestId ? `[${requestId}] ` : ''}${request.method} ${safeRequestPath} - ${status} ${error}: ${this.stringifyMessage(message)}${actor}`,
+        `${requestId ? `[${requestId}] ` : ''}${request.method} ${safeRequestPath} - ${status} ${error}: ${this.stringifyMessage(message)}`,
         exception instanceof Error ? exception.stack : undefined
       );
     } else {
@@ -154,36 +142,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
           message: 'One or more provided values are invalid',
           error: 'Bad Request',
         };
-      case 'P1001':
-      case 'P1002':
-      case 'P1008':
-      case 'P1017':
-      case 'P2024':
-      case 'P2028':
-        return {
-          status: HttpStatus.SERVICE_UNAVAILABLE,
-          message: 'The service is temporarily unavailable. Please try again.',
-          error: 'Service Unavailable',
-        };
       default:
         return null;
     }
-  }
-
-  private describeActor(request: RequestWithContext): string {
-    const user = request.user;
-    if (!user) {
-      return '';
-    }
-    const userId = String(user.id || '').trim();
-    const role = String(user.role?.code || '').trim();
-    const companyId = String(user.employee?.companyId || user.companyId || '').trim();
-    const parts = [
-      userId ? `userId=${userId}` : '',
-      role ? `role=${role}` : '',
-      companyId ? `companyId=${companyId}` : '',
-    ].filter(Boolean);
-    return parts.length ? ` ${parts.join(' ')}` : '';
   }
 
   private resolveRequestPath(request: RequestWithContext) {

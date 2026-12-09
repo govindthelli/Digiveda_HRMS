@@ -7,12 +7,12 @@ import { createSwaggerConfig } from '../src/config/swagger.config';
 
 type EnvDefaults = Record<string, string>;
 
-// apiRoot is the backend package dir (scripts/..). The contract is written INSIDE it:
-// the OpenAPI document describes this service, only this repo's CI drift gate reads it,
-// and the backend ships as its own repository — writing to the parent put a generated
-// artifact outside the repo that produces it.
+// apiRoot is the backend package dir (scripts/..). The repo root is its parent;
+// the previous `'..','..'` assumed the old apps/api/* depth and wrote the contract
+// OUTSIDE the repo, breaking the documented regeneration + CI drift gate.
 const apiRoot = path.resolve(__dirname, '..');
-const outputPath = path.join(apiRoot, 'contracts', 'openapi.json');
+const repoRoot = path.resolve(apiRoot, '..');
+const outputPath = path.join(repoRoot, 'contracts', 'openapi.json');
 
 const docsEnvDefaults: EnvDefaults = {
   NODE_ENV: 'development',

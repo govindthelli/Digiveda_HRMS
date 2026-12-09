@@ -11,9 +11,6 @@ describe('OffersService', () => {
   let service: OffersService;
   let prisma: any;
   let notificationsService: any;
-  let employeesService: any;
-  let onboardingService: any;
-  let salaryStructuresService: any;
 
   beforeEach(() => {
     prisma = {
@@ -35,15 +32,6 @@ describe('OffersService', () => {
       integrationConfig: {
         findFirst: jest.fn(),
       },
-      salaryStructure: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'ss-1' }),
-      },
-      employee: {
-        findFirst: jest.fn().mockResolvedValue(null),
-      },
-      designation: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'des-1' }),
-      },
       $queryRaw: jest.fn(),
       $transaction: jest.fn(async (arg: any) => {
         if (typeof arg === 'function') {
@@ -60,27 +48,8 @@ describe('OffersService', () => {
     notificationsService = {
       sendSystemNotification: jest.fn().mockResolvedValue(undefined),
     };
-    employeesService = {
-      create: jest.fn().mockResolvedValue({ id: 'emp-1', employeeCode: 'EMP-1' }),
-    };
-    onboardingService = {
-      startOnboarding: jest.fn().mockResolvedValue({ id: 'onb-1' }),
-    };
-    salaryStructuresService = {
-      findAllStructures: jest.fn().mockResolvedValue([{ id: 'ss-1', name: 'Standard' }]),
-      calculateSalaryBreakdown: jest.fn().mockResolvedValue([
-        { componentId: 'comp-1', monthly: 40000, annual: 480000 },
-      ]),
-      assignSalary: jest.fn().mockResolvedValue({ id: 'sal-1' }),
-    };
 
-    service = new OffersService(
-      prisma,
-      notificationsService,
-      employeesService,
-      onboardingService,
-      salaryStructuresService
-    );
+    service = new OffersService(prisma, notificationsService);
   });
 
   afterEach(() => {
@@ -298,42 +267,36 @@ describe('OffersService', () => {
   });
 
   it('accepts sent offer and updates hiring state', async () => {
-    const acceptedOffer = {
+    jest.spyOn(service, 'findOne').mockResolvedValue({
       id: 'offer-1',
       status: OfferStatus.SENT,
       validUntil: null,
       applicationId: 'app-1',
       eSignatureStatus: null,
-      designation: 'Engineer',
-      departmentId: 'd1',
-      locationId: 'l1',
-      joiningDate: new Date('2026-04-01'),
-      ctc: 1200000,
-      salaryStructureId: 'ss-1',
-      hiredEmployeeId: null,
-      hiredEmployee: { id: 'emp-1', employeeCode: 'EMP-1' },
       application: {
         candidateId: 'cand-1',
-        candidate: {
-          firstName: 'Cap',
-          lastName: 'D',
-          email: 'cap@example.com',
-          phone: '999',
-        },
-        requisition: { title: 'Engineer', companyId: 'c1', requesterId: 'mgr-1' },
+        candidate: { firstName: 'Cap', lastName: 'D', email: 'cap@example.com' },
+        requisition: { title: 'Engineer' },
       },
-    };
-    jest.spyOn(service, 'findOne').mockResolvedValue(acceptedOffer as any);
+    } as any);
     prisma.$queryRaw.mockResolvedValue([{ status: OfferStatus.SENT }]);
     prisma.offer.update.mockResolvedValue({ id: 'offer-1', status: OfferStatus.ACCEPTED });
     prisma.jobApplication.update.mockResolvedValue({ id: 'app-1', stage: 'HIRED' });
     prisma.backgroundVerification.findMany.mockResolvedValue([]);
     prisma.backgroundVerification.createMany.mockResolvedValue({ count: 8 });
 
-    await expect(service.accept('offer-1')).resolves.toEqual(acceptedOffer);
-    expect(employeesService.create).toHaveBeenCalled();
-    expect(salaryStructuresService.assignSalary).toHaveBeenCalled();
-    expect(onboardingService.startOnboarding).toHaveBeenCalled();
+    await expect(service.accept('offer-1')).resolves.toEqual({
+      id: 'offer-1',
+      status: OfferStatus.SENT,
+      validUntil: null,
+      applicationId: 'app-1',
+      eSignatureStatus: null,
+      application: {
+        candidateId: 'cand-1',
+        candidate: { firstName: 'Cap', lastName: 'D', email: 'cap@example.com' },
+        requisition: { title: 'Engineer' },
+      },
+    });
   });
 
   it('rejects sent offer and withdraws non-accepted offer', async () => {

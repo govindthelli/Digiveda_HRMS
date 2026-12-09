@@ -1,0 +1,2426 @@
+{
+  "info": {
+    "name": "Payroll approval matrix (generated)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3000"
+    }
+  ],
+  "item": [
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs (n/a)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"companyId\": \"63a7ffd3-9d30-49dc-bd8a-2e6914efcf6a\",\n  \"month\": 5,\n  \"year\": 2030,\n  \"cycleType\": \"MONTHLY\",\n  \"payPeriodStart\": \"2030-05-01\",\n  \"payPeriodEnd\": \"2030-05-31\",\n  \"payDate\": \"2030-05-31\",\n  \"notes\": \"MATRIX-E2E-create-2030-5-SUPER_ADMIN\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs (n/a)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"companyId\": \"63a7ffd3-9d30-49dc-bd8a-2e6914efcf6a\",\n  \"month\": 6,\n  \"year\": 2030,\n  \"cycleType\": \"MONTHLY\",\n  \"payPeriodStart\": \"2030-06-01\",\n  \"payPeriodEnd\": \"2030-06-30\",\n  \"payDate\": \"2030-06-30\",\n  \"notes\": \"MATRIX-E2E-create-2030-6-HR_ADMIN\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs (n/a)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"companyId\": \"63a7ffd3-9d30-49dc-bd8a-2e6914efcf6a\",\n  \"month\": 8,\n  \"year\": 2030,\n  \"cycleType\": \"MONTHLY\",\n  \"payPeriodStart\": \"2030-08-01\",\n  \"payPeriodEnd\": \"2030-08-31\",\n  \"payDate\": \"2030-08-31\",\n  \"notes\": \"MATRIX-E2E-create-2030-8-HR_MANAGER\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs (n/a)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"companyId\": \"63a7ffd3-9d30-49dc-bd8a-2e6914efcf6a\",\n  \"month\": 9,\n  \"year\": 2030,\n  \"cycleType\": \"MONTHLY\",\n  \"payPeriodStart\": \"2030-09-01\",\n  \"payPeriodEnd\": \"2030-09-30\",\n  \"payDate\": \"2030-09-30\",\n  \"notes\": \"MATRIX-E2E-create-2030-9-FINANCE_ADMIN\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs (n/a)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"companyId\": \"63a7ffd3-9d30-49dc-bd8a-2e6914efcf6a\",\n  \"month\": 5,\n  \"year\": 2033,\n  \"cycleType\": \"MONTHLY\",\n  \"payPeriodStart\": \"2033-05-01\",\n  \"payPeriodEnd\": \"2033-05-31\",\n  \"payDate\": \"2033-05-31\",\n  \"notes\": \"MATRIX-E2E-create-2033-5-FINANCE_MANAGER\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs (n/a)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"companyId\": \"63a7ffd3-9d30-49dc-bd8a-2e6914efcf6a\",\n  \"month\": 6,\n  \"year\": 2033,\n  \"cycleType\": \"MONTHLY\",\n  \"payPeriodStart\": \"2033-06-01\",\n  \"payPeriodEnd\": \"2033-06-30\",\n  \"payDate\": \"2033-06-30\",\n  \"notes\": \"MATRIX-E2E-create-2033-6-EMPLOYEE\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/process (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/process",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"includeAttendance\": false,\n  \"includeLoanEMI\": false\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/process (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/process",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"includeAttendance\": false,\n  \"includeLoanEMI\": false\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/process (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/process",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"includeAttendance\": false,\n  \"includeLoanEMI\": false\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/process (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/process",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"includeAttendance\": false,\n  \"includeLoanEMI\": false\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/process (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/process",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"includeAttendance\": false,\n  \"includeLoanEMI\": false\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/process (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/process",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"includeAttendance\": false,\n  \"includeLoanEMI\": false\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/lock (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/lock"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/lock (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/lock"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/lock (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/lock"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/lock (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/lock"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/lock (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/lock"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/lock (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/lock"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/submit (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/submit"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/submit (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/submit"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/submit (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/submit"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/submit (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/submit"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/submit (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/submit"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/submit (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/submit"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/hr-verify (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hr-verify"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/hr-verify (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hr-verify"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/hr-verify (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hr-verify"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/hr-verify (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hr-verify"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/hr-verify (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hr-verify"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/hr-verify (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hr-verify"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/final-approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/final-approve"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/final-approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/final-approve"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/final-approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/final-approve"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/final-approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/final-approve"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/final-approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/final-approve"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/final-approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/final-approve"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/approve (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/approve (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"overrideReason\": \"matrix-bypass-attempt\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/approve (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"overrideReason\": \"matrix-bypass-attempt\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/approve (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"overrideReason\": \"matrix-bypass-attempt\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/approve (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"overrideReason\": \"matrix-bypass-attempt\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/approve (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"overrideReason\": \"matrix-bypass-attempt\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/approve (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approve",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"overrideReason\": \"matrix-bypass-attempt\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/hierarchy-reject (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hierarchy-reject",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix rejection\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/hierarchy-reject (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hierarchy-reject",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix rejection\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/hierarchy-reject (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hierarchy-reject",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix rejection\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/hierarchy-reject (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hierarchy-reject",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix rejection\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/hierarchy-reject (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hierarchy-reject",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix rejection\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/hierarchy-reject (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/hierarchy-reject",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix rejection\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/unfreeze-verification (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unfreeze-verification",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unfreeze\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/unfreeze-verification (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unfreeze-verification",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unfreeze\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/unfreeze-verification (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unfreeze-verification",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unfreeze\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/unfreeze-verification (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unfreeze-verification",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unfreeze\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/unfreeze-verification (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unfreeze-verification",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unfreeze\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/unfreeze-verification (HR_ADMIN_APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unfreeze-verification",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unfreeze\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/unlock-request (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock-request",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unlock request\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/unlock-request (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock-request",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unlock request\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/unlock-request (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock-request",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unlock request\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/unlock-request (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock-request",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unlock request\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/unlock-request (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock-request",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unlock request\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/unlock-request (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock-request",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix unlock request\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/unlock (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/unlock (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/unlock (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/unlock (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/unlock (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/unlock (PROCESSED+locked)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/unlock (HR_ADMIN_APPROVED (frozen))",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/unlock (HR_ADMIN_APPROVED (frozen))",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/unlock (HR_ADMIN_APPROVED (frozen))",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/unlock (HR_ADMIN_APPROVED (frozen))",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/unlock (HR_ADMIN_APPROVED (frozen))",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/unlock (HR_ADMIN_APPROVED (frozen))",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/unlock"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/pay (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/pay (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/pay (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/pay (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/pay (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/pay (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/pay (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/pay (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/pay (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/pay (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/pay (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/pay (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/pay"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/reverse (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/reverse",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix reverse\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/reverse (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/reverse",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix reverse\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/reverse (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/reverse",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix reverse\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/reverse (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/reverse",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix reverse\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/reverse (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/reverse",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix reverse\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/reverse (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/reverse",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix reverse\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/cancel (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/cancel (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/cancel (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/cancel (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/cancel (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/cancel (DRAFT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/cancel (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel submitted\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/cancel (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel submitted\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/cancel (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel submitted\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/cancel (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel submitted\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/cancel (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel submitted\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/cancel (SUBMITTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"matrix cancel submitted\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/bank-file (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/bank-file (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/bank-file (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/bank-file (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/bank-file (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/bank-file (APPROVED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/bank-file (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/bank-file (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/bank-file (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/bank-file (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/bank-file (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/bank-file (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/bank-file",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN POST /payroll/runs/:id/statutory-filings (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/statutory-filings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filingType\": \"PF_ECR\"\n}"
+        }
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN POST /payroll/runs/:id/statutory-filings (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/statutory-filings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filingType\": \"PF_ECR\"\n}"
+        }
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER POST /payroll/runs/:id/statutory-filings (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/statutory-filings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filingType\": \"PF_ECR\"\n}"
+        }
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN POST /payroll/runs/:id/statutory-filings (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/statutory-filings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filingType\": \"PF_ECR\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER POST /payroll/runs/:id/statutory-filings (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/statutory-filings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filingType\": \"PF_ECR\"\n}"
+        }
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE POST /payroll/runs/:id/statutory-filings (PROCESSED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/statutory-filings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filingType\": \"PF_ECR\"\n}"
+        }
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN GET /payroll/runs/:id/approval-timeline (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approval-timeline"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN GET /payroll/runs/:id/approval-timeline (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approval-timeline"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER GET /payroll/runs/:id/approval-timeline (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approval-timeline"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN GET /payroll/runs/:id/approval-timeline (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approval-timeline"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER GET /payroll/runs/:id/approval-timeline (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approval-timeline"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE GET /payroll/runs/:id/approval-timeline (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/approval-timeline"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN GET /payroll/runs/:id/exceptions (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/exceptions"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN GET /payroll/runs/:id/exceptions (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/exceptions"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER GET /payroll/runs/:id/exceptions (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/exceptions"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN GET /payroll/runs/:id/exceptions (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/exceptions"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER GET /payroll/runs/:id/exceptions (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/exceptions"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE GET /payroll/runs/:id/exceptions (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id/exceptions"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN GET /payroll/runs?companyId={{companyId}} (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs?companyId={{companyId}}"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN GET /payroll/runs?companyId={{companyId}} (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs?companyId={{companyId}}"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER GET /payroll/runs?companyId={{companyId}} (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs?companyId={{companyId}}"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN GET /payroll/runs?companyId={{companyId}} (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs?companyId={{companyId}}"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER GET /payroll/runs?companyId={{companyId}} (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs?companyId={{companyId}}"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE GET /payroll/runs?companyId={{companyId}} (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs?companyId={{companyId}}"
+      },
+      "description": "Login as EMPLOYEE"
+    },
+    {
+      "name": "SUPER_ADMIN GET /payroll/runs/:id (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id"
+      },
+      "description": "Login as SUPER_ADMIN"
+    },
+    {
+      "name": "HR_ADMIN GET /payroll/runs/:id (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id"
+      },
+      "description": "Login as HR_ADMIN"
+    },
+    {
+      "name": "HR_MANAGER GET /payroll/runs/:id (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id"
+      },
+      "description": "Login as HR_MANAGER"
+    },
+    {
+      "name": "FINANCE_ADMIN GET /payroll/runs/:id (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id"
+      },
+      "description": "Login as FINANCE_ADMIN"
+    },
+    {
+      "name": "FINANCE_MANAGER GET /payroll/runs/:id (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id"
+      },
+      "description": "Login as FINANCE_MANAGER"
+    },
+    {
+      "name": "EMPLOYEE GET /payroll/runs/:id (any)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payroll/runs/:id"
+      },
+      "description": "Login as EMPLOYEE"
+    }
+  ]
+}

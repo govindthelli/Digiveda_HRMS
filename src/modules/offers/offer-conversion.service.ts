@@ -261,6 +261,17 @@ export class OfferConversionService {
       };
     });
 
+    if (result.createdEmployee && preview.proposed.email) {
+      await this.employeesService.sendAccountWelcome({
+        firstName: preview.proposed.firstName,
+        lastName: preview.proposed.lastName,
+        workEmail: preview.proposed.email,
+        employeeCode: result.employeeCode,
+        companyId: loaded.application.requisition.companyId,
+        userId: result.employeeId,
+      });
+    }
+
     let salaryAssigned = false;
     let salaryWarning: string | null = null;
     if (salaryDraft.status === 'DRAFT' && salaryDraft.structureId) {

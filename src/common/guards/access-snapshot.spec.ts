@@ -68,7 +68,6 @@ function buildBackendAccessSnapshot() {
     'employees.create': readRoles(EmployeesController, 'create'),
     'employees.update': readRoles(EmployeesController, 'update'),
     'employees.delete': readRoles(EmployeesController, 'remove'),
-    'employees.getStats': readRoles(EmployeesController, 'getStats'),
     'departments.list': readRoles(DepartmentsController, 'findAll'),
     'departments.create': readRoles(DepartmentsController, 'create'),
     'users.list': readRoles(UsersController, 'findAll'),

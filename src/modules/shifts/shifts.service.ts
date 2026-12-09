@@ -4,9 +4,7 @@ import {
   ConflictException,
   BadRequestException,
   ForbiddenException,
-  Optional,
 } from '@nestjs/common';
-import { DomainEventsService } from '../notifications/domain-events.service';
 import { PrismaService } from '../../common/prisma';
 import {
   resolveTenantScopeCompanyId,
@@ -18,10 +16,7 @@ import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class ShiftsService {
-  constructor(
-    private prisma: PrismaService,
-    @Optional() private readonly domainEvents?: DomainEventsService
-  ) {}
+  constructor(private prisma: PrismaService) {}
 
   private roleCode(actor?: AuthenticatedUser): string {
     return String(actor?.role?.code || actor?.roleCode || '')
@@ -225,7 +220,6 @@ export class ShiftsService {
       isNightShift: createShiftDto.isNightShift,
       isCrossDayShift: createShiftDto.isCrossDayShift,
       minimumWorkingHours: createShiftDto.minimumWorkingHours,
-      halfDayMinimumHours: createShiftDto.halfDayMinimumHours,
       isOvertimeEligible: createShiftDto.isOvertimeEligible,
       overtimeRateMultiplier: createShiftDto.overtimeRateMultiplier,
       nightShiftAllowance: createShiftDto.nightShiftAllowance,
@@ -242,9 +236,9 @@ export class ShiftsService {
     return this.prisma.shift.create({ data });
   }
 
-  async findAll(companyId: string, includeInactive = false) {
+  async findAll(companyId: string) {
     return this.prisma.shift.findMany({
-      where: { companyId, ...(includeInactive ? {} : { isActive: true }) },
+      where: { companyId, isActive: true },
       orderBy: { name: 'asc' },
       include: {
         _count: {
@@ -300,7 +294,6 @@ export class ShiftsService {
       isNightShift: updateShiftDto.isNightShift,
       isCrossDayShift: updateShiftDto.isCrossDayShift,
       minimumWorkingHours: updateShiftDto.minimumWorkingHours,
-      halfDayMinimumHours: updateShiftDto.halfDayMinimumHours,
       isOvertimeEligible: updateShiftDto.isOvertimeEligible,
       overtimeRateMultiplier: updateShiftDto.overtimeRateMultiplier,
       nightShiftAllowance: updateShiftDto.nightShiftAllowance,
@@ -336,33 +329,7 @@ export class ShiftsService {
       [assignShiftDto.shiftId]
     );
 
-    const assignment = await this.assignToEmployeeWithClient(this.prisma, assignShiftDto);
-    const companyId =
-      this.tenantScope(actor) ||
-      (
-        await this.prisma.employee.findUnique({
-          where: { id: assignShiftDto.employeeId },
-          select: { companyId: true },
-        })
-      )?.companyId;
-    if (this.domainEvents && companyId) {
-      await this.domainEvents.enqueue(this.prisma, {
-        companyId,
-        eventKey: 'attendance.shift_assigned',
-        idempotencyKey: `attendance.shift_assigned:${assignment.id}`,
-        actorUserId: actor?.id,
-        payload: {
-          recipientEmployeeIds: [assignShiftDto.employeeId],
-          actorUserId: actor?.id,
-          entityType: 'employee_shift',
-          entityId: assignment.id,
-          link: '/attendance',
-          variables: { title: 'Shift assignment' },
-        },
-      });
-      this.domainEvents.kick();
-    }
-    return assignment;
+    return this.assignToEmployeeWithClient(this.prisma, assignShiftDto);
   }
 
   /**
@@ -494,8 +461,7 @@ export class ShiftsService {
    * being dead configuration.
    */
   async applyShiftRotations(
-    referenceDate: Date = new Date(),
-    companyId?: string
+    referenceDate: Date = new Date()
   ): Promise<{ evaluated: number; rotated: number }> {
     const assignments = await this.prisma.employeeShift.findMany({
       where: {
@@ -503,7 +469,6 @@ export class ShiftsService {
         rotationPattern: { not: Prisma.DbNull },
         effectiveFrom: { lte: referenceDate },
         OR: [{ effectiveTo: null }, { effectiveTo: { gte: referenceDate } }],
-        ...(companyId ? { shift: { companyId } } : {}),
       },
       include: {
         shift: { select: { id: true, companyId: true } },
@@ -1050,281 +1015,4 @@ export class ShiftsService {
       totalAssignments: assignments.length,
     };
   }
-
-  /**
-   * The shift for one calendar day: a day override, then the rotation slot for
-   * that date, then the active assignment. Rotation is computed here and does
-   * not wait for the Monday job.
-   */
-  async resolveForDate(employeeId: string, date: Date) {
-    const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-    const override = await this.prisma.shiftDayOverride.findFirst({
-      where: { employeeId, date: day, deletedAt: null },
-      include: { shift: true },
-    });
-    if (override?.weeklyOff) {
-      return { shift: null, weeklyOff: true, source: 'override' as const };
-    }
-    if (override?.shift) {
-      return { shift: override.shift, weeklyOff: false, source: 'override' as const };
-    }
-
-    const assignment = await this.prisma.employeeShift.findFirst({
-      where: {
-        employeeId,
-        isActive: true,
-        effectiveFrom: { lte: day },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }],
-      },
-      include: { shift: true },
-    });
-    if (!assignment?.shift) {
-      return { shift: null, weeklyOff: false, source: 'none' as const };
-    }
-
-    const code = rotationShiftCode(assignment.rotationPattern, assignment.effectiveFrom, day);
-    if (!code) {
-      return { shift: assignment.shift, weeklyOff: false, source: 'assignment' as const };
-    }
-    const rotated = await this.prisma.shift.findFirst({
-      where: {
-        companyId: assignment.shift.companyId,
-        isActive: true,
-        OR: [{ code }, { name: code }],
-      },
-    });
-    return {
-      shift: rotated || assignment.shift,
-      weeklyOff: false,
-      source: rotated ? ('rotation' as const) : ('assignment' as const),
-    };
-  }
-
-  async getRoster(actor: AuthenticatedUser, from: string, to: string, departmentId?: string) {
-    const companyId = this.tenantScope(actor);
-    if (!companyId) {
-      throw new ForbiddenException('A company is required to read the roster');
-    }
-    const role = this.roleCode(actor);
-    const actorEmployeeId = String(actor.employee?.id || '');
-    const employees = await this.prisma.employee.findMany({
-      where: {
-        companyId,
-        employmentStatus: { notIn: ['TERMINATED', 'RESIGNED', 'RETIRED'] },
-        ...(departmentId ? { departmentId } : {}),
-        ...(role === 'MANAGER' ? { reportingManagerId: actorEmployeeId } : {}),
-      },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        employeeCode: true,
-        department: { select: { name: true } },
-      },
-      orderBy: [{ firstName: 'asc' }],
-      take: 100,
-    });
-    const start = new Date(`${from}T00:00:00.000Z`);
-    const end = new Date(`${to}T00:00:00.000Z`);
-    const days: string[] = [];
-    for (
-      let cursor = new Date(start);
-      cursor <= end && days.length < 31;
-      cursor.setUTCDate(cursor.getUTCDate() + 1)
-    ) {
-      days.push(cursor.toISOString().slice(0, 10));
-    }
-    const employeeIds = employees.map(employee => employee.id);
-    const [overrides, assignments, companyShifts] = await Promise.all([
-      this.prisma.shiftDayOverride.findMany({
-        where: {
-          companyId,
-          deletedAt: null,
-          employeeId: { in: employeeIds },
-          date: { gte: start, lte: end },
-        },
-        include: { shift: true },
-      }),
-      this.prisma.employeeShift.findMany({
-        where: {
-          employeeId: { in: employeeIds },
-          isActive: true,
-          effectiveFrom: { lte: end },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: start } }],
-        },
-        include: { shift: true },
-        orderBy: { effectiveFrom: 'desc' },
-      }),
-      this.prisma.shift.findMany({ where: { companyId, isActive: true } }),
-    ]);
-    const overrideByKey = new Map(
-      overrides.map(override => [`${override.employeeId}:${override.date.toISOString().slice(0, 10)}`, override])
-    );
-    const rows = employees.map(employee => ({
-      ...employee,
-      cells: days.map(day => {
-        const cellDate = new Date(`${day}T00:00:00.000Z`);
-        const override = overrideByKey.get(`${employee.id}:${day}`);
-        if (override?.weeklyOff) {
-          return { date: day, weeklyOff: true, source: 'override', shiftId: null, shiftName: null, shiftCode: null };
-        }
-        if (override?.shift) {
-          return {
-            date: day,
-            weeklyOff: false,
-            source: 'override',
-            shiftId: override.shift.id,
-            shiftName: override.shift.name,
-            shiftCode: override.shift.code,
-          };
-        }
-        const assignment = assignments.find(
-          item =>
-            item.employeeId === employee.id &&
-            item.effectiveFrom <= cellDate &&
-            (item.effectiveTo === null || item.effectiveTo >= cellDate)
-        );
-        if (!assignment?.shift) {
-          return { date: day, weeklyOff: false, source: 'none', shiftId: null, shiftName: null, shiftCode: null };
-        }
-        const code = rotationShiftCode(assignment.rotationPattern, assignment.effectiveFrom, cellDate);
-        const rotated = code
-          ? companyShifts.find(shift => shift.code === code || shift.name === code)
-          : undefined;
-        const shift = rotated || assignment.shift;
-        return {
-          date: day,
-          weeklyOff: false,
-          source: rotated ? 'rotation' : 'assignment',
-          shiftId: shift.id,
-          shiftName: shift.name,
-          shiftCode: shift.code,
-        };
-      }),
-    }));
-    return { days, rows };
-  }
-
-  async saveRosterDay(
-    actor: AuthenticatedUser,
-    input: {
-      employeeId: string;
-      date: string;
-      shiftId?: string | null;
-      weeklyOff?: boolean;
-      reason?: string;
-    }
-  ) {
-    await this.assertShiftRequestInTenant(
-      actor,
-      [input.employeeId],
-      input.shiftId ? [input.shiftId] : []
-    );
-    const companyId = this.tenantScope(actor);
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: input.employeeId },
-      select: { companyId: true },
-    });
-    if (!employee || (companyId && employee.companyId !== companyId)) {
-      throw new ForbiddenException('That person is outside your company');
-    }
-    const day = new Date(`${input.date}T00:00:00.000Z`);
-    return this.prisma.shiftDayOverride.upsert({
-      where: { employeeId_date: { employeeId: input.employeeId, date: day } },
-      create: {
-        companyId: employee.companyId,
-        employeeId: input.employeeId,
-        date: day,
-        shiftId: input.weeklyOff ? null : input.shiftId || null,
-        weeklyOff: Boolean(input.weeklyOff),
-        reason: input.reason,
-        createdByEmployeeId: actor.employee?.id,
-      },
-      update: {
-        shiftId: input.weeklyOff ? null : input.shiftId || null,
-        weeklyOff: Boolean(input.weeklyOff),
-        reason: input.reason,
-        deletedAt: null,
-        createdByEmployeeId: actor.employee?.id,
-      },
-    });
-  }
-
-  async clearRosterDay(actor: AuthenticatedUser, employeeId: string, date: string) {
-    await this.assertShiftRequestInTenant(actor, [employeeId], []);
-    const day = new Date(`${date}T00:00:00.000Z`);
-    const existing = await this.prisma.shiftDayOverride.findUnique({
-      where: { employeeId_date: { employeeId, date: day } },
-    });
-    if (!existing) return { cleared: false };
-    await this.prisma.shiftDayOverride.update({
-      where: { id: existing.id },
-      data: { deletedAt: new Date() },
-    });
-    return { cleared: true };
-  }
-
-  async listRosterOverrides(actor: AuthenticatedUser, from: string, to: string) {
-    const companyId = this.tenantScope(actor);
-    if (!companyId) {
-      throw new ForbiddenException('A company is required to read the roster');
-    }
-    const role = this.roleCode(actor);
-    const actorEmployeeId = String(actor.employee?.id || '');
-    const employees = await this.prisma.employee.findMany({
-      where: {
-        companyId,
-        employmentStatus: { notIn: ['TERMINATED', 'RESIGNED', 'RETIRED'] },
-        ...(role === 'MANAGER' ? { reportingManagerId: actorEmployeeId } : {}),
-      },
-      select: { id: true, firstName: true, lastName: true, employeeCode: true },
-      take: 100,
-    });
-    if (employees.length === 0) return [];
-    const start = new Date(`${from}T00:00:00.000Z`);
-    const end = new Date(`${to}T00:00:00.000Z`);
-    const rows = await this.prisma.shiftDayOverride.findMany({
-      where: {
-        companyId,
-        employeeId: { in: employees.map(employee => employee.id) },
-        date: { gte: start, lte: end },
-      },
-      include: { shift: { select: { name: true, code: true } } },
-      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-    });
-    const people = new Map(employees.map(employee => [employee.id, employee]));
-    return rows.map(row => {
-      const person = people.get(row.employeeId);
-      return {
-        id: row.id,
-        date: row.date.toISOString().slice(0, 10),
-        employeeId: row.employeeId,
-        employeeName: person ? `${person.firstName} ${person.lastName}` : '',
-        employeeCode: person?.employeeCode ?? null,
-        weeklyOff: row.weeklyOff,
-        shiftName: row.shift?.name ?? null,
-        shiftCode: row.shift?.code ?? null,
-        reason: row.reason,
-        cleared: Boolean(row.deletedAt),
-      };
-    });
-  }
-}
-
-export function rotationShiftCode(pattern: unknown, effectiveFrom: Date, date: Date): string | null {
-  if (!pattern || typeof pattern !== 'object' || Array.isArray(pattern)) return null;
-  const weekKeys = Object.keys(pattern as Record<string, unknown>)
-    .filter(key => /^week\s*\d+$/i.test(key.trim()))
-    .sort((left, right) => {
-      const leftNumber = Number((left.match(/(\d+)/) || ['0'])[1]);
-      const rightNumber = Number((right.match(/(\d+)/) || ['0'])[1]);
-      return leftNumber - rightNumber;
-    });
-  if (weekKeys.length === 0) return null;
-  const weeksElapsed = Math.floor(
-    (date.getTime() - new Date(effectiveFrom).getTime()) / (7 * 24 * 60 * 60 * 1000)
-  );
-  const slot = ((weeksElapsed % weekKeys.length) + weekKeys.length) % weekKeys.length;
-  const code = String((pattern as Record<string, unknown>)[weekKeys[slot]] ?? '').trim();
-  return code || null;
 }

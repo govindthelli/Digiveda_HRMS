@@ -800,11 +800,9 @@ export class RegularizationsService {
         },
       });
 
-      // `request.date` already came out of a @db.Date column, i.e. UTC midnight of the
-      // stored calendar day. Re-normalising it with setHours(0,0,0,0) re-anchored it to
-      // the SERVER's midnight and shifted it a day back in any UTC+ deployment, so the
-      // approval wrote attendance against the wrong day. Use the stored value as-is.
-      const attendanceDate = request.date;
+      // Update the attendance record
+      const attendanceDate = new Date(request.date);
+      attendanceDate.setHours(0, 0, 0, 0);
 
       await tx.attendance.upsert({
         where: {

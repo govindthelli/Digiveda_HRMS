@@ -4,7 +4,6 @@ import {
   IsOptional,
   IsDateString,
   IsNotEmpty,
-  IsUUID,
   MinLength,
   MaxLength,
   IsArray,
@@ -20,13 +19,6 @@ export class CreateRegularizationDto {
   @IsDateString({}, { message: 'Date must be a valid date string (YYYY-MM-DD)' })
   @IsNotEmpty({ message: 'Date is required' })
   date: string;
-
-  @ApiPropertyOptional({
-    description: 'Employee this request is for. HR and managers may pass someone in scope.',
-  })
-  @IsOptional()
-  @IsUUID()
-  employeeId?: string;
 
   @ApiProperty({ enum: RegularizationType, description: 'Type of regularization' })
   @IsEnum(RegularizationType, { message: 'Type must be a valid regularization type' })

@@ -108,6 +108,13 @@ type PayrollComputationEntry = {
 
 type PayrollComputationResult = {
   entries: PayrollComputationEntry[];
+  computationExceptions: Array<{
+    employeeId: string;
+    employeeCode: string;
+    severity: 'HIGH' | 'MEDIUM';
+    code: string;
+    message: string;
+  }>;
   totals: {
     totalGross: number;
     totalDeductions: number;
@@ -134,9 +141,15 @@ type PayrollProcessingJobSnapshot = {
 };
 
 import { PayrollSharedService } from './payroll-shared.service';
+import { hasPayrollSalaryForPeriod } from './payroll-salary-period';
 import {
   PayrollActor,
   UNKNOWN_PAYROLL_ACTOR,
+  assertCanFinalApprove,
+  assertCanMarkPaid,
+  assertPayReleaseReadiness,
+  countHighPayrollExceptions,
+  assertInputsUnfrozen,
   canOverrideMakerChecker,
   toPayrollActor,
 } from './payroll-governance';
@@ -392,7 +405,8 @@ export abstract class PayrollRunService extends PayrollSharedService {
       },
       include: {
         salaries: {
-          where: { isCurrent: true },
+          where: { approvalStatus: 'APPROVED' },
+          orderBy: { effectiveFrom: 'asc' },
         },
         bankAccounts: {
           orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -410,17 +424,20 @@ export abstract class PayrollRunService extends PayrollSharedService {
     }> = [];
 
     for (const employee of employees) {
-      const salary = employee.salaries?.[0];
-      if (!salary) {
+      const salaryRows = employee.salaries ?? [];
+      if (!hasPayrollSalaryForPeriod(salaryRows, run.payPeriodStart, run.payPeriodEnd)) {
         exceptions.push({
           employeeId: employee.id,
           employeeCode: employee.employeeCode,
           severity: 'HIGH',
           code: 'MISSING_SALARY',
-          message: 'Current salary assignment is missing',
+          message: 'No approved salary covers this pay period',
         });
         continue;
       }
+      const salary =
+        salaryRows.find(row => row.isCurrent) ??
+        salaryRows[salaryRows.length - 1] ?? { monthlyGross: 0 };
 
       if ((employee.bankAccounts?.length ?? 0) === 0) {
         exceptions.push({
@@ -434,9 +451,11 @@ export abstract class PayrollRunService extends PayrollSharedService {
 
       const employeeState = employee.location?.state ?? 'DEFAULT';
 
-      try {
-        await this.calculateProfessionalTax(Number(salary.monthlyGross), employeeState);
-      } catch {
+      const ptPreview = await this.resolveProfessionalTax(
+        Number(salary.monthlyGross),
+        employeeState
+      );
+      if (ptPreview.slabMissing) {
         exceptions.push({
           employeeId: employee.id,
           employeeCode: employee.employeeCode,
@@ -602,6 +621,7 @@ export abstract class PayrollRunService extends PayrollSharedService {
     options?: { processedById?: string; allowQueuedProcessing?: boolean }
   ) {
     const run = await this.findPayrollRunById(payrollRunId);
+    assertInputsUnfrozen(run);
 
     if (
       run.status !== PayrollStatus.DRAFT &&
@@ -629,8 +649,12 @@ export abstract class PayrollRunService extends PayrollSharedService {
       run.manualCorrections as Record<string, unknown> | null,
       dto
     );
-    const exceptions = await this.getPayrollExceptions(payrollRunId, mergedDto);
+    const preExceptions = await this.getPayrollExceptions(payrollRunId, mergedDto);
     const computation = await this.computePayroll(run, mergedDto);
+    const exceptions = this.mergePayrollExceptionLists(
+      preExceptions,
+      computation.computationExceptions
+    );
 
     // Process payroll in batches to avoid long-running transactions.
     // Each batch runs in its own transaction with a generous timeout.
@@ -678,6 +702,7 @@ export abstract class PayrollRunService extends PayrollSharedService {
                   componentType: item.componentType,
                   componentName: item.componentName,
                   amount: item.amount,
+                  arrearsSettledKey: item.arrearsSettledKey ?? null,
                 })),
               });
             }
@@ -991,8 +1016,12 @@ export abstract class PayrollRunService extends PayrollSharedService {
       run.manualCorrections as Record<string, unknown> | null,
       dto
     );
-    const exceptions = await this.getPayrollExceptions(payrollRunId, mergedDto);
+    const preExceptions = await this.getPayrollExceptions(payrollRunId, mergedDto);
     const computation = await this.computePayroll(run, mergedDto);
+    const exceptions = this.mergePayrollExceptionLists(
+      preExceptions,
+      computation.computationExceptions
+    );
 
     return {
       payrollRunId,
@@ -1059,6 +1088,11 @@ export abstract class PayrollRunService extends PayrollSharedService {
     }
 
     const run = await this.findPayrollRunById(id);
+    if (run.inputsFrozenAt || run.status === PayrollStatus.HR_ADMIN_APPROVED) {
+      throw new BadRequestException(
+        'Payroll inputs are frozen after HR verification. A super admin must unfreeze the run using the unfreeze-verification endpoint with a reason.'
+      );
+    }
     if (run.status !== PayrollStatus.PROCESSED || !run.lockedAt) {
       throw new BadRequestException('Only a locked, processed payroll run can be unlocked');
     }
@@ -1092,6 +1126,11 @@ export abstract class PayrollRunService extends PayrollSharedService {
 
   async approvePayrollUnlock(id: string, approverId: string) {
     const run = await this.findPayrollRunById(id);
+    if (run.inputsFrozenAt || run.status === PayrollStatus.HR_ADMIN_APPROVED) {
+      throw new BadRequestException(
+        'Payroll inputs are frozen after HR verification. A super admin must unfreeze the run using the unfreeze-verification endpoint with a reason.'
+      );
+    }
     if (run.status !== PayrollStatus.PROCESSED || !run.lockedAt) {
       throw new BadRequestException('Only a locked, processed payroll run can be unlocked');
     }
@@ -1137,15 +1176,18 @@ export abstract class PayrollRunService extends PayrollSharedService {
   async approvePayroll(id: string, actorInput: PayrollActor | string, overrideReason?: string) {
     const actor = toPayrollActor(actorInput);
     const run = await this.findPayrollRunById(id);
+    assertCanFinalApprove(actor, run.status);
 
-    if (run.status !== PayrollStatus.PROCESSED) {
-      throw new BadRequestException('Only processed payrolls can be approved');
-    }
-    if (!run.lockedAt) {
-      throw new BadRequestException('Payroll must be locked before approval');
+    if (run.submittedById && run.submittedById === actor.userId) {
+      throw new ForbiddenException('The user who submitted the run cannot give final approval');
     }
 
-    const check = this.resolveMakerChecker(actor, run.processedById, 'process and approve', overrideReason);
+    const check = this.resolveMakerChecker(
+      actor,
+      run.hrApprovedById,
+      'verify and approve',
+      overrideReason
+    );
     const approvedAt = new Date();
 
     return this.prisma.$transaction(async tx => {
@@ -1179,12 +1221,10 @@ export abstract class PayrollRunService extends PayrollSharedService {
   async markAsPaid(id: string, actorInput?: PayrollActor | string, overrideReason?: string) {
     const actor = toPayrollActor(actorInput);
     const run = await this.findPayrollRunById(id);
-
-    if (run.status !== PayrollStatus.APPROVED) {
-      throw new BadRequestException('Only approved payrolls can be marked as paid');
-    }
+    assertCanMarkPaid(actor, run.status);
 
     const check = this.resolveMakerChecker(actor, run.approvedById, 'approve and pay', overrideReason);
+    const releaseCheck = assertPayReleaseReadiness(run, actor, overrideReason);
     const releasedAt = new Date();
 
     return this.prisma.$transaction(async tx => {
@@ -1206,8 +1246,9 @@ export abstract class PayrollRunService extends PayrollSharedService {
         newValue: {
           status: PayrollStatus.PAID,
           releasedAt: releasedAt.toISOString(),
-          makerCheckerOverride: check.makerCheckerOverride,
-          reason: check.reason,
+          makerCheckerOverride: check.makerCheckerOverride || releaseCheck.makerCheckerOverride,
+          reason: releaseCheck.reason ?? check.reason,
+          unresolvedHighExceptions: countHighPayrollExceptions(run.exceptionSummary),
         },
       });
 
@@ -1273,14 +1314,51 @@ export abstract class PayrollRunService extends PayrollSharedService {
     };
   }
 
-  async cancelPayroll(id: string, actorId?: string, reason?: string) {
+  async cancelPayroll(
+    id: string,
+    actorId?: string,
+    reason?: string,
+    actorRole: string = 'FINANCE_ADMIN'
+  ) {
     const run = await this.findPayrollRunById(id);
 
     if (run.status === PayrollStatus.PAID) {
       throw new BadRequestException('Paid payrolls cannot be cancelled');
     }
 
+    const privilegedCancelStatuses: PayrollStatus[] = [
+      PayrollStatus.SUBMITTED,
+      PayrollStatus.HR_ADMIN_APPROVED,
+      PayrollStatus.APPROVED,
+    ];
+    const financeAllowedStatuses: PayrollStatus[] = [PayrollStatus.DRAFT, PayrollStatus.PROCESSED];
+    const normalizedRole = String(actorRole || '')
+      .trim()
+      .toUpperCase();
+    if (privilegedCancelStatuses.includes(run.status)) {
+      if (normalizedRole !== 'SUPER_ADMIN') {
+        throw new ForbiddenException(
+          'Only SUPER_ADMIN can cancel a payroll run after it has been submitted for approval'
+        );
+      }
+    } else if (!financeAllowedStatuses.includes(run.status) && normalizedRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('You cannot cancel a payroll run in its current status');
+    } else if (
+      normalizedRole === 'FINANCE_ADMIN' &&
+      !financeAllowedStatuses.includes(run.status)
+    ) {
+      throw new ForbiddenException('Finance may cancel only draft or processed payroll runs');
+    }
+
     const trimmedReason = reason?.trim() || null;
+    if (privilegedCancelStatuses.includes(run.status) && !trimmedReason) {
+      throw new BadRequestException(
+        'A reason is required to cancel a payroll run after submission'
+      );
+    }
+    if (run.status === PayrollStatus.APPROVED && !trimmedReason) {
+      throw new BadRequestException('A reason is required to cancel an approved payroll run');
+    }
     const hasRunSideEffects =
       run.status === PayrollStatus.PROCESSED || run.status === PayrollStatus.APPROVED;
 
@@ -1319,18 +1397,46 @@ export abstract class PayrollRunService extends PayrollSharedService {
         },
       });
 
+      if (privilegedCancelStatuses.includes(run.status)) {
+        await this.writePayrollApprovalLog(tx, {
+          companyId: run.companyId,
+          payrollRunId: run.id,
+          fromStatus: run.status,
+          toStatus: PayrollStatus.CANCELLED,
+          actorId,
+          role: actorRole,
+          action: 'CANCEL',
+          remarks: trimmedReason,
+        });
+      }
+
       return updated;
     });
   }
 
-  async reversePayroll(id: string, reversedById: string, reason?: string) {
+  async reversePayroll(
+    id: string,
+    reversedById: string,
+    reason?: string,
+    actorRole: string = 'FINANCE_ADMIN'
+  ) {
     const run = await this.findPayrollRunById(id);
+
+    const normalizedRole = String(actorRole || '')
+      .trim()
+      .toUpperCase();
+    if (normalizedRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can reverse an approved or paid payroll run');
+    }
 
     if (run.status !== PayrollStatus.PAID && run.status !== PayrollStatus.APPROVED) {
       throw new BadRequestException('Only approved or paid payrolls can be reversed');
     }
 
     const trimmedReason = reason?.trim() || null;
+    if (!trimmedReason) {
+      throw new BadRequestException('A reason is required to reverse an approved or paid payroll run');
+    }
     const appendNote = `Reversed by ${reversedById}${trimmedReason ? `: ${trimmedReason}` : ''}`;
 
     return this.prisma.$transaction(async tx => {
@@ -1381,6 +1487,16 @@ export abstract class PayrollRunService extends PayrollSharedService {
             payslipsKept: run.payslips?.length ?? 0,
           },
         });
+        await this.writePayrollApprovalLog(tx, {
+          companyId: run.companyId,
+          payrollRunId: run.id,
+          fromStatus: run.status,
+          toStatus: PayrollStatus.CANCELLED,
+          actorId: reversedById,
+          role: actorRole,
+          action: 'REVERSE',
+          remarks: trimmedReason,
+        });
         return cancelled;
       }
 
@@ -1401,6 +1517,16 @@ export abstract class PayrollRunService extends PayrollSharedService {
           reason: trimmedReason,
           payslipsDeleted: run.payslips?.length ?? 0,
         },
+      });
+      await this.writePayrollApprovalLog(tx, {
+        companyId: run.companyId,
+        payrollRunId: run.id,
+        fromStatus: run.status,
+        toStatus: PayrollStatus.DRAFT,
+        actorId: reversedById,
+        role: actorRole,
+        action: 'REVERSE',
+        remarks: trimmedReason,
       });
       return reset;
     });

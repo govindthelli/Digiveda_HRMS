@@ -5,7 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma';
-import { ComponentType, Prisma } from '@prisma/client';
+import { ComponentType } from '@prisma/client';
 import {
   CreateSalaryComponentDto,
   UpdateSalaryComponentDto,
@@ -17,48 +17,9 @@ import {
 } from './dto';
 import { assertValidSalaryFormulaExpression, evaluateSalaryFormula } from './salary-formula.util';
 
-const AUDIT_RELATION_KEYS = new Set(['components', 'grade', 'structure', 'employee', '_count']);
-
-const toAuditJson = (value: unknown) =>
-  value === undefined || value === null
-    ? Prisma.JsonNull
-    : (JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue);
-
-/** Keep only the record's own columns so audit rows do not carry relation payloads. */
-const ownColumns = (row: object | null | undefined) =>
-  row
-    ? Object.fromEntries(Object.entries(row).filter(([key]) => !AUDIT_RELATION_KEYS.has(key)))
-    : null;
-
 @Injectable()
 export class SalaryStructuresService {
   constructor(private prisma: PrismaService) {}
-
-  private async writeAudit(
-    client: Prisma.TransactionClient,
-    entry: {
-      companyId?: string | null;
-      userId?: string | null;
-      action: string;
-      entityType: string;
-      entityId: string;
-      oldValue?: unknown;
-      newValue?: unknown;
-    }
-  ) {
-    await client.auditLog.create({
-      data: {
-        companyId: entry.companyId ?? null,
-        userId: entry.userId?.trim() || null,
-        action: entry.action,
-        module: 'PAYROLL',
-        entityType: entry.entityType,
-        entityId: entry.entityId,
-        oldValue: toAuditJson(entry.oldValue),
-        newValue: toAuditJson(entry.newValue),
-      },
-    });
-  }
 
   private parseComponentType(type?: string): ComponentType | undefined {
     if (!type) {
@@ -77,7 +38,7 @@ export class SalaryStructuresService {
   // SALARY COMPONENTS
   // ============================================
 
-  async createComponent(dto: CreateSalaryComponentDto, actorId?: string) {
+  async createComponent(dto: CreateSalaryComponentDto) {
     // Check for duplicate code
     const existing = await this.prisma.salaryComponent.findFirst({
       where: { code: dto.code, companyId: dto.companyId },
@@ -87,38 +48,25 @@ export class SalaryStructuresService {
       throw new ConflictException(`Component with code ${dto.code} already exists`);
     }
 
-    return this.prisma.$transaction(async tx => {
-      const created = await tx.salaryComponent.create({
-        data: {
-          companyId: dto.companyId,
-          name: dto.name,
-          code: dto.code,
-          description: dto.description,
-          componentType: dto.componentType,
-          calculationType: dto.calculationType ?? 'FIXED',
-          percentageValue: dto.percentageValue,
-          formulaExpression: assertValidSalaryFormulaExpression(dto.formulaExpression),
-          isTaxable: dto.isTaxable ?? true,
-          taxExemptLimit: dto.taxExemptLimit,
-          isStatutory: dto.isStatutory ?? false,
-          isPFApplicable: dto.isPFApplicable ?? false,
-          isESIApplicable: dto.isESIApplicable ?? false,
-          isPTApplicable: dto.isPTApplicable ?? false,
-          displayOrder: dto.displayOrder ?? 0,
-          showInPayslip: dto.showInPayslip ?? true,
-        },
-      });
-
-      await this.writeAudit(tx, {
+    return this.prisma.salaryComponent.create({
+      data: {
         companyId: dto.companyId,
-        userId: actorId,
-        action: 'SALARY_COMPONENT_CREATED',
-        entityType: 'SALARY_COMPONENT',
-        entityId: created.id,
-        newValue: created,
-      });
-
-      return created;
+        name: dto.name,
+        code: dto.code,
+        description: dto.description,
+        componentType: dto.componentType,
+        calculationType: dto.calculationType ?? 'FIXED',
+        percentageValue: dto.percentageValue,
+        formulaExpression: assertValidSalaryFormulaExpression(dto.formulaExpression),
+        isTaxable: dto.isTaxable ?? true,
+        taxExemptLimit: dto.taxExemptLimit,
+        isStatutory: dto.isStatutory ?? false,
+        isPFApplicable: dto.isPFApplicable ?? false,
+        isESIApplicable: dto.isESIApplicable ?? false,
+        isPTApplicable: dto.isPTApplicable ?? false,
+        displayOrder: dto.displayOrder ?? 0,
+        showInPayslip: dto.showInPayslip ?? true,
+      },
     });
   }
 
@@ -146,67 +94,39 @@ export class SalaryStructuresService {
     return component;
   }
 
-  async updateComponent(id: string, dto: UpdateSalaryComponentDto, actorId?: string) {
-    const before = await this.findComponentById(id);
+  async updateComponent(id: string, dto: UpdateSalaryComponentDto) {
+    await this.findComponentById(id);
 
-    return this.prisma.$transaction(async tx => {
-      const updated = await tx.salaryComponent.update({
-        where: { id },
-        data: {
-          ...(dto.name !== undefined && { name: dto.name }),
-          ...(dto.description !== undefined && { description: dto.description }),
-          ...(dto.calculationType !== undefined && { calculationType: dto.calculationType }),
-          ...(dto.percentageValue !== undefined && { percentageValue: dto.percentageValue }),
-          ...(dto.formulaExpression !== undefined && {
-            formulaExpression: assertValidSalaryFormulaExpression(dto.formulaExpression),
-          }),
-          ...(dto.isTaxable !== undefined && { isTaxable: dto.isTaxable }),
-          ...(dto.taxExemptLimit !== undefined && { taxExemptLimit: dto.taxExemptLimit }),
-          ...(dto.isStatutory !== undefined && { isStatutory: dto.isStatutory }),
-          ...(dto.isPFApplicable !== undefined && { isPFApplicable: dto.isPFApplicable }),
-          ...(dto.isESIApplicable !== undefined && { isESIApplicable: dto.isESIApplicable }),
-          ...(dto.isPTApplicable !== undefined && { isPTApplicable: dto.isPTApplicable }),
-          ...(dto.displayOrder !== undefined && { displayOrder: dto.displayOrder }),
-          ...(dto.showInPayslip !== undefined && { showInPayslip: dto.showInPayslip }),
-          ...(dto.isActive !== undefined && { isActive: dto.isActive }),
-        },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: before.companyId,
-        userId: actorId,
-        action: 'SALARY_COMPONENT_UPDATED',
-        entityType: 'SALARY_COMPONENT',
-        entityId: id,
-        oldValue: before,
-        newValue: updated,
-      });
-
-      return updated;
+    return this.prisma.salaryComponent.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined && { name: dto.name }),
+        ...(dto.description !== undefined && { description: dto.description }),
+        ...(dto.calculationType !== undefined && { calculationType: dto.calculationType }),
+        ...(dto.percentageValue !== undefined && { percentageValue: dto.percentageValue }),
+        ...(dto.formulaExpression !== undefined && {
+          formulaExpression: assertValidSalaryFormulaExpression(dto.formulaExpression),
+        }),
+        ...(dto.isTaxable !== undefined && { isTaxable: dto.isTaxable }),
+        ...(dto.taxExemptLimit !== undefined && { taxExemptLimit: dto.taxExemptLimit }),
+        ...(dto.isStatutory !== undefined && { isStatutory: dto.isStatutory }),
+        ...(dto.isPFApplicable !== undefined && { isPFApplicable: dto.isPFApplicable }),
+        ...(dto.isESIApplicable !== undefined && { isESIApplicable: dto.isESIApplicable }),
+        ...(dto.isPTApplicable !== undefined && { isPTApplicable: dto.isPTApplicable }),
+        ...(dto.displayOrder !== undefined && { displayOrder: dto.displayOrder }),
+        ...(dto.showInPayslip !== undefined && { showInPayslip: dto.showInPayslip }),
+        ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+      },
     });
   }
 
-  async deleteComponent(id: string, actorId?: string) {
-    const before = await this.findComponentById(id);
+  async deleteComponent(id: string) {
+    await this.findComponentById(id);
 
     // Soft delete
-    return this.prisma.$transaction(async tx => {
-      const updated = await tx.salaryComponent.update({
-        where: { id },
-        data: { isActive: false },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: before.companyId,
-        userId: actorId,
-        action: 'SALARY_COMPONENT_DEACTIVATED',
-        entityType: 'SALARY_COMPONENT',
-        entityId: id,
-        oldValue: { isActive: before.isActive },
-        newValue: { isActive: false },
-      });
-
-      return updated;
+    return this.prisma.salaryComponent.update({
+      where: { id },
+      data: { isActive: false },
     });
   }
 
@@ -214,7 +134,7 @@ export class SalaryStructuresService {
   // SALARY STRUCTURES
   // ============================================
 
-  async createStructure(dto: CreateSalaryStructureDto, actorId?: string) {
+  async createStructure(dto: CreateSalaryStructureDto) {
     // Check for duplicate code
     const existing = await this.prisma.salaryStructure.findFirst({
       where: { code: dto.code, companyId: dto.companyId },
@@ -234,7 +154,7 @@ export class SalaryStructuresService {
         });
       }
 
-      const created = await tx.salaryStructure.create({
+      return tx.salaryStructure.create({
         data: {
           companyId: dto.companyId,
           name: dto.name,
@@ -255,17 +175,6 @@ export class SalaryStructuresService {
           },
         },
       });
-
-      await this.writeAudit(tx, {
-        companyId: dto.companyId,
-        userId: actorId,
-        action: 'SALARY_STRUCTURE_CREATED',
-        entityType: 'SALARY_STRUCTURE',
-        entityId: created.id,
-        newValue: ownColumns(created),
-      });
-
-      return created;
     });
   }
 
@@ -310,7 +219,7 @@ export class SalaryStructuresService {
     return structure;
   }
 
-  async updateStructure(id: string, dto: UpdateSalaryStructureDto, actorId?: string) {
+  async updateStructure(id: string, dto: UpdateSalaryStructureDto) {
     const structure = await this.findStructureById(id);
 
     // Use transaction to unset other defaults and update structure atomically
@@ -323,7 +232,7 @@ export class SalaryStructuresService {
         });
       }
 
-      const updated = await tx.salaryStructure.update({
+      return tx.salaryStructure.update({
         where: { id },
         data: {
           ...(dto.name !== undefined && { name: dto.name }),
@@ -344,41 +253,15 @@ export class SalaryStructuresService {
           },
         },
       });
-
-      await this.writeAudit(tx, {
-        companyId: structure.companyId,
-        userId: actorId,
-        action: 'SALARY_STRUCTURE_UPDATED',
-        entityType: 'SALARY_STRUCTURE',
-        entityId: id,
-        oldValue: ownColumns(structure),
-        newValue: ownColumns(updated),
-      });
-
-      return updated;
     });
   }
 
-  async deleteStructure(id: string, actorId?: string) {
-    const structure = await this.findStructureById(id);
+  async deleteStructure(id: string) {
+    await this.findStructureById(id);
 
-    return this.prisma.$transaction(async tx => {
-      const updated = await tx.salaryStructure.update({
-        where: { id },
-        data: { isActive: false },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: structure.companyId,
-        userId: actorId,
-        action: 'SALARY_STRUCTURE_DEACTIVATED',
-        entityType: 'SALARY_STRUCTURE',
-        entityId: id,
-        oldValue: { isActive: (structure as { isActive?: boolean }).isActive ?? true },
-        newValue: { isActive: false },
-      });
-
-      return updated;
+    return this.prisma.salaryStructure.update({
+      where: { id },
+      data: { isActive: false },
     });
   }
 
@@ -386,12 +269,8 @@ export class SalaryStructuresService {
   // STRUCTURE COMPONENTS
   // ============================================
 
-  async addComponentToStructure(
-    structureId: string,
-    dto: AddStructureComponentDto,
-    actorId?: string
-  ) {
-    const structure = await this.findStructureById(structureId);
+  async addComponentToStructure(structureId: string, dto: AddStructureComponentDto) {
+    await this.findStructureById(structureId);
     await this.findComponentById(dto.componentId);
 
     // Check if already exists
@@ -408,45 +287,27 @@ export class SalaryStructuresService {
       throw new ConflictException('Component already exists in this structure');
     }
 
-    return this.prisma.$transaction(async tx => {
-      const created = await tx.salaryStructureComponent.create({
-        data: {
-          structureId,
-          componentId: dto.componentId,
-          calculationType: dto.calculationType,
-          percentageValue: dto.percentageValue,
-          fixedAmount: dto.fixedAmount,
-        },
-        include: {
-          component: true,
-        },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: structure.companyId,
-        userId: actorId,
-        action: 'SALARY_STRUCTURE_COMPONENT_ADDED',
-        entityType: 'SALARY_STRUCTURE_COMPONENT',
-        entityId: `${structureId}:${dto.componentId}`,
-        newValue: {
-          componentId: dto.componentId,
-          calculationType: dto.calculationType ?? null,
-          percentageValue: dto.percentageValue ?? null,
-          fixedAmount: dto.fixedAmount ?? null,
-        },
-      });
-
-      return created;
+    return this.prisma.salaryStructureComponent.create({
+      data: {
+        structureId,
+        componentId: dto.componentId,
+        calculationType: dto.calculationType,
+        percentageValue: dto.percentageValue,
+        fixedAmount: dto.fixedAmount,
+      },
+      include: {
+        component: true,
+      },
     });
   }
 
-  async removeComponentFromStructure(structureId: string, componentId: string, actorId?: string) {
+  async removeComponentFromStructure(structureId: string, componentId: string) {
     // Tenant gate via the RLS-protected parent: salary_structure_components has Postgres RLS DISABLED
     // and is not in the tenant-isolation middleware, so a direct composite-key delete would otherwise
     // cross tenants (CWE-639 — any FINANCE/HR/SUPER admin in another tenant could delete this row).
     // findStructureById does a plain salaryStructure.findUnique that RLS scopes, so it 404s
     // cross-tenant before the child delete runs (mirrors addComponentToStructure/deleteStructure).
-    const structure = await this.findStructureById(structureId);
+    await this.findStructureById(structureId);
 
     const existing = await this.prisma.salaryStructureComponent.findUnique({
       where: {
@@ -458,35 +319,21 @@ export class SalaryStructuresService {
       throw new NotFoundException('Component not found in this structure');
     }
 
-    return this.prisma.$transaction(async tx => {
-      const removed = await tx.salaryStructureComponent.delete({
-        where: {
-          structureId_componentId: { structureId, componentId },
-        },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: structure.companyId,
-        userId: actorId,
-        action: 'SALARY_STRUCTURE_COMPONENT_REMOVED',
-        entityType: 'SALARY_STRUCTURE_COMPONENT',
-        entityId: `${structureId}:${componentId}`,
-        oldValue: ownColumns(existing),
-      });
-
-      return removed;
+    return this.prisma.salaryStructureComponent.delete({
+      where: {
+        structureId_componentId: { structureId, componentId },
+      },
     });
   }
 
   async updateStructureComponent(
     structureId: string,
     componentId: string,
-    dto: AddStructureComponentDto,
-    actorId?: string
+    dto: AddStructureComponentDto
   ) {
     // Same tenant gate as removeComponentFromStructure — the child table is not RLS-protected, so
     // gate on the RLS-protected parent structure (404s cross-tenant) before mutating the child row.
-    const structure = await this.findStructureById(structureId);
+    await this.findStructureById(structureId);
 
     const existing = await this.prisma.salaryStructureComponent.findUnique({
       where: {
@@ -498,36 +345,18 @@ export class SalaryStructuresService {
       throw new NotFoundException('Component not found in this structure');
     }
 
-    return this.prisma.$transaction(async tx => {
-      const updated = await tx.salaryStructureComponent.update({
-        where: {
-          structureId_componentId: { structureId, componentId },
-        },
-        data: {
-          calculationType: dto.calculationType,
-          percentageValue: dto.percentageValue,
-          fixedAmount: dto.fixedAmount,
-        },
-        include: {
-          component: true,
-        },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: structure.companyId,
-        userId: actorId,
-        action: 'SALARY_STRUCTURE_COMPONENT_UPDATED',
-        entityType: 'SALARY_STRUCTURE_COMPONENT',
-        entityId: `${structureId}:${componentId}`,
-        oldValue: ownColumns(existing),
-        newValue: {
-          calculationType: dto.calculationType ?? null,
-          percentageValue: dto.percentageValue ?? null,
-          fixedAmount: dto.fixedAmount ?? null,
-        },
-      });
-
-      return updated;
+    return this.prisma.salaryStructureComponent.update({
+      where: {
+        structureId_componentId: { structureId, componentId },
+      },
+      data: {
+        calculationType: dto.calculationType,
+        percentageValue: dto.percentageValue,
+        fixedAmount: dto.fixedAmount,
+      },
+      include: {
+        component: true,
+      },
     });
   }
 
@@ -535,11 +364,7 @@ export class SalaryStructuresService {
   // EMPLOYEE SALARY
   // ============================================
 
-  async assignSalary(
-    dto: AssignEmployeeSalaryDto,
-    scopeCompanyId?: string | null,
-    actorId?: string
-  ) {
+  async assignSalary(dto: AssignEmployeeSalaryDto, scopeCompanyId?: string | null) {
     // Validate employee exists and (for non-super-admins) belongs to the actor's tenant,
     // so an admin cannot assign/overwrite salary for another company's employee.
     const employee = await this.prisma.employee.findUnique({
@@ -577,10 +402,6 @@ export class SalaryStructuresService {
 
     // Use transaction to mark old salary inactive, create new salary, and add components atomically
     return this.prisma.$transaction(async tx => {
-      const previous = await tx.employeeSalary.findFirst({
-        where: { employeeId: dto.employeeId, isCurrent: true },
-      });
-
       // Mark previous salary as not current
       await tx.employeeSalary.updateMany({
         where: { employeeId: dto.employeeId, isCurrent: true },
@@ -618,25 +439,6 @@ export class SalaryStructuresService {
           })),
         });
       }
-
-      await this.writeAudit(tx, {
-        companyId: employee.companyId,
-        userId: actorId,
-        action: 'EMPLOYEE_SALARY_ASSIGNED',
-        entityType: 'EMPLOYEE_SALARY',
-        entityId: salary.id,
-        oldValue: ownColumns(previous),
-        newValue: {
-          employeeId: dto.employeeId,
-          structureId: dto.structureId ?? null,
-          annualCTC: dto.annualCTC,
-          monthlyGross: dto.monthlyGross,
-          monthlyNet: dto.monthlyNet ?? null,
-          effectiveFrom: dto.effectiveFrom,
-          components: dto.components ?? [],
-          reason: dto.revisionReason ?? null,
-        },
-      });
 
       // Fetch and return the complete salary record with components
       return tx.employeeSalary.findUnique({
@@ -751,42 +553,27 @@ export class SalaryStructuresService {
   async updateEmployeeSalary(
     id: string,
     dto: UpdateEmployeeSalaryDto,
-    scopeCompanyId?: string | null,
-    actorId?: string
+    scopeCompanyId?: string | null
   ) {
-    const before = await this.findEmployeeSalaryById(id, scopeCompanyId);
+    await this.findEmployeeSalaryById(id, scopeCompanyId);
 
-    return this.prisma.$transaction(async tx => {
-      const updated = await tx.employeeSalary.update({
-        where: { id },
-        data: {
-          ...(dto.annualCTC !== undefined && { annualCTC: dto.annualCTC }),
-          ...(dto.monthlyGross !== undefined && { monthlyGross: dto.monthlyGross }),
-          ...(dto.monthlyNet !== undefined && { monthlyNet: dto.monthlyNet }),
-          ...(dto.effectiveTo !== undefined && { effectiveTo: new Date(dto.effectiveTo) }),
-          ...(dto.isCurrent !== undefined && { isCurrent: dto.isCurrent }),
-        },
-        include: {
-          structure: { select: { name: true, code: true } },
-          components: {
-            include: {
-              component: { select: { name: true, code: true, componentType: true } },
-            },
+    return this.prisma.employeeSalary.update({
+      where: { id },
+      data: {
+        ...(dto.annualCTC !== undefined && { annualCTC: dto.annualCTC }),
+        ...(dto.monthlyGross !== undefined && { monthlyGross: dto.monthlyGross }),
+        ...(dto.monthlyNet !== undefined && { monthlyNet: dto.monthlyNet }),
+        ...(dto.effectiveTo !== undefined && { effectiveTo: new Date(dto.effectiveTo) }),
+        ...(dto.isCurrent !== undefined && { isCurrent: dto.isCurrent }),
+      },
+      include: {
+        structure: { select: { name: true, code: true } },
+        components: {
+          include: {
+            component: { select: { name: true, code: true, componentType: true } },
           },
         },
-      });
-
-      await this.writeAudit(tx, {
-        companyId: before.employee?.companyId ?? scopeCompanyId ?? null,
-        userId: actorId,
-        action: 'EMPLOYEE_SALARY_UPDATED',
-        entityType: 'EMPLOYEE_SALARY',
-        entityId: id,
-        oldValue: ownColumns(before),
-        newValue: ownColumns(updated),
-      });
-
-      return updated;
+      },
     });
   }
 

@@ -246,46 +246,4 @@ describe('JobRequisitionsService', () => {
       status: RequisitionStatus.ON_HOLD,
     });
   });
-
-  it('sends a pending requisition back to draft', async () => {
-    jest.spyOn(service, 'findOne').mockResolvedValue({
-      id: 'req-1',
-      status: RequisitionStatus.PENDING_APPROVAL,
-      requesterId: 'requester-1',
-      workflow: {
-        currentStep: 'HR',
-        steps: [
-          { type: 'MANAGER', status: 'APPROVED' },
-          { type: 'HR', status: 'PENDING' },
-        ],
-      },
-    } as any);
-    prisma.jobRequisition.update.mockResolvedValue({
-      id: 'req-1',
-      status: RequisitionStatus.DRAFT,
-    });
-
-    await expect(
-      service.sendBack('req-1', 'Add the leaver name', 'approver-1', {
-        role: { code: 'HR_ADMIN' },
-      } as any)
-    ).resolves.toEqual({
-      id: 'req-1',
-      status: RequisitionStatus.DRAFT,
-    });
-    expect(prisma.jobRequisition.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ status: RequisitionStatus.DRAFT }),
-      })
-    );
-  });
-
-  it('refuses to resume a requisition that is not on hold', async () => {
-    jest.spyOn(service, 'findOne').mockResolvedValue({
-      id: 'req-1',
-      status: RequisitionStatus.OPEN,
-    } as any);
-
-    await expect(service.resume('req-1')).rejects.toThrow(BadRequestException);
-  });
 });

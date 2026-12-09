@@ -38,16 +38,7 @@ import {
   ApprovalHistoryQueryDto,
 } from './dto';
 import { LeaveStatus } from '@prisma/client';
-import {
-  AddLeaveSchemeTypeDto,
-  AssignLeaveSchemeDto,
-  CreateLeaveSchemeDto,
-  ForwardLeaveDto,
-  GrantLeaveDaysDto,
-  LockLeaveYearDto,
-} from './dto/leave-phase.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { PrismaService } from '../../common/prisma';
 
@@ -145,7 +136,6 @@ export class LeavesController {
   @Get('employee/:employeeId')
   @UseGuards(RolesGuard)
   @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.request.read')
   @ApiOperation({ summary: 'Get leave requests for a specific employee' })
   @ApiQuery({ name: 'status', required: false, enum: LeaveStatus })
   getEmployeeLeaves(
@@ -172,7 +162,6 @@ export class LeavesController {
   @Get('pending-approvals')
   @UseGuards(RolesGuard)
   @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.request.read')
   @ApiOperation({ summary: 'Get pending leave approvals (for managers)' })
   getPendingApprovals(@Request() req: AuthenticatedRequest) {
     return this.leavesService.getPendingApprovals(req.user.id);
@@ -190,23 +179,9 @@ export class LeavesController {
     return this.leavesService.getApprovalHistory(req.user.id, query.limit ?? 20);
   }
 
-  @Post(':id/forward')
-  @UseGuards(RolesGuard)
-  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.request.approve')
-  @ApiOperation({ summary: 'Send a pending leave to another approver in the company' })
-  forwardLeave(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Request() req: AuthenticatedRequest,
-    @Body() dto: ForwardLeaveDto
-  ) {
-    return this.leavesService.forwardLeave(req.user.id, id, dto);
-  }
-
   @Post(':id/approve')
   @UseGuards(RolesGuard)
   @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.request.approve')
   @ApiOperation({ summary: 'Approve or reject a leave request (manager)' })
   approveLeave(
     @Param('id', ParseUUIDPipe) id: string,
@@ -227,118 +202,6 @@ export class LeavesController {
   // ============================================
   // LEAVE BALANCE ENDPOINTS
   // ============================================
-
-  @Get('card')
-  @UseGuards(RolesGuard)
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @ApiOperation({ summary: 'My leave card for a year' })
-  async getMyLeaveCard(
-    @Request() req: AuthenticatedRequest,
-    @Query() query: LeaveBalanceYearQueryDto
-  ) {
-    const employeeId = await this.getEmployeeIdFromUser(req.user.id);
-    return this.leavesService.getLeaveCard(employeeId, query.year);
-  }
-
-  @Get('card/:employeeId')
-  @UseGuards(RolesGuard)
-  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.request.read')
-  @ApiOperation({ summary: 'Leave card for one person' })
-  getEmployeeLeaveCard(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('employeeId', ParseUUIDPipe) employeeId: string,
-    @Query() query: LeaveBalanceYearQueryDto
-  ) {
-    return this.leavesService.getLeaveCard(employeeId, query.year, user);
-  }
-
-  @Get('policy/carry-forward-preview')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @ApiOperation({ summary: 'Preview carry-forward without writing balances' })
-  previewCarryForward(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query('fromYear') fromYear?: string,
-    @Query('toYear') toYear?: string
-  ) {
-    return this.leavesService.previewCarryForward(
-      user,
-      fromYear ? Number(fromYear) : undefined,
-      toYear ? Number(toYear) : undefined
-    );
-  }
-
-  @Get('schemes')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.scheme.read')
-  @ApiOperation({ summary: 'List leave schemes' })
-  listLeaveSchemes(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.listLeaveSchemes(user);
-  }
-
-  @Post('schemes')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.scheme.manage')
-  @ApiOperation({ summary: 'Create a leave scheme' })
-  createLeaveScheme(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateLeaveSchemeDto) {
-    return this.leavesService.createLeaveScheme(user, dto);
-  }
-
-  @Post('schemes/:id/types')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.scheme.manage')
-  @ApiOperation({ summary: 'Add a leave type to a scheme' })
-  addLeaveSchemeType(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: AddLeaveSchemeTypeDto
-  ) {
-    return this.leavesService.addLeaveSchemeType(user, id, dto.leaveTypeId);
-  }
-
-  @Post('schemes/:id/assignments')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.scheme.manage')
-  @ApiOperation({ summary: 'Assign a scheme to a department, grade, or person' })
-  assignLeaveScheme(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: AssignLeaveSchemeDto
-  ) {
-    return this.leavesService.assignLeaveScheme(user, id, dto);
-  }
-
-  @Post('grants')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.balance.grant')
-  @ApiOperation({ summary: 'Grant or deduct leave days with a reason' })
-  grantLeaveDays(@CurrentUser() user: AuthenticatedUser, @Body() dto: GrantLeaveDaysDto) {
-    return this.leavesService.grantLeaveDays(user, dto);
-  }
-
-  @Get('policy/year-lock')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.year.lock')
-  @ApiOperation({ summary: 'See whether a leave year is locked' })
-  getLeaveYearLock(@CurrentUser() user: AuthenticatedUser, @Query('year') year?: string) {
-    return this.leavesService.getLeaveYearLock(user, year ? Number(year) : new Date().getFullYear());
-  }
-
-  @Post('policy/year-lock')
-  @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
-  @RequirePermission('leave.year.lock')
-  @ApiOperation({ summary: 'Lock a leave year so carry-forward will not run' })
-  lockLeaveYear(@CurrentUser() user: AuthenticatedUser, @Body() dto: LockLeaveYearDto) {
-    return this.leavesService.lockLeaveYear(user, dto.year);
-  }
 
   @Get('balance')
   @UseGuards(RolesGuard)

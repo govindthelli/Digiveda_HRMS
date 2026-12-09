@@ -1,7 +1,6 @@
 import {
   IsArray,
   IsNotEmpty,
-  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -40,9 +39,4 @@ export class CreateRoleDto {
   @IsArray()
   @IsUUID('4', { each: true })
   permissionIds?: string[];
-
-  @ApiPropertyOptional({ description: 'Map of permissionId to AccessScope' })
-  @IsOptional()
-  @IsObject()
-  permissionScopes?: Record<string, 'OWN' | 'TEAM' | 'DEPARTMENT' | 'LOCATION' | 'COMPANY'>;
 }

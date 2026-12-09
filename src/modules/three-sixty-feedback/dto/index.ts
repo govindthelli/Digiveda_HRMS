@@ -100,27 +100,6 @@ export class SubmitResponseDto {
   competencyCode?: string;
 }
 
-export class EnrollSubjectsDto {
-  @IsArray()
-  @IsUUID(undefined, { each: true })
-  subjectEmployeeIds: string[];
-
-  @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @IsBoolean()
-  includeSelf?: boolean;
-
-  @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @IsBoolean()
-  includeManager?: boolean;
-
-  @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @IsBoolean()
-  includeDirectReports?: boolean;
-}
-
 export class NominateParticipantDto {
   @IsUUID()
   subjectEmployeeId: string;

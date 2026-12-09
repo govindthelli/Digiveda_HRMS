@@ -12,20 +12,12 @@ import {
   UpdatePIPOutcomeDto,
 } from './dto';
 import { NotificationsService } from '../notifications/notifications.service';
-import { DomainEventsService } from '../notifications/domain-events.service';
-import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
-import {
-  applyEmployeeIdScope,
-  AuthorizationService,
-} from '../../common/authorization/authorization.service';
 
 @Injectable()
 export class PipService {
   constructor(
     private prisma: PrismaService,
-    @Optional() private notificationsService?: NotificationsService,
-    @Optional() private readonly domainEvents?: DomainEventsService,
-    @Optional() private readonly authorization?: AuthorizationService
+    @Optional() private notificationsService?: NotificationsService
   ) {}
 
   private async validateLinkedReview(reviewId: string | undefined, employeeId: string) {
@@ -95,7 +87,7 @@ export class PipService {
 
     await this.validateLinkedReview(dto.reviewId, dto.employeeId);
 
-    const created = await this.prisma.pIP.create({
+    return this.prisma.pIP.create({
       data: {
         employeeId: dto.employeeId,
         managerId,
@@ -118,23 +110,6 @@ export class PipService {
         },
       },
     });
-    if (this.domainEvents && employee.companyId) {
-      await this.domainEvents.enqueue(this.prisma, {
-        companyId: employee.companyId,
-        eventKey: 'pip.assigned',
-        idempotencyKey: `pip.assigned:${created.id}`,
-        payload: {
-          recipientEmployeeIds: [dto.employeeId],
-          entityType: 'pip',
-          entityId: created.id,
-          link: '/performance',
-          privacy: 'SENSITIVE',
-          variables: { title: 'Performance plan' },
-        },
-      });
-      this.domainEvents.kick();
-    }
-    return created;
   }
 
   async findAll(params: {
@@ -144,20 +119,13 @@ export class PipService {
     managerId?: string;
     status?: PIPStatus;
     companyId?: string | null;
-    actor?: AuthenticatedUser | null;
   }) {
-    const { skip, take, employeeId, managerId, status, companyId, actor } = params;
+    const { skip, take, employeeId, managerId, status, companyId } = params;
 
     const where: Prisma.PIPWhereInput = {};
+    if (employeeId) where.employeeId = employeeId;
     if (managerId) where.managerId = managerId;
     if (status) where.status = status;
-    if (actor && this.authorization) {
-      const scope = await this.authorization.scopeWhere(actor, 'performance.pip.read');
-      const scoped = applyEmployeeIdScope(employeeId, scope);
-      if (scoped) where.employeeId = scoped;
-    } else if (employeeId) {
-      where.employeeId = employeeId;
-    }
     // PIP has no companyId column; scope through the tenant-isolated employee relation.
     if (companyId) where.employee = { companyId };
 

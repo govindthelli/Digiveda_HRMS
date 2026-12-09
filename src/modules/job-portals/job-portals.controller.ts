@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AuthenticatedUser } from '@common/interfaces/authenticated-request.interface';
-import { CurrentUser, RequirePermission, Roles } from '../../common/decorators';
+import { CurrentUser, Public, RequirePermission, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { LinkedInFeedService } from './linkedin-feed.service';
 import { CreateJobPortalConnectionDto, UpdateJobPortalConnectionDto } from './dto/job-portal.dto';
 import { JobPortalPostingsService } from './job-portal-postings.service';
 import { JobPortalsService } from './job-portals.service';
@@ -18,8 +20,34 @@ const QUEUE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'HR_MANAGER'] as const;
 export class JobPortalsController {
   constructor(
     private readonly jobPortalsService: JobPortalsService,
-    private readonly postings: JobPortalPostingsService
+    private readonly postings: JobPortalPostingsService,
+    private readonly linkedInFeed: LinkedInFeedService
   ) {}
+
+  @Post('linkedin/feed-token')
+  @Roles(...MANAGE_ROLES)
+  @RequirePermission('recruitment.job_portal.manage')
+  createFeedToken(@CurrentUser() user: AuthenticatedUser) {
+    return this.linkedInFeed.createOrRotate(user);
+  }
+
+  @Get('linkedin/feed-token')
+  @Roles(...MANAGE_ROLES)
+  @RequirePermission('recruitment.job_portal.manage')
+  describeFeedToken(@CurrentUser() user: AuthenticatedUser) {
+    return this.linkedInFeed.describe(user);
+  }
+
+  @Get('linkedin/feed/:token')
+  @Public()
+  async linkedInFeedXml(@Param('token') token: string, @Res() res: Response) {
+    const xml = await this.linkedInFeed.render(token);
+    if (!xml) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    res.status(200).type('application/xml; charset=utf-8').send(xml);
+  }
 
   @Get('connections')
   @Roles(...READ_ROLES)

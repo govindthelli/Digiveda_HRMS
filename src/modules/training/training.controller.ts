@@ -25,7 +25,9 @@ import {
   UpdateTrainingSessionDto,
   UpdateTrainingTrainerDto,
 } from './dto';
-import { LEARNER_ROLES, LEARNING_ADMIN_ROLES } from '../../common/constants/learning-roles';
+
+const LEARNING_ADMIN_ROLES = ['MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN'];
+const LEARNER_ROLES = ['EMPLOYEE', ...LEARNING_ADMIN_ROLES];
 
 @ApiTags('Training')
 @ApiBearerAuth('JWT-auth')

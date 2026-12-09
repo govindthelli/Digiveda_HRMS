@@ -14,7 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '@common/interfaces/authenticated-request.interface';
 import type { Request as ExpressRequest } from 'express';
-import { CurrentUser, RequirePermission, Roles } from '../../common/decorators';
+import { CurrentUser, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { getRequestIpAddress } from '../../common/utils/request-ip.util';
@@ -103,7 +103,6 @@ export class JobPostingsController {
   }
 
   @Post()
-  @RequirePermission('recruitment.job.read')
   @ApiOperation({ summary: 'Create job posting from approved requisition' })
   create(@Body() dto: CreateJobPostingDto, @CurrentUser() user: AuthenticatedUser | null) {
     const companyId = this.resolveCompanyId(dto.companyId, user);
@@ -118,7 +117,6 @@ export class JobPostingsController {
   }
 
   @Get()
-  @RequirePermission('recruitment.job.read')
   @ApiOperation({ summary: 'List job postings' })
   findAll(@Query() filters: FilterJobPostingsDto, @CurrentUser() user: AuthenticatedUser | null) {
     const companyId = this.resolveCompanyId(filters.companyId, user);
@@ -129,15 +127,6 @@ export class JobPostingsController {
       },
       this.toActorContext(user, companyId)
     );
-  }
-
-  @Get('internal')
-  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'ADMIN', 'SUPER_ADMIN')
-  @RequirePermission('recruitment.job.internal.read')
-  @ApiOperation({ summary: 'Published jobs open to employees' })
-  listInternal(@CurrentUser() user: AuthenticatedUser | null) {
-    const companyId = this.resolveCompanyId(undefined, user);
-    return this.jobPostingsService.listInternal(companyId);
   }
 
   @Get('public/listings')

@@ -50,16 +50,26 @@ export const CANONICAL_TO_LEGACY: Record<string, string[]> = {
   'recruitment.job_portal.publish': [],
   'recruitment.job_portal.retry': [],
   'recruitment.job_portal.close': [],
+  // Explicit grants. Scheduling an interview must not manage the company mailbox.
+  'recruitment.calendar.read': [],
+  'recruitment.calendar.manage': [],
+  // Explicit grant. A broad recruitment.job.read must not reveal a confidential posting.
+  'recruitment.job_posting.read_confidential': [],
+  'recruitment.job_posting.delete': [],
   'recruitment.offer.create': ['offers:create'],
   'recruitment.offer.read': ['offers:read'],
   'recruitment.offer.convert': ['offers:update'],
   'payroll.run.read': ['payroll:read'],
-  'payroll.run.create': ['payroll:create'],
-  'payroll.run.simulate': ['payroll:update'],
-  'payroll.run.process': ['payroll:update'],
-  'payroll.run.correct': ['payroll:update'],
-  'payroll.run.lock': ['payroll:update'],
+  // Explicit grant only — HR_ADMIN holds broad payroll:create / payroll:update via template/statutory/PF.
+  'payroll.run.create': [],
+  'payroll.run.simulate': [],
+  'payroll.run.process': [],
+  'payroll.run.correct': [],
+  'payroll.run.lock': [],
   'payroll.run.unlock': ['payroll:update'],
+  // Hierarchy-only grants (migration 20261203120000); no broad payroll:update fallback.
+  'payroll.run.submit': [],
+  'payroll.run.verify': [],
   // No legacy alias: approve and pay need an explicit grant, so a broad payroll:update
   // (held by HR_ADMIN and EMPLOYEE) never reaches the maker-checker steps.
   'payroll.run.approve': [],
@@ -81,6 +91,11 @@ export const CANONICAL_TO_LEGACY: Record<string, string[]> = {
   'payroll.fnf.create': ['payroll:create'],
   'payroll.fnf.manage': ['payroll:update'],
   'payroll.fnf.approve': ['payroll:update'],
+  // Scheduled report delivery ledger: explicit grants only. A broad reports:read (held by
+  // MANAGER) must not reveal recipient addresses, and nothing legacy may trigger a resend.
+  'reports.scheduled_delivery.read': [],
+  'reports.scheduled_delivery.resend': [],
+  'reports.scheduled_delivery.manage': [],
 };
 
 export function permissionAliases(code: string): string[] {

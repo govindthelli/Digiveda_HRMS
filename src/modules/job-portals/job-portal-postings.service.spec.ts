@@ -27,12 +27,23 @@ function world() {
   ]);
   const requisition = { id: 'req-1', companyId: 'co-1', requisitionCode: 'REQ-1', location: { name: 'HQ', city: 'Noida', state: 'UP', country: 'IN' } };
   const integrations = new Map<string, any>([
-    [LINKEDIN, { id: LINKEDIN, companyId: 'co-1', provider: 'LINKEDIN', category: 'JOB_PORTAL', isActive: true, config: { adapterMode: 'SANDBOX', posterEmail: 'jobs@example.com', portalCompanyId: 'urn:li:organization:1' } }],
+    [LINKEDIN, { id: LINKEDIN, name: 'LinkedIn feed', companyId: 'co-1', provider: 'LINKEDIN', category: 'JOB_PORTAL', isActive: true, config: { adapterMode: 'SANDBOX', posterEmail: 'jobs@example.com', portalCompanyId: 'urn:li:organization:1', apiKey: 'do-not-leak' } }],
   ]);
   const postings = new Map<string, any>();
   const events: any[] = [];
   let seq = 0;
-  const withEvents = (row: any) => ({ ...row, events: events.filter(event => event.jobPortalPostingId === row.id) });
+  let eventClock = Date.parse('2026-11-25T08:00:00.000Z');
+  const withEvents = (row: any) => {
+    const connection = integrations.get(row.integrationConfigId);
+    return {
+      ...row,
+      events: events.filter(event => event.jobPortalPostingId === row.id),
+      integrationConfig:
+        connection && connection.companyId === row.companyId
+          ? { name: connection.name, companyId: connection.companyId }
+          : null,
+    };
+  };
   const postingApi = {
     findMany: jest.fn(async ({ where }) => [...postings.values()].filter(row => row.jobPostingId === where.jobPostingId && row.companyId === where.companyId).map(withEvents)),
     findFirst: jest.fn(async ({ where }) => {
@@ -52,7 +63,28 @@ function world() {
       return row;
     }),
     create: jest.fn(async ({ data }) => {
-      const row = { id: `row-${++seq}`, remotePostingId: null, remotePostingUrl: null, attemptCount: 0, lastError: null, submittedAt: null, liveAt: null, lockedAt: null, lockedBy: null, ...data };
+      const now = new Date('2026-11-25T08:00:00.000Z');
+      const row = {
+        id: `row-${++seq}`,
+        remotePostingId: null,
+        remotePostingUrl: null,
+        attemptCount: 0,
+        maxAttempts: 3,
+        lastError: null,
+        submittedAt: null,
+        liveAt: null,
+        closedAt: null,
+        lastAttemptAt: null,
+        createdAt: now,
+        updatedAt: now,
+        lockedAt: new Date('2026-11-25T07:00:00.000Z'),
+        lockedBy: 'worker-secret',
+        idempotencyKey: 'idem-secret',
+        contentHash: 'hash-secret',
+        lastProviderCode: 'provider-secret',
+        lastProviderPayload: { token: 'payload-secret' },
+        ...data,
+      };
       postings.set(row.id, row);
       return row;
     }),
@@ -71,7 +103,12 @@ function world() {
       return row && row.companyId === where.companyId ? row : null;
     }) },
     jobPortalPosting: postingApi,
-    jobPortalPostingEvent: { create: jest.fn(async ({ data }) => { events.push({ id: `ev-${events.length + 1}`, ...data }); return data; }) },
+    jobPortalPostingEvent: { create: jest.fn(async ({ data }) => {
+      eventClock += 1000;
+      const event = { id: `ev-${events.length + 1}`, createdAt: new Date(eventClock), companyId: 'co-1', ...data };
+      events.push(event);
+      return event;
+    }) },
     $transaction: jest.fn(async (fn: any) => {
       const postingSnap = [...postings.entries()];
       const eventSnap = events.map(event => ({ ...event }));
@@ -225,6 +262,70 @@ describe('JobPortalPostingsService', () => {
     expect(postings.size).toBe(0);
   });
 
+  it('sends salary only when the posting shows it', async () => {
+    const hidden = world();
+    hidden.jobs.get(JOB).showSalary = false;
+    hidden.jobs.get(JOB).salaryMin = '900000';
+    const seen: Array<{ portalOptions?: { salary?: unknown } }> = [];
+    const original = LinkedInFeedAdapter.prototype.validateJob;
+    LinkedInFeedAdapter.prototype.validateJob = function (job, connection) {
+      seen.push(job);
+      return original.call(this, job, connection);
+    };
+    try {
+      await hidden.service.publishToPortals(JOB, {
+        connections: [{ integrationConfigId: LINKEDIN, portalOptions: { salary: '10-20' } }],
+      }, ACTOR as any);
+      expect(seen[0].portalOptions?.salary).toBeUndefined();
+
+      const shown = world();
+      shown.jobs.get(JOB).showSalary = true;
+      shown.jobs.get(JOB).salaryMin = '900000';
+      shown.jobs.get(JOB).salaryMax = '1200000';
+      seen.length = 0;
+      await shown.service.publishToPortals(JOB, body(), ACTOR as any);
+      expect(seen[0].portalOptions?.salary).toEqual({ min: '900000', max: '1200000' });
+    } finally {
+      LinkedInFeedAdapter.prototype.validateJob = original;
+    }
+  });
+
+  it('does not queue a confidential posting', async () => {
+    const { service, jobs, postings } = world();
+    jobs.get(JOB).isConfidential = true;
+    await expect(service.publishToPortals(JOB, body(), ACTOR as any)).rejects.toThrow('confidential');
+    expect(postings.size).toBe(0);
+  });
+
+  it('accepts an active LinkedIn selection and rejects a confidential, inactive, or unknown one', async () => {
+    const { service, integrations } = world();
+    await expect(service.validatePortalSelections('co-1', [
+      { integrationConfigId: LINKEDIN },
+    ], false)).resolves.toEqual([
+      expect.objectContaining({ integrationConfigId: LINKEDIN, provider: 'LINKEDIN', boardCode: 'NONE' }),
+    ]);
+    await expect(service.validatePortalSelections('co-1', [
+      { integrationConfigId: LINKEDIN },
+    ], true)).rejects.toThrow('confidential');
+    integrations.get(LINKEDIN).isActive = false;
+    await expect(service.validatePortalSelections('co-1', [
+      { integrationConfigId: LINKEDIN },
+    ], false)).rejects.toThrow('active');
+    await expect(service.validatePortalSelections('co-1', [
+      { integrationConfigId: '99999999-9999-4999-8999-999999999999' },
+    ], false)).rejects.toThrow('active');
+    integrations.get(LINKEDIN).isActive = true;
+    integrations.set(SECOND, { id: SECOND, companyId: 'co-1', provider: 'ZWAYAM_AMPLIFY', category: 'JOB_PORTAL', isActive: true, config: {} });
+    await expect(service.validatePortalSelections('co-1', [
+      { integrationConfigId: SECOND },
+    ], false)).rejects.toThrow('boardCode');
+    await expect(service.validatePortalSelections('co-1', [
+      { integrationConfigId: SECOND, boardCode: 'NAUKRI' },
+    ], false)).resolves.toEqual([
+      expect.objectContaining({ integrationConfigId: SECOND, boardCode: 'NAUKRI' }),
+    ]);
+  });
+
   it('rejects an unpublished job and another company', async () => {
     const { service, jobs, postings } = world();
     jobs.get(JOB).status = 'DRAFT';
@@ -273,8 +374,12 @@ describe('JobPortalPostingsService', () => {
     row.status = 'FAILED';
     row.lockedAt = new Date();
     row.lockedBy = 'worker';
+    const key = row.idempotencyKey;
     const retried = await service.requestRetry(row.id, ACTOR as any);
     expect(retried.data.status).toBe('PENDING');
+    expect(retried.data.id).toBe(row.id);
+    expect(postings.size).toBe(1);
+    expect(postings.get(row.id).idempotencyKey).toBe(key);
     expect(postings.get(row.id).lockedAt).toBeNull();
     expect(postings.get(row.id).lockedBy).toBeNull();
   });
@@ -373,6 +478,125 @@ describe('JobPortalPostingsService', () => {
     expect(listed.data[0].remotePostingId).toBeNull();
     jobs.set(OTHER_JOB, { ...jobs.get(JOB), id: OTHER_JOB, companyId: 'co-2' });
     await expect(service.listPostingsForJob(OTHER_JOB, ACTOR as any)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('returns portal identity and dates on every queue route and hides secrets', async () => {
+    const { service, jobs, integrations, events, postings } = world();
+    const zwayam = '44444444-4444-4444-8444-444444444444';
+    integrations.set(zwayam, {
+      id: zwayam,
+      name: 'Naukri via Zwayam',
+      companyId: 'co-1',
+      provider: 'ZWAYAM_AMPLIFY',
+      category: 'JOB_PORTAL',
+      isActive: true,
+      config: { adapterMode: 'SANDBOX', apiKey: 'board-secret' },
+    });
+    const postingRoutes = new JobPostingPortalsController(service);
+    const portalRoutes = new JobPortalsController({} as any, service, {} as any);
+    jobs.get(JOB).showSalary = true;
+    const published = await postingRoutes.publish(ACTOR as any, JOB, {
+      connections: [
+        { integrationConfigId: LINKEDIN },
+        {
+          integrationConfigId: zwayam,
+          boardCode: 'NAUKRI',
+          portalOptions: { location: 'Noida', industry: 'Software', salary: '10-20' },
+        },
+      ],
+    });
+    const byBoard = new Map(published.data.map(row => [row.boardCode, row]));
+    expect(byBoard.get('NONE')).toMatchObject({
+      integrationConfigId: LINKEDIN,
+      portalCode: 'LINKEDIN',
+      connectionName: 'LinkedIn feed',
+      status: 'PENDING',
+      operation: 'PUBLISH',
+      remotePostingId: null,
+      remotePostingUrl: null,
+      attemptCount: 0,
+      lastError: null,
+      maxAttempts: 3,
+    });
+    expect(byBoard.get('NAUKRI')).toMatchObject({
+      integrationConfigId: zwayam,
+      portalCode: 'ZWAYAM_AMPLIFY',
+      connectionName: 'Naukri via Zwayam',
+    });
+
+    const linkedIn = byBoard.get('NONE');
+    const naukri = byBoard.get('NAUKRI');
+    if (!linkedIn || !naukri) throw new Error('missing publish rows');
+    events.push({
+      id: 'older-event',
+      jobPortalPostingId: linkedIn.id,
+      companyId: 'co-1',
+      createdAt: new Date('2020-01-01T00:00:00.000Z'),
+      fromStatus: null,
+      toStatus: 'PENDING',
+      operation: 'PUBLISH',
+      message: 'older',
+    });
+    const listed = await postingRoutes.list(ACTOR as any, JOB);
+    const listedLinkedIn = listed.data.find(row => row.id === linkedIn.id);
+    expect(listedLinkedIn?.events.map(event => event.id)[0]).toBe('older-event');
+    expect(listedLinkedIn?.events[0].createdAt).toBe('2020-01-01T00:00:00.000Z');
+    expect(listed.data.map(row => row.integrationConfigId).sort()).toEqual([LINKEDIN, zwayam].sort());
+
+    const read = await portalRoutes.getPosting(ACTOR as any, linkedIn.id);
+    expect(read.data.id).toBe(linkedIn.id);
+    expect(read.data.createdAt).toBe('2026-11-25T08:00:00.000Z');
+    expect(read.data.updatedAt).toBe('2026-11-25T08:00:00.000Z');
+    expect(read.data.nextAttemptAt).toEqual(expect.any(String));
+    expect(read.data.submittedAt).toBeNull();
+    expect(read.data.closedAt).toBeNull();
+    expect(read.data.lastAttemptAt).toBeNull();
+
+    const stored = postings.get(linkedIn.id);
+    stored.status = 'FAILED';
+    const retried = await portalRoutes.retryPosting(ACTOR as any, linkedIn.id);
+    expect(retried.data.status).toBe('PENDING');
+    expect(retried.data.integrationConfigId).toBe(LINKEDIN);
+    const closed = await portalRoutes.closePosting(ACTOR as any, naukri.id);
+    expect(closed.data.status).toBe('CLOSED');
+    expect(closed.data.boardCode).toBe('NAUKRI');
+    expect(closed.data.closedAt).toEqual(expect.any(String));
+
+    for (const payload of [published, listed, read, retried, closed]) {
+      const encoded = JSON.stringify(payload);
+      for (const key of ['lockedBy', 'lockedAt', 'idempotencyKey', 'contentHash', 'lastProviderPayload', 'lastProviderCode', 'config', 'apiKey']) {
+        expect(encoded).not.toContain(`"${key}"`);
+      }
+      expect(encoded).not.toContain('worker-secret');
+      expect(encoded).not.toContain('idem-secret');
+      expect(encoded).not.toContain('hash-secret');
+      expect(encoded).not.toContain('provider-secret');
+      expect(encoded).not.toContain('payload-secret');
+      expect(encoded).not.toContain('do-not-leak');
+      expect(encoded).not.toContain('board-secret');
+    }
+
+    integrations.get(LINKEDIN).companyId = 'co-2';
+    const unnamed = await portalRoutes.getPosting(ACTOR as any, linkedIn.id);
+    expect(unnamed.data.connectionName).toBeNull();
+    integrations.get(LINKEDIN).companyId = 'co-1';
+
+    await expect(portalRoutes.getPosting({ companyId: 'co-2', role: { code: 'HR_ADMIN' } } as any, linkedIn.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(postingRoutes.list({ companyId: 'co-2', role: { code: 'HR_ADMIN' } } as any, JOB)).rejects.toBeInstanceOf(NotFoundException);
+
+    try {
+      const { service: invalid, jobs } = world();
+      jobs.get(JOB).description = 'short';
+      await invalid.publishToPortals(JOB, { connections: [{ integrationConfigId: LINKEDIN }] }, ACTOR as any);
+      throw new Error('expected validation failure');
+    } catch (error) {
+      const response = (error as BadRequestException).getResponse() as { message: string; connections: Array<{ integrationConfigId: string; errors: unknown[] }> };
+      expect(response.message).toBe('Portal validation failed');
+      expect(response.connections[0].integrationConfigId).toBe(LINKEDIN);
+      expect(response.connections[0].errors.length).toBeGreaterThan(0);
+      expect(response).not.toHaveProperty('data');
+      expect(JSON.stringify(response)).not.toContain('lockedBy');
+    }
   });
 });
 

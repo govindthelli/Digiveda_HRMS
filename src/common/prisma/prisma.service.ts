@@ -23,7 +23,6 @@ import {
   ENCRYPTED_SENSITIVE_STRING_PREFIX,
 } from '../utils/sensitive-pii.constants';
 import { AUDIT_ACTOR_FIELDS_BY_MODEL, AuditActorField } from './prisma-schema-metadata';
-import { isTransientPrismaDisconnect } from './prisma-transient.util';
 
 type PrismaTransactionDenyList =
   | '$connect'
@@ -36,15 +35,6 @@ type PrismaTransactionScopeClient<T> = Omit<T, PrismaTransactionDenyList>;
 type PrismaTransactionArrayResult<P extends Prisma.PrismaPromise<any>[]> = {
   [K in keyof P]: Awaited<P[K]>;
 };
-const RLS_SCOPE_TRANSACTION_OPTIONS = {
-  // maxWait = how long to QUEUE for a connection; raising it absorbs request bursts.
-  // timeout = how long a transaction may HOLD one. Deliberately left at Prisma's 5s default:
-  // raising it makes pool saturation worse, since one stalled request keeps its connection
-  // out of circulation for that much longer.
-  maxWait: Number(process.env.PRISMA_TRANSACTION_MAX_WAIT_MS || 15000),
-  timeout: Number(process.env.PRISMA_TRANSACTION_TIMEOUT_MS || 5000),
-};
-
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
@@ -66,7 +56,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   private readonly transactionScopeStorage = new AsyncLocalStorage<
     Prisma.TransactionClient | undefined
   >();
-  private engineRecoverPromise: Promise<void> | null = null;
 
   constructor(
     private readonly tenantMiddleware: TenantIsolationMiddleware,
@@ -74,16 +63,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   ) {
     super({
       log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
-      // Pass the datasource URL explicitly. Relying on the generated client's env("DATABASE_URL")
-      // silently ignored the `connection_limit` query parameter: the pool stayed pinned at
-      // Prisma's default (physical cores x 2 + 1 = 9 here) no matter what the URL asked for.
-      // Since runInDatabaseRlsScope holds one pooled connection per in-flight request (RLS needs
-      // a transaction-local GUC), a page firing ~10 requests at once exhausted those 9 and failed
-      // with P2028 "Unable to start a transaction in the given time" -> a random 500. Passing the
-      // URL here makes connection_limit take effect (verified: 18 concurrent transactions, 0
-      // failures). Tune with connection_limit in DATABASE_URL; keep it under Postgres
-      // max_connections across all app instances.
-      datasources: { db: { url: process.env.DATABASE_URL } },
     });
 
     return new Proxy(this, {
@@ -146,12 +125,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.$use(this.createSensitiveDataMiddleware());
     this.logger.log(
       '✅ Sensitive data middleware registered - Sensitive PII and secrets encrypted at rest'
-    );
-
-    // Innermost so a retry hits the engine with already-prepared args (no double-encrypt).
-    this.$use(this.createTransientReconnectMiddleware());
-    this.logger.log(
-      '✅ Transient Prisma reconnect middleware registered - one reconnect after idle disconnects'
     );
   }
 
@@ -298,94 +271,25 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       );
     }
 
-    // runInDatabaseRlsScope wraps EVERY authenticated request in an interactive transaction --
-    // RLS needs `set_config(..., true)`, which is transaction-local -- so a pooled connection is
-    // held for the whole request. A page firing several calls at once (plus background jobs at
-    // boot) exhausts the pool and Prisma's 2s default maxWait fails one of them with P2028
-    // "Unable to start a transaction in the given time", surfacing as a random 500. Queue for
-    // longer instead. Passed per call: the client-level transactionOptions is not honoured here.
-    const companyId = typeof context.companyId === 'string' ? context.companyId : '';
-    const tenantBypass = shouldBypassTenantRls ? 'on' : 'off';
+    return super.$transaction(async transactionClient => {
+      const sessionSetup = Prisma.sql`
+        SELECT
+          set_config('app.current_company_id', ${context.companyId || ''}, true),
+          set_config('app.tenant_bypass', ${shouldBypassTenantRls ? 'on' : 'off'}, true)
+      `;
 
-    return this.executeWithTransientRetry(() =>
-      super.$transaction(async transactionClient => {
-        const sessionSetup = Prisma.sql`
-          SELECT
-            set_config('app.current_company_id', ${companyId}, true),
-            set_config('app.tenant_bypass', ${tenantBypass}, true)
-        `;
+      await transactionClient.$executeRaw(sessionSetup);
 
-        await transactionClient.$executeRaw(sessionSetup);
-
-        return this.transactionScopeStorage.run(transactionClient, () =>
-          this.tenantMiddleware.runWithContext(
-            {
-              ...context,
-              dbRlsScopeActive: true,
-            },
-            () => Promise.resolve(callback())
-          )
-        );
-      }, RLS_SCOPE_TRANSACTION_OPTIONS)
-    );
-  }
-
-  /**
-   * Reconnect once after Postgres/Prisma dropped an idle connection, then retry.
-   * Does not retry business errors (unique conflicts, missing rows) or pool timeouts.
-   */
-  async executeWithTransientRetry<T>(operation: () => Promise<T>): Promise<T> {
-    try {
-      return await operation();
-    } catch (error) {
-      if (this.transactionScopeStorage.getStore() || !isTransientPrismaDisconnect(error)) {
-        throw error;
-      }
-
-      this.logger.warn(
-        `Prisma connection lost (${error instanceof Error ? error.message : String(error)}); reconnecting once`
+      return this.transactionScopeStorage.run(transactionClient, () =>
+        this.tenantMiddleware.runWithContext(
+          {
+            ...context,
+            dbRlsScopeActive: true,
+          },
+          () => Promise.resolve(callback())
+        )
       );
-      await this.recoverEngine();
-      return operation();
-    }
-  }
-
-  private async recoverEngine(): Promise<void> {
-    if (!this.engineRecoverPromise) {
-      this.engineRecoverPromise = (async () => {
-        try {
-          await this.$disconnect();
-        } catch {
-          // Engine may already be gone.
-        }
-        await this.$connect();
-      })().finally(() => {
-        this.engineRecoverPromise = null;
-      });
-    }
-
-    return this.engineRecoverPromise;
-  }
-
-  private createTransientReconnectMiddleware() {
-    return async (
-      params: Prisma.MiddlewareParams,
-      next: (params: Prisma.MiddlewareParams) => Promise<any>
-    ) => {
-      try {
-        return await next(params);
-      } catch (error) {
-        if (this.transactionScopeStorage.getStore() || !isTransientPrismaDisconnect(error)) {
-          throw error;
-        }
-
-        this.logger.warn(
-          `Prisma query lost the database connection during ${params.model || 'unknown'}.${params.action}; reconnecting once`
-        );
-        await this.recoverEngine();
-        return next(params);
-      }
-    };
+    });
   }
 
   /**
@@ -571,13 +475,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     };
   }
 
-  /**
-   * Durable last resort for an audit record the database rejected: object storage
-   * when configured, otherwise an append-only JSONL file. Public because the
-   * HTTP-level audit path (AuditLogsService.create) needs the same guarantee as
-   * the Prisma-middleware path above.
-   */
-  async persistAuditLogFailover(payload: Record<string, unknown>) {
+  private async persistAuditLogFailover(payload: Record<string, unknown>) {
     const storedInObjectStorage = await this.tryPersistAuditLogFailoverToObjectStorage(payload);
     if (storedInObjectStorage) {
       return;

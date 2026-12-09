@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { EXACT_ROLES_KEY } from '../decorators/exact-roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { PrismaService } from '../prisma';
 import { getRequestIpAddress } from '../utils/request-ip.util';
@@ -104,11 +105,17 @@ export class RolesGuard implements CanActivate {
     );
 
     if (!hasRole) {
-      const companyId = user?.employee?.companyId;
-      if (typeof companyId === 'string' && companyId.trim()) {
-        const hierarchy = await this.loadRoleHierarchy(companyId);
-        const inherited = getInheritedRoleCodes(userRoleCode, hierarchy);
-        hasRole = normalizedRequired.some(required => inherited.has(required));
+      const exactRoles = this.reflector.getAllAndOverride<boolean>(EXACT_ROLES_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      if (!exactRoles) {
+        const companyId = user?.employee?.companyId;
+        if (typeof companyId === 'string' && companyId.trim()) {
+          const hierarchy = await this.loadRoleHierarchy(companyId);
+          const inherited = getInheritedRoleCodes(userRoleCode, hierarchy);
+          hasRole = normalizedRequired.some(required => inherited.has(required));
+        }
       }
     }
 

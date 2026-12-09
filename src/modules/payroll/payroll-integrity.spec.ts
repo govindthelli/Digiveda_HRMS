@@ -37,6 +37,9 @@ function buildHarness() {
       unlockRequestedById: null as string | null,
       unlockRequestedAt: null as Date | null,
       unlockReason: null as string | null,
+      hrApprovedById: null as string | null,
+      submittedById: null as string | null,
+      inputsFrozenAt: null as Date | null,
       payPeriodStart: new Date('2026-03-01'),
       payPeriodEnd: new Date('2026-03-31'),
     },
@@ -44,6 +47,7 @@ function buildHarness() {
     recoveries: [] as Array<Record<string, any>>,
     payslips: [] as Array<Record<string, any>>,
     audits: [] as Array<Record<string, any>>,
+    approvalLogs: [] as Array<Record<string, any>>,
   };
   let seq = 0;
 
@@ -142,6 +146,12 @@ function buildHarness() {
         return data;
       }),
     },
+    payrollApprovalLog: {
+      create: jest.fn(async ({ data }: any) => {
+        store.approvalLogs.push(data);
+        return data;
+      }),
+    },
   };
 
   const prisma: any = {
@@ -216,6 +226,7 @@ function buildHarness() {
       totalPT: 0,
       totalTDS: 0,
     },
+    computationExceptions: [],
   }));
 
   const loan = () => store.loans.get('loan-1')!;
@@ -225,6 +236,7 @@ function buildHarness() {
 }
 
 const financeActor = (userId: string) => ({ userId, roleCode: 'FINANCE_ADMIN' });
+const hrAdmin = (userId: string) => ({ userId, roleCode: 'HR_ADMIN' });
 const superAdmin = (userId: string) => ({ userId, roleCode: 'SUPER_ADMIN' });
 
 describe('Payroll integrity fixes', () => {
@@ -292,7 +304,7 @@ describe('Payroll integrity fixes', () => {
       h.store.run.status = PayrollStatus.APPROVED;
       h.store.run.lockedAt = new Date();
 
-      await h.service.reversePayroll('run-1', 'u-checker', 'wrong LOP');
+      await h.service.reversePayroll('run-1', 'u-checker', 'wrong LOP', 'SUPER_ADMIN');
       expect(h.loan()).toMatchObject({ remainingAmount: 8000, totalRepaid: 2000 });
       expect(h.store.recoveries).toHaveLength(0);
 
@@ -313,7 +325,7 @@ describe('Payroll integrity fixes', () => {
       expect(h.loan()).toMatchObject({ remainingAmount: 0, status: 'CLOSED' });
 
       h.store.run.status = PayrollStatus.APPROVED;
-      await h.service.reversePayroll('run-1', 'u-checker', 'redo');
+      await h.service.reversePayroll('run-1', 'u-checker', 'redo', 'SUPER_ADMIN');
 
       expect(h.loan()).toMatchObject({
         remainingAmount: 1000,
@@ -353,7 +365,7 @@ describe('Payroll integrity fixes', () => {
       await h.service.processPayroll('run-1', {} as any, { processedById: 'u-maker' });
       h.store.run.status = PayrollStatus.PAID;
 
-      await h.service.reversePayroll('run-1', 'u-checker', 'bank returned the batch');
+      await h.service.reversePayroll('run-1', 'u-checker', 'bank returned the batch', 'SUPER_ADMIN');
 
       expect(h.store.payslips).toHaveLength(1);
       expect(h.store.payslips[0]).toMatchObject({
@@ -378,7 +390,8 @@ describe('Payroll integrity fixes', () => {
         h.store.run.status = cancelledStatus;
         h.store.run.lockedAt = new Date();
 
-        await h.service.cancelPayroll('run-1', 'u-checker', 'wrong attendance cut-off');
+        const cancelRole = cancelledStatus === PayrollStatus.APPROVED ? 'SUPER_ADMIN' : 'FINANCE_ADMIN';
+        await h.service.cancelPayroll('run-1', 'u-checker', 'wrong attendance cut-off', cancelRole);
 
         expect(h.store.run.status).toBe(PayrollStatus.CANCELLED);
         expect(h.loan()).toEqual({ ...STARTING_LOAN });
@@ -415,9 +428,10 @@ describe('Payroll integrity fixes', () => {
 
   describe('maker-checker', () => {
     const processedRun = (h: ReturnType<typeof buildHarness>) => {
-      h.store.run.status = PayrollStatus.PROCESSED;
+      h.store.run.status = PayrollStatus.HR_ADMIN_APPROVED;
       h.store.run.lockedAt = new Date();
       h.store.run.processedById = 'u-maker';
+      h.store.run.hrApprovedById = 'u-hr';
     };
 
     it('blocks the user who processed the run from approving it', async () => {
@@ -427,14 +441,14 @@ describe('Payroll integrity fixes', () => {
       await expect(h.service.approvePayroll('run-1', financeActor('u-maker'))).rejects.toThrow(
         ForbiddenException
       );
-      expect(h.store.run.status).toBe(PayrollStatus.PROCESSED);
+      expect(h.store.run.status).toBe(PayrollStatus.HR_ADMIN_APPROVED);
     });
 
     it('lets a different user approve', async () => {
       const h = buildHarness();
       processedRun(h);
 
-      await h.service.approvePayroll('run-1', financeActor('u-checker'));
+      await h.service.approvePayroll('run-1', superAdmin('u-checker'));
 
       expect(h.store.run).toMatchObject({
         status: PayrollStatus.APPROVED,
@@ -442,21 +456,57 @@ describe('Payroll integrity fixes', () => {
       });
     });
 
+    it('blocks the submitter from legacy final approval even with a super-admin override reason', async () => {
+      const h = buildHarness();
+      processedRun(h);
+      h.store.run.submittedById = 'u-submitter';
+
+      await expect(
+        h.service.approvePayroll('run-1', superAdmin('u-submitter'), 'I verified it myself')
+      ).rejects.toThrow(ForbiddenException);
+      expect(h.store.run.status).toBe(PayrollStatus.HR_ADMIN_APPROVED);
+    });
+
+    it('does not let lock alone advance a PROCESSED run to approvable legacy state', async () => {
+      const h = buildHarness();
+      h.store.run.status = PayrollStatus.PROCESSED;
+      h.store.run.processedById = 'u-maker';
+
+      await h.service.lockPayroll('run-1', 'u-maker');
+      expect(h.store.run).toMatchObject({
+        status: PayrollStatus.PROCESSED,
+        lockedAt: expect.any(Date),
+      });
+
+      await expect(h.service.approvePayroll('run-1', superAdmin('u-checker'))).rejects.toThrow(
+        BadRequestException
+      );
+      await expect(
+        h.service.approvePayroll('run-1', superAdmin('u-checker'), 'urgent release')
+      ).rejects.toThrow(BadRequestException);
+      expect(h.store.run.status).toBe(PayrollStatus.PROCESSED);
+    });
+
     it('blocks the approver from marking the run paid', async () => {
       const h = buildHarness();
       h.store.run.status = PayrollStatus.APPROVED;
       h.store.run.approvedById = 'u-checker';
 
-      await expect(h.service.markAsPaid('run-1', financeActor('u-checker'))).rejects.toThrow(
+      await expect(h.service.markAsPaid('run-1', hrAdmin('u-checker'))).rejects.toThrow(
         ForbiddenException
       );
-      await h.service.markAsPaid('run-1', financeActor('u-payer'));
+      h.store.run.bankFileGeneratedAt = new Date();
+      h.store.run.totalNet = 1000;
+      h.store.run.exceptionSummary = { bySeverity: { HIGH: 0, MEDIUM: 0 } };
+
+      await h.service.markAsPaid('run-1', hrAdmin('u-payer'));
       expect(h.store.run).toMatchObject({ status: PayrollStatus.PAID, paidById: 'u-payer' });
     });
 
     it('requires a reason before a super admin may override', async () => {
       const h = buildHarness();
       processedRun(h);
+      h.store.run.hrApprovedById = 'u-maker';
 
       await expect(h.service.approvePayroll('run-1', superAdmin('u-maker'))).rejects.toThrow(
         BadRequestException
@@ -469,6 +519,7 @@ describe('Payroll integrity fixes', () => {
     it('audit-logs a super admin override with its reason', async () => {
       const h = buildHarness();
       processedRun(h);
+      h.store.run.hrApprovedById = 'u-maker';
 
       await h.service.approvePayroll('run-1', superAdmin('u-maker'), 'Only finance user on leave');
 
@@ -486,6 +537,7 @@ describe('Payroll integrity fixes', () => {
     it('does not let a finance admin override even with a reason', async () => {
       const h = buildHarness();
       processedRun(h);
+      h.store.run.hrApprovedById = 'u-maker';
 
       await expect(
         h.service.approvePayroll('run-1', financeActor('u-maker'), 'please')
@@ -494,9 +546,10 @@ describe('Payroll integrity fixes', () => {
 
     describe('old runs with no recorded processor or approver', () => {
       const legacyProcessedRun = (h: ReturnType<typeof buildHarness>) => {
-        h.store.run.status = PayrollStatus.PROCESSED;
+        h.store.run.status = PayrollStatus.HR_ADMIN_APPROVED;
         h.store.run.lockedAt = new Date();
         h.store.run.processedById = null;
+        h.store.run.hrApprovedById = null;
       };
 
       it('refuses approval by anyone but a super admin', async () => {
@@ -506,7 +559,7 @@ describe('Payroll integrity fixes', () => {
         await expect(
           h.service.approvePayroll('run-1', financeActor('u-checker'), 'looks fine')
         ).rejects.toThrow(ForbiddenException);
-        expect(h.store.run.status).toBe(PayrollStatus.PROCESSED);
+        expect(h.store.run.status).toBe(PayrollStatus.HR_ADMIN_APPROVED);
       });
 
       it('needs a reason from the super admin to approve', async () => {
@@ -516,7 +569,7 @@ describe('Payroll integrity fixes', () => {
         await expect(h.service.approvePayroll('run-1', superAdmin('u-root'))).rejects.toThrow(
           BadRequestException
         );
-        expect(h.store.run.status).toBe(PayrollStatus.PROCESSED);
+        expect(h.store.run.status).toBe(PayrollStatus.HR_ADMIN_APPROVED);
       });
 
       it('lets a super admin approve with a reason and logs the unknown processor', async () => {
@@ -542,12 +595,16 @@ describe('Payroll integrity fixes', () => {
         h.store.run.approvedById = null;
 
         await expect(
-          h.service.markAsPaid('run-1', financeActor('u-payer'), 'bank confirmed')
+          h.service.markAsPaid('run-1', hrAdmin('u-payer'), 'bank confirmed')
         ).rejects.toThrow(ForbiddenException);
         await expect(h.service.markAsPaid('run-1', superAdmin('u-root'))).rejects.toThrow(
           BadRequestException
         );
         expect(h.store.run.status).toBe(PayrollStatus.APPROVED);
+
+        h.store.run.bankFileGeneratedAt = new Date();
+        h.store.run.totalNet = 1000;
+        h.store.run.exceptionSummary = { bySeverity: { HIGH: 1, MEDIUM: 0 } };
 
         await h.service.markAsPaid('run-1', superAdmin('u-root'), 'Approved before tracking');
 
@@ -617,6 +674,67 @@ describe('Payroll integrity fixes', () => {
         BadRequestException
       );
     });
+
+    it('blocks legacy unlock-request when HR admin verification froze inputs', async () => {
+      const h = buildHarness();
+      h.store.run.status = PayrollStatus.HR_ADMIN_APPROVED;
+      h.store.run.lockedAt = new Date();
+      h.store.run.inputsFrozenAt = new Date();
+      await expect(h.service.requestPayrollUnlock('run-1', 'u-finance', 'reopen')).rejects.toThrow(
+        BadRequestException
+      );
+    });
+  });
+
+  describe('approval log on destructive run actions', () => {
+    it('records reverse and approved cancel in payroll_approval_logs with a reason', async () => {
+      const h = buildHarness();
+      h.store.run.status = PayrollStatus.APPROVED;
+      await h.service.reversePayroll('run-1', 'u-checker', 'Posted with wrong TDS', 'SUPER_ADMIN');
+      expect(h.store.approvalLogs).toEqual([
+        expect.objectContaining({
+          action: 'REVERSE',
+          fromStatus: PayrollStatus.APPROVED,
+          toStatus: PayrollStatus.DRAFT,
+          remarks: 'Posted with wrong TDS',
+        }),
+      ]);
+
+      h.store.approvalLogs.length = 0;
+      h.store.run.status = PayrollStatus.APPROVED;
+      await h.service.cancelPayroll('run-1', 'u-checker', 'Duplicate run', 'SUPER_ADMIN');
+      expect(h.store.approvalLogs).toEqual([
+        expect.objectContaining({
+          action: 'CANCEL',
+          fromStatus: PayrollStatus.APPROVED,
+          toStatus: PayrollStatus.CANCELLED,
+          remarks: 'Duplicate run',
+        }),
+      ]);
+    });
+
+    it('forbids FINANCE_ADMIN from reversing or cancelling post-submit runs', async () => {
+      const h = buildHarness();
+      h.store.run.status = PayrollStatus.APPROVED;
+      await expect(
+        h.service.reversePayroll('run-1', 'u-finance', 'retry', 'FINANCE_ADMIN')
+      ).rejects.toThrow(ForbiddenException);
+      h.store.run.status = PayrollStatus.SUBMITTED;
+      await expect(
+        h.service.cancelPayroll('run-1', 'u-finance', 'oops', 'FINANCE_ADMIN')
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('requires a reason to cancel or reverse an approved or paid run', async () => {
+      const h = buildHarness();
+      h.store.run.status = PayrollStatus.APPROVED;
+      await expect(h.service.cancelPayroll('run-1', 'u-1', undefined, 'SUPER_ADMIN')).rejects.toThrow(
+        BadRequestException
+      );
+      await expect(h.service.reversePayroll('run-1', 'u-1', undefined, 'SUPER_ADMIN')).rejects.toThrow(
+        BadRequestException
+      );
+    });
   });
 
   describe('audit log', () => {
@@ -641,9 +759,14 @@ describe('Payroll integrity fixes', () => {
       );
       await h.service.processPayroll('run-1', {} as any, { processedById: 'u-maker' });
       await h.service.lockPayroll('run-1', 'u-maker');
-      await h.service.approvePayroll('run-1', financeActor('u-checker'));
-      await h.service.markAsPaid('run-1', financeActor('u-payer'));
-      await h.service.reversePayroll('run-1', 'u-checker', 'bank returned');
+      h.store.run.status = PayrollStatus.HR_ADMIN_APPROVED;
+      h.store.run.hrApprovedById = 'u-hr';
+      await h.service.approvePayroll('run-1', superAdmin('u-checker'));
+      h.store.run.bankFileGeneratedAt = new Date();
+      h.store.run.totalNet = 1000;
+      h.store.run.exceptionSummary = { bySeverity: { HIGH: 0, MEDIUM: 0 } };
+      await h.service.markAsPaid('run-1', hrAdmin('u-payer'));
+      await h.service.reversePayroll('run-1', 'u-checker', 'bank returned', 'SUPER_ADMIN');
 
       expect(h.auditActions()).toEqual([
         'PAYROLL_RUN_CREATED',
