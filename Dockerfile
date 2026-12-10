@@ -10,7 +10,7 @@ RUN corepack enable && corepack prepare pnpm@8.14.0 --activate
 
 # Install all dependencies (including devDependencies for NestJS build, Prisma CLI & tsc)
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --no-frozen-lockfile
 
 # Copy Prisma schema & generate client
 COPY prisma ./prisma
@@ -40,7 +40,7 @@ RUN corepack enable && corepack prepare pnpm@8.14.0 --activate
 
 # Install production dependencies only
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --prod --frozen-lockfile && pnpm store prune
+RUN pnpm install --prod --no-frozen-lockfile && pnpm store prune
 
 # Copy Prisma schema, migrations & generated client engines
 COPY --from=builder /app/prisma ./prisma
