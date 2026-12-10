@@ -19,7 +19,7 @@ RUN pnpm db:generate
 # Copy remaining source code and build NestJS app + seed script
 COPY . .
 ENV NODE_ENV=production
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+ENV NODE_OPTIONS="--max-old-space-size=2560"
 RUN pnpm build \
     && npx tsc prisma/seed.ts --outDir dist/prisma --module commonjs --target es2022 --esModuleInterop --skipLibCheck
 
@@ -34,8 +34,9 @@ FROM node:20-alpine AS production
 
 WORKDIR /app
 
-# OpenSSL is required by Prisma query engine on Alpine
-RUN apk add --no-cache openssl
+# OpenSSL is required by Prisma query engine; clamav provides clamscan for upload scanning
+RUN apk add --no-cache openssl clamav \
+    && freshclam || true
 
 RUN corepack enable && corepack prepare pnpm@8.14.0 --activate
 
