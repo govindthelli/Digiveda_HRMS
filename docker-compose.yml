@@ -1,0 +1,75 @@
+services:
+  # ==========================================
+  # PostgreSQL Database
+  # ==========================================
+  hrms-postgres:
+    image: postgres:16-alpine
+    container_name: hrms-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - hrms_postgres_data:/var/lib/postgresql/data
+      - ./init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    networks:
+      - hrms-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================
+  # Redis Cache & Rate-Limit Store
+  # ==========================================
+  hrms-redis:
+    image: redis:7-alpine
+    container_name: hrms-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    volumes:
+      - hrms_redis_data:/data
+    networks:
+      - hrms-network
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================
+  # HRMS Backend API
+  # ==========================================
+  hrms-backend:
+    image: admin4digiveda/hrms-backend:prod
+    container_name: hrms-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${API_PORT:-3000}:3000"
+    volumes:
+      - hrms_uploads:/app/uploads
+      - hrms_logs:/app/logs
+    depends_on:
+      hrms-postgres:
+        condition: service_healthy
+      hrms-redis:
+        condition: service_healthy
+    networks:
+      - hrms-network
+
+networks:
+  hrms-network:
+    name: hrms-network
+    driver: bridge
+
+volumes:
+  hrms_postgres_data:
+  hrms_redis_data:
+  hrms_uploads:
+  hrms_logs:
