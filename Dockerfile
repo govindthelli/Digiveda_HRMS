@@ -19,6 +19,7 @@ RUN pnpm db:generate
 # Copy remaining source code and build NestJS app + seed script
 COPY . .
 ENV NODE_ENV=production
+ENV NODE_OPTIONS="--max-old-space-size=4096"
 RUN pnpm build \
     && npx tsc prisma/seed.ts --outDir dist/prisma --module commonjs --target es2022 --esModuleInterop --skipLibCheck
 
@@ -42,10 +43,9 @@ RUN corepack enable && corepack prepare pnpm@8.14.0 --activate
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --no-frozen-lockfile && pnpm store prune
 
-# Copy Prisma schema, migrations & generated client engines
+# Copy Prisma schema, migrations & generate client for production layout
 COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+RUN npx --yes prisma@5.22.0 generate
 
 # Copy built application & compiled seed script
 COPY --from=builder /app/dist ./dist
