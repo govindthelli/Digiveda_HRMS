@@ -24,6 +24,7 @@ type RateLimitPolicy = {
     | 'documents-share'
     | 'employee-directory'
     | 'calendar-feed'
+    | 'linkedin-feed'
     | 'auth-refresh';
   limit: number;
   ttlMs: number;
@@ -131,6 +132,15 @@ export class DistributedRateLimitGuard implements CanActivate {
     // Public, unauthenticated iCalendar feed (GET /calendar-feeds/feed.ics) is reachable with only
     // a bearer feed token in the query string. Apply a strict, hard per-actor limit so the token
     // space cannot be brute-forced and the feed cannot be hammered under the generic default policy.
+    if (path.includes('/job-portals/linkedin/feed/')) {
+      return {
+        name: 'linkedin-feed',
+        limit: this.readNumber('LINKEDIN_FEED_RATE_LIMIT_LIMIT', 20),
+        ttlMs: this.readNumber('LINKEDIN_FEED_RATE_LIMIT_TTL', 60000),
+        consistency: 'hard',
+      };
+    }
+
     if (path.includes('/calendar-feeds')) {
       return {
         name: 'calendar-feed',

@@ -114,6 +114,9 @@ RUN python3 -m venv /opt/ocr-venv \
     && rm /tmp/requirements-ocr.txt
 
 # Built app + prod-only node_modules (with the generated Prisma client) + prisma + scripts.
+# dist includes src/modules/job-postings/fonts (Noto Sans, Noto Sans Devanagari, OFL).
+# scripts/build.cjs copies those files after nest build. The PDF resolves them
+# next to the compiled module, so this image does not need a second font copy.
 COPY --chown=nestjs:nodejs --from=builder /app/dist ./dist
 COPY --chown=nestjs:nodejs --from=builder /app/node_modules ./node_modules
 COPY --chown=nestjs:nodejs --from=builder /app/scripts ./scripts

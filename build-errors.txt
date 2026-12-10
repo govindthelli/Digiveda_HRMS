@@ -1,0 +1,2811 @@
+﻿
+> @hrms/api@1.0.0 build C:\Users\AshuJaiswal\OneDrive - Stannik Technologies LLP\Desktop\HRMS\HRMS\backend
+> node ./scripts/build.cjs
+
+node.exe : [96msrc/common/authorization/authorization.service.ts[0m:[93m193[0m:[93m74[0m - [91merror[0m[90m 
+TS2353: [0mObject literal may only specify known properties, and 'canonicalKey' does not exist in type 
+'PermissionSelect<DefaultArgs>'.
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([96msrc/common...<DefaultArgs>'.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+[7m193[0m               select: { scope: true, permission: { select: { code: true, canonicalKey: true } } },
+[7m   [0m [91m                                                                         ~~~~~~~~~~~~[0m
+[96msrc/common/authorization/authorization.service.ts[0m:[93m251[0m:[93m25[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'role' does not exist on type '{ email: string; createdBy: string | null; updatedBy: string | null; 
+companyId: string | null; deletedAt: Date | null; id: string; password: string; passwordChangedAt: Date | null; ... 18 
+more ...; updatedAt: Date; }'.
+
+[7m251[0m     pushRolePerms(user?.role?.permissions || []);
+[7m   [0m [91m                        ~~~~[0m
+[96msrc/common/authorization/authorization.service.ts[0m:[93m252[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'roleAssignments' does not exist on type '{ email: string; createdBy: string | null; updatedBy: string | 
+null; companyId: string | null; deletedAt: Date | null; id: string; password: string; passwordChangedAt: Date | null; 
+... 18 more ...; updatedAt: Date; }'.
+
+[7m252[0m     for (const assignment of user?.roleAssignments || []) {
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~[0m
+[96msrc/common/authorization/authorization.service.ts[0m:[93m256[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'receivedDelegations' does not exist on type '{ email: string; createdBy: string | null; updatedBy: 
+string | null; companyId: string | null; deletedAt: Date | null; id: string; password: string; passwordChangedAt: Date 
+| null; ... 18 more ...; updatedAt: Date; }'.
+
+[7m256[0m     for (const delegation of user?.receivedDelegations || []) {
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m15[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceMonthLock' does not exist on type 'PrismaService'.
+
+[7m15[0m     const lock = await this.prisma.attendanceMonthLock.findUnique({
+[7m  [0m [91m                                   ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m30[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceMonthLock' does not exist on type 'PrismaService'.
+
+[7m30[0m     return this.prisma.attendanceMonthLock.upsert({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m38[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceMonthLock' does not exist on type 'PrismaService'.
+
+[7m38[0m     return this.prisma.attendanceMonthLock.update({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m79[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m79[0m       this.prisma.onDutyRequest.findFirst({
+[7m  [0m [91m                  ~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m88[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'resolveForDate' does not exist on type 'ShiftsService'.
+
+[7m88[0m       this.shifts.resolveForDate(employeeId, date),
+[7m  [0m [91m                  ~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m180[0m:[93m13[0m - [91merror[0m[90m 
+TS2322: [0mType 'DerivedAttendanceStatus' is not assignable to type 'AttendanceStatus | 
+EnumAttendanceStatusFieldUpdateOperationsInput | undefined'.
+  Type '"ON_DUTY"' is not assignable to type 'AttendanceStatus | EnumAttendanceStatusFieldUpdateOperationsInput | 
+undefined'.
+
+[7m180[0m             status,
+[7m   [0m [91m            ~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m471410
+[0m:[93m5[0m
+    [7m471410[0m     status?: EnumAttendanceStatusFieldUpdateOperationsInput | $Enums.AttendanceStatus
+    [7m      [0m [96m    ~~~~~~[0m
+    The expected type comes from property 'status' which is declared here on type '(Without<AttendanceUpdateInput, 
+AttendanceUncheckedUpdateInput> & AttendanceUncheckedUpdateInput) | (Without<...> & AttendanceUpdateInput)'
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m195[0m:[93m13[0m - [91merror[0m[90m 
+TS2322: [0mType 'DerivedAttendanceStatus' is not assignable to type 'AttendanceStatus | undefined'.
+  Type '"ON_DUTY"' is not assignable to type 'AttendanceStatus | undefined'.
+
+[7m195[0m             status,
+[7m   [0m [91m            ~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m471302
+[0m:[93m5[0m
+    [7m471302[0m     status?: $Enums.AttendanceStatus
+    [7m      [0m [96m    ~~~~~~[0m
+    The expected type comes from property 'status' which is declared here on type '(Without<AttendanceCreateInput, 
+AttendanceUncheckedCreateInput> & AttendanceUncheckedCreateInput) | (Without<...> & AttendanceCreateInput)'
+[96msrc/modules/attendance/attendance-processing.service.ts[0m:[93m214[0m:[93m24[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'payrollLopInput' does not exist on type 'PrismaService'.
+
+[7m214[0m     return this.prisma.payrollLopInput.upsert({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m24[0m:[93m9[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'selfieReview' does not exist in type 
+'AttendanceSelect<DefaultArgs>'.
+
+[7m24[0m         selfieReview: { select: { status: true, note: true } },
+[7m  [0m [91m        ~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m32[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'selfieReview' does not exist on type '{ createdBy: string | null; updatedBy: string | null; employeeId: 
+string; deletedAt: Date | null; id: string; createdAt: Date; updatedAt: Date; remarks: string | null; ... 40 more ...; 
+isVpnDetected: boolean; }'.
+
+[7m32[0m         row.selfieReview?.status === 'APPROVED'
+[7m  [0m [91m            ~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m34[0m:[93m17[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'selfieReview' does not exist on type '{ createdBy: string | null; updatedBy: string | null; employeeId: 
+string; deletedAt: Date | null; id: string; createdAt: Date; updatedAt: Date; remarks: string | null; ... 40 more ...; 
+isVpnDetected: boolean; }'.
+
+[7m34[0m           : row.selfieReview?.status === 'REJECTED'
+[7m  [0m [91m                ~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m56[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceSelfieReview' does not exist on type 'PrismaService'.
+
+[7m56[0m     return this.prisma.attendanceSelfieReview.upsert({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m89[0m:[93m13[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'attendanceDeviceUnlockedAt' does not exist in type 
+'EmployeeSelect<DefaultArgs>'.
+
+[7m89[0m             attendanceDeviceUnlockedAt: true,
+[7m  [0m [91m            ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m110[0m:[93m23[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'employeeDeviceBinding' does not exist on type 'PrismaService'. Did you mean 'mobileDeviceBinding'?
+
+[7m110[0m     await this.prisma.employeeDeviceBinding.updateMany({
+[7m   [0m [91m                      ~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m5732[
+0m:[93m7[0m
+    [7m5732[0m   get mobileDeviceBinding(): Prisma.MobileDeviceBindingDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~~~~~[0m
+    'mobileDeviceBinding' is declared here.
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m116[0m:[93m15[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'attendanceDeviceUnlockedAt' does not exist in type 
+'(Without<EmployeeUpdateInput, EmployeeUncheckedUpdateInput> & EmployeeUncheckedUpdateInput) | (Without<...> & 
+EmployeeUpdateInput)'.
+
+[7m116[0m       data: { attendanceDeviceUnlockedAt: new Date() },
+[7m   [0m [91m              ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m74117
+[0m:[93m5[0m
+    [7m74117[0m     data: XOR<EmployeeUpdateInput, EmployeeUncheckedUpdateInput>
+    [7m     [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+EmployeeSelect<DefaultArgs> | null | undefined; include?: EmployeeInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & EmployeeUncheckedUpdateInput) | (Without<...> & EmployeeUpdateInput); where: EmployeeWhereUniqueInput; 
+}'
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m117[0m:[93m27[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'attendanceDeviceUnlockedAt' does not exist in type 
+'EmployeeSelect<DefaultArgs>'.
+
+[7m117[0m       select: { id: true, attendanceDeviceUnlockedAt: true },
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m74109
+[0m:[93m5[0m
+    [7m74109[0m     select?: EmployeeSelect<ExtArgs> | null
+    [7m     [0m [96m    ~~~~~~[0m
+    The expected type comes from property 'select' which is declared here on type '{ select?: 
+EmployeeSelect<DefaultArgs> | null | undefined; include?: EmployeeInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & EmployeeUncheckedUpdateInput) | (Without<...> & EmployeeUpdateInput); where: EmployeeWhereUniqueInput; 
+}'
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m146[0m:[93m24[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'attendanceKiosk' does not exist on type 'PrismaService'. Did you mean 'attendance'?
+
+[7m146[0m     return this.prisma.attendanceKiosk.findMany({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m6042[
+0m:[93m7[0m
+    [7m6042[0m   get attendance(): Prisma.AttendanceDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~[0m
+    'attendance' is declared here.
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m156[0m:[93m35[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'attendanceKiosk' does not exist on type 'PrismaService'. Did you mean 'attendance'?
+
+[7m156[0m     const row = await this.prisma.attendanceKiosk.create({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m6042[
+0m:[93m7[0m
+    [7m6042[0m   get attendance(): Prisma.AttendanceDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~[0m
+    'attendance' is declared here.
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m163[0m:[93m35[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'attendanceKiosk' does not exist on type 'PrismaService'. Did you mean 'attendance'?
+
+[7m163[0m     const row = await this.prisma.attendanceKiosk.findFirst({ where: { id, companyId } });
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m6042[
+0m:[93m7[0m
+    [7m6042[0m   get attendance(): Prisma.AttendanceDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~[0m
+    'attendance' is declared here.
+[96msrc/modules/attendance/attendance-review.service.ts[0m:[93m165[0m:[93m24[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'attendanceKiosk' does not exist on type 'PrismaService'. Did you mean 'attendance'?
+
+[7m165[0m     return this.prisma.attendanceKiosk.update({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m6042[
+0m:[93m7[0m
+    [7m6042[0m   get attendance(): Prisma.AttendanceDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~[0m
+    'attendance' is declared here.
+[96msrc/modules/attendance/attendance-scheme.service.ts[0m:[93m23[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceScheme' does not exist on type 'PrismaService'.
+
+[7m23[0m     return this.prisma.attendanceScheme.findMany({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-scheme.service.ts[0m:[93m31[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceScheme' does not exist on type 'PrismaService'.
+
+[7m31[0m     return this.prisma.attendanceScheme.create({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-scheme.service.ts[0m:[93m37[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceScheme' does not exist on type 'PrismaService'.
+
+[7m37[0m     const existing = await this.prisma.attendanceScheme.findFirst({ where: { id, companyId } });
+[7m  [0m [91m                                       ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-scheme.service.ts[0m:[93m40[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceScheme' does not exist on type 'PrismaService'.
+
+[7m40[0m     return this.prisma.attendanceScheme.update({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-scheme.service.ts[0m:[93m52[0m:[93m39[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attendanceScheme' does not exist on type 'PrismaService'.
+
+[7m52[0m     const schemes = await this.prisma.attendanceScheme.findMany({ where: { companyId, isActive: true } });
+[7m  [0m [91m                                      ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-scheme.service.ts[0m:[93m117[0m:[93m77[0m - [91merror[0m[90m TS2724: 
+[0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modules/.pnpm/@prisma+client@5.22
+.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'AttendanceSchemeUncheckedCreateInput'. Did you mean 'AttendanceUncheckedCreateInput'?
+
+[7m117[0m   private toData(companyId: string, dto: UpsertAttendanceSchemeDto): 
+Prisma.AttendanceSchemeUncheckedCreateInput {
+[7m   [0m [91m                                                                            
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-scheme.util.ts[0m:[93m99[0m:[93m52[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'GEOMARK' does not exist on type 'typeof CheckInMethodDto'.
+
+[7m99[0m   if (swipe === 'GEOMARK') return CheckInMethodDto.GEOMARK;
+[7m  [0m [91m                                                   ~~~~~~~[0m
+[96msrc/modules/attendance/attendance-setup.service.ts[0m:[93m42[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'geoFenceEnabled' does not exist in type 
+'LocationSelect<DefaultArgs>'.
+
+[7m42[0m           geoFenceEnabled: true,
+[7m  [0m [91m          ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-setup.service.ts[0m:[93m83[0m:[93m20[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'geoFenceEnabled' does not exist on type '{ email: string | null; companyId: string; name: string; phone: 
+string | null; id: string; isActive: boolean; createdAt: Date; updatedAt: Date; code: string; timezone: string; 
+addressLine1: string | null; ... 13 more ...; isHeadOffice: boolean; }'.
+
+[7m83[0m       if (location.geoFenceEnabled === false) {
+[7m  [0m [91m                   ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-setup.service.ts[0m:[93m203[0m:[93m42[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'requireSelfieOnPunch' does not exist on type '{ companyId: string; id: string; createdAt: Date; 
+updatedAt: Date; departmentGraceMinutes: JsonValue; gradeGraceMinutes: JsonValue; employeeGraceMinutes: JsonValue; ... 
+15 more ...; autoEscalationRules: JsonValue; }'.
+
+[7m203[0m             requireSelfieOnPunch: policy.requireSelfieOnPunch,
+[7m   [0m [91m                                         ~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m56[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingConsent' does not exist on type 'PrismaService'.
+
+[7m56[0m       this.prisma.trackingConsent.findFirst({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m60[0m:[93m19[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m60[0m       this.prisma.trackingSession.findFirst({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m69[0m:[93m38[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingPoint' does not exist on type 'PrismaService'.
+
+[7m69[0m     const points = await this.prisma.trackingPoint.findMany({
+[7m  [0m [91m                                     ~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m88[0m:[93m39[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m88[0m     const session = await this.prisma.trackingSession.findFirst({
+[7m  [0m [91m                                      ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m119[0m:[93m38[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingPoint' does not exist on type 'PrismaService'.
+
+[7m119[0m     const points = await this.prisma.trackingPoint.findMany({
+[7m   [0m [91m                                     ~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m124[0m:[93m48[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'point' implicitly has an 'any' type.
+
+[7m124[0m     const employeeIds = [...new Set(points.map(point => point.employeeId))];
+[7m   [0m [91m                                               ~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m127[0m:[93m22[0m - [91merror[0m[90m TS2322: 
+[0mType 'unknown[]' is not assignable to type 'string[] | FieldRef<"Employee", "String[]"> | undefined'.
+  Type 'unknown[]' is not assignable to type 'string[]'.
+    Type 'unknown' is not assignable to type 'string'.
+
+[7m127[0m       where: { id: { in: employeeIds } },
+[7m   [0m [91m                     ~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m150[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingConsent' does not exist on type 'PrismaService'.
+
+[7m150[0m     return this.prisma.trackingConsent.create({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m166[0m:[93m39[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingConsent' does not exist on type 'PrismaService'.
+
+[7m166[0m     const consent = await this.prisma.trackingConsent.findFirst({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m173[0m:[93m24[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m173[0m     return this.prisma.trackingSession.create({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m181[0m:[93m39[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m181[0m     const session = await this.prisma.trackingSession.findFirst({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m185[0m:[93m24[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m185[0m     return this.prisma.trackingSession.update({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m203[0m:[93m39[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m203[0m     const session = await this.prisma.trackingSession.findFirst({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m224[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingPoint' does not exist on type 'PrismaService'.
+
+[7m224[0m         await this.prisma.trackingPoint.create({
+[7m   [0m [91m                          ~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m255[0m:[93m40[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'trackingSession' does not exist on type 'PrismaService'. Did you mean 'trainingSession'?
+
+[7m255[0m     const sessions = await this.prisma.trackingSession.findMany({
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m7412[
+0m:[93m7[0m
+    [7m7412[0m   get trainingSession(): Prisma.TrainingSessionDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'trainingSession' is declared here.
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m265[0m:[93m25[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'session' implicitly has an 'any' type.
+
+[7m265[0m       : sessions.filter(session => {
+[7m   [0m [91m                        ~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m271[0m:[93m24[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'session' implicitly has an 'any' type.
+
+[7m271[0m     return visible.map(session => ({
+[7m   [0m [91m                       ~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m286[0m:[93m23[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingAccessAudit' does not exist on type 'PrismaService'.
+
+[7m286[0m     await this.prisma.trackingAccessAudit.create({
+[7m   [0m [91m                      ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m294[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingPoint' does not exist on type 'PrismaService'.
+
+[7m294[0m     return this.prisma.trackingPoint.findMany({
+[7m   [0m [91m                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m303[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'trackingPoint' does not exist on type 'PrismaService'.
+
+[7m303[0m     return this.prisma.trackingPoint.deleteMany({
+[7m   [0m [91m                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/attendance-tracking.service.ts[0m:[93m314[0m:[93m37[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'attendanceKiosk' does not exist on type 'PrismaService'. Did you mean 'attendance'?
+
+[7m314[0m     const kiosk = await this.prisma.attendanceKiosk.create({
+[7m   [0m [91m                                    ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m6042[
+0m:[93m7[0m
+    [7m6042[0m   get attendance(): Prisma.AttendanceDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~[0m
+    'attendance' is declared here.
+[96msrc/modules/attendance/feature-entitlements.service.ts[0m:[93m28[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'companyFeatureEntitlement' does not exist on type 'PrismaService'.
+
+[7m28[0m     const rows = await this.prisma.companyFeatureEntitlement.findMany({
+[7m  [0m [91m                                   ~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/feature-entitlements.service.ts[0m:[93m31[0m:[93m38[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m31[0m     const enabled = new Map(rows.map(row => [row.featureKey, row.enabled]));
+[7m  [0m [91m                                     ~~~[0m
+[96msrc/modules/attendance/feature-entitlements.service.ts[0m:[93m44[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'companyFeatureEntitlement' does not exist on type 'PrismaService'.
+
+[7m44[0m     const row = await this.prisma.companyFeatureEntitlement.findUnique({
+[7m  [0m [91m                                  ~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/attendance/feature-entitlements.service.ts[0m:[93m66[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'companyFeatureEntitlement' does not exist on type 'PrismaService'.
+
+[7m66[0m     return this.prisma.companyFeatureEntitlement.upsert({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/adapters/calendar-provider.adapter.ts[0m:[93m1[0m:[93m10[0m - [91merror[0m[90m 
+TS2305: [0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m1[0m import { CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/adapters/google-calendar.adapter.ts[0m:[93m2[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m2[0m import { CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/adapters/microsoft-calendar.adapter.ts[0m:[93m2[0m:[93m10[0m - [91merror[0m[90m 
+TS2305: [0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m2[0m import { CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.controller.ts[0m:[93m3[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m3[0m import { CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.controller.ts[0m:[93m6[0m:[93m31[0m - [91merror[0m[90m TS2305: 
+[0mModule '"../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m6[0m import { CurrentUser, Public, RequirePermission, Roles } from '../../common/decorators';
+[7m [0m [91m                              ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m3[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarConnection'.
+
+[7m3[0m   CalendarConnection,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m4[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarConnectionStatus'.
+
+[7m4[0m   CalendarConnectionStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m5[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarOwnerType'.
+
+[7m5[0m   CalendarOwnerType,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m6[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m6[0m   CalendarProvider,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m43[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m43[0m       this.prisma.calendarConnection.findMany({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m47[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'interviewCalendarSync' does not exist on type 'PrismaService'.
+
+[7m47[0m       this.prisma.interviewCalendarSync.findMany({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m60[0m:[93m35[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m60[0m     const views = connections.map(row => toCalendarConnectionView(row));
+[7m  [0m [91m                                  ~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m67[0m:[93m32[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m67[0m         latestSync: syncs.find(row => row.provider === provider) || null,
+[7m  [0m [91m                               ~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m85[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m85[0m     const existing = await this.prisma.calendarConnection.findUnique({
+[7m  [0m [91m                                       ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m101[0m:[93m37[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m101[0m     const saved = await this.prisma.calendarConnection.upsert({
+[7m   [0m [91m                                    ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m142[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m142[0m     return this.prisma.calendarConnection.findFirst({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m154[0m:[93m42[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m154[0m     const connection = await this.prisma.calendarConnection.findUnique({ where: { id: connectionId } });
+[7m   [0m [91m                                         ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m175[0m:[93m25[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m175[0m       await this.prisma.calendarConnection.update({
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m189[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m189[0m         await this.prisma.calendarConnection.update({
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m208[0m:[93m39[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m208[0m     const updated = await this.prisma.calendarConnection.update({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.service.ts[0m:[93m240[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarConnection' does not exist on type 'PrismaService'.
+
+[7m240[0m     const row = await this.prisma.calendarConnection.findFirst({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-connection.view.ts[0m:[93m1[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarConnection'.
+
+[7m1[0m import { CalendarConnection } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-integration.service.ts[0m:[93m2[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m2[0m import { CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-oauth.config.ts[0m:[93m2[0m:[93m10[0m - [91merror[0m[90m TS2305: [0mModule 
+'"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m2[0m import { CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-oauth.service.ts[0m:[93m2[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarOwnerType'.
+
+[7m2[0m import { CalendarOwnerType, CalendarProvider } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-oauth.service.ts[0m:[93m2[0m:[93m29[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m2[0m import { CalendarOwnerType, CalendarProvider } from '@prisma/client';
+[7m [0m [91m                            ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-oauth.service.ts[0m:[93m71[0m:[93m23[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarOAuthState' does not exist on type 'PrismaService'.
+
+[7m71[0m     await this.prisma.calendarOAuthState.create({
+[7m  [0m [91m                      ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-oauth.service.ts[0m:[93m159[0m:[93m39[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarOAuthState' does not exist on type 'PrismaService'.
+
+[7m159[0m     const claimed = await this.prisma.calendarOAuthState.updateMany({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/calendar-oauth.service.ts[0m:[93m190[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarOAuthState' does not exist on type 'PrismaService'.
+
+[7m190[0m     const row = await this.prisma.calendarOAuthState.findUnique({ where: { state } });
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m3[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarProvider'.
+
+[7m3[0m   CalendarProvider,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m4[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarSyncJobStatus'.
+
+[7m4[0m   CalendarSyncJobStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m5[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'CalendarSyncOperation'.
+
+[7m5[0m   CalendarSyncOperation,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m6[0m:[93m3[0m - [91merror[0m[90m TS2724: 
+[0m'"@prisma/client"' has no exported member named 'CalendarSyncStatus'. Did you mean 'ClearanceStatus'?
+
+[7m6[0m   CalendarSyncStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m4977[
+0m:[93m14[0m
+    [7m4977[0m export const ClearanceStatus: typeof $Enums.ClearanceStatus
+    [7m    [0m [96m             ~~~~~~~~~~~~~~~[0m
+    'ClearanceStatus' is declared here.
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m87[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m87[0m       this.prisma.calendarSyncJob.update({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m97[0m:[93m25[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m97[0m       await this.prisma.calendarSyncJob.update({
+[7m  [0m [91m                        ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m406[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'interviewCalendarSync' does not exist on type 'PrismaService'.
+
+[7m406[0m     const existing = await this.prisma.interviewCalendarSync.findUnique({ where: { idempotencyKey } });
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m410[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'interviewCalendarSync' does not exist on type 'PrismaService'.
+
+[7m410[0m     return this.prisma.interviewCalendarSync.create({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m437[0m:[93m25[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'interviewCalendarSync' does not exist on type 'PrismaService'.
+
+[7m437[0m       await this.prisma.interviewCalendarSync.upsert({
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m469[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m469[0m     const existing = await this.prisma.calendarSyncJob.findUnique({ where: { idempotencyKey } });
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m481[0m:[93m26[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m481[0m       return this.prisma.calendarSyncJob.create({
+[7m   [0m [91m                         ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m496[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m496[0m     return this.prisma.calendarSyncJob.update({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m508[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m508[0m     const due = await this.prisma.calendarSyncJob.findMany({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/calendar/google-interview-sync.service.ts[0m:[93m519[0m:[93m41[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'calendarSyncJob' does not exist on type 'PrismaService'.
+
+[7m519[0m       const updated = await this.prisma.calendarSyncJob.updateMany({
+[7m   [0m [91m                                        ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m34[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'verifyAdminConnection' does not exist on type 'EmailService'.
+
+[7m34[0m     return this.emailService.verifyAdminConnection(user.id);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m44[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'sendAdminTest' does not exist on type 'EmailService'.
+
+[7m44[0m     return this.emailService.sendAdminTest(user.id, user.email);
+[7m  [0m [91m                             ~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m52[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'listContentTemplates' does not exist on type 'EmailService'.
+
+[7m52[0m     return this.emailService.listContentTemplates();
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m60[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'createContentTemplate' does not exist on type 'EmailService'.
+
+[7m60[0m     return this.emailService.createContentTemplate(dto);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m71[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'updateContentTemplate' does not exist on type 'EmailService'.
+
+[7m71[0m     return this.emailService.updateContentTemplate(templateKey, dto);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/email/email.controller.ts[0m:[93m79[0m:[93m30[0m - [91merror[0m[90m TS2339: [0mProperty 
+'previewContentTemplate' does not exist on type 'EmailService'.
+
+[7m79[0m     return this.emailService.previewContentTemplate(templateKey, dto.variables);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-posting-transitions.ts[0m:[93m2[0m:[93m10[0m - [91merror[0m[90m 
+TS2305: [0mModule '"@prisma/client"' has no exported member 'JobPortalOperation'.
+
+[7m2[0m import { JobPortalOperation, JobPortalPostingStatus, Prisma } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-posting-transitions.ts[0m:[93m2[0m:[93m30[0m - [91merror[0m[90m 
+TS2724: [0m'"@prisma/client"' has no exported member named 'JobPortalPostingStatus'. Did you mean 'JobPostingStatus'?
+
+[7m2[0m import { JobPortalOperation, JobPortalPostingStatus, Prisma } from '@prisma/client';
+[7m [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m4893[
+0m:[93m14[0m
+    [7m4893[0m export const JobPostingStatus: typeof $Enums.JobPostingStatus
+    [7m    [0m [96m             ~~~~~~~~~~~~~~~~[0m
+    'JobPostingStatus' is declared here.
+[96msrc/modules/job-portals/job-portal-posting-transitions.ts[0m:[93m49[0m:[93m27[0m - [91merror[0m[90m 
+TS2724: [0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modules/.pnpm/@prisma+cli
+ent@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'JobPortalPostingUpdateArgs'. Did you mean 'JobPostingUpdateArgs'?
+
+[7m49[0m     update: (args: Prisma.JobPortalPostingUpdateArgs) => Promise<PostingRow & Record<string, unknown>>;
+[7m  [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-posting-transitions.ts[0m:[93m52[0m:[93m27[0m - [91merror[0m[90m 
+TS2694: [0mNamespace '"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modules/.pnpm/@
+prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member 
+'JobPortalPostingEventCreateArgs'.
+
+[7m52[0m     create: (args: Prisma.JobPortalPostingEventCreateArgs) => Promise<unknown>;
+[7m  [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-posting-transitions.ts[0m:[93m63[0m:[93m16[0m - [91merror[0m[90m 
+TS2724: [0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modules/.pnpm/@prisma+cli
+ent@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'JobPortalPostingUpdateInput'. Did you mean 'JobPostingUpdateInput'?
+
+[7m63[0m   data: Prisma.JobPortalPostingUpdateInput = {}
+[7m  [0m [91m               ~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m4[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'JobPortalBoardCode'.
+
+[7m4[0m   JobPortalBoardCode,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m5[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'JobPortalOperation'.
+
+[7m5[0m   JobPortalOperation,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m6[0m:[93m3[0m - [91merror[0m[90m TS2724: 
+[0m'"@prisma/client"' has no exported member named 'JobPortalPostingStatus'. Did you mean 'JobPostingStatus'?
+
+[7m6[0m   JobPortalPostingStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m4893[
+0m:[93m14[0m
+    [7m4893[0m export const JobPostingStatus: typeof $Enums.JobPostingStatus
+    [7m    [0m [96m             ~~~~~~~~~~~~~~~~[0m
+    'JobPostingStatus' is declared here.
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m156[0m:[93m77[0m - [91merror[0m[90m TS2367: 
+[0mThis comparison appears to be unintentional because the types 'IntegrationCategory' and '"JOB_PORTAL"' have no 
+overlap.
+
+[7m156[0m       const active = Boolean(connection && connection.isActive !== false && connection.category === 
+'JOB_PORTAL');
+[7m   [0m [91m                                                                            
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m189[0m:[93m17[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'isConfidential' does not exist on type '{ companyId: string; id: string; createdAt: Date; updatedAt: 
+Date; description: string; status: JobPostingStatus; title: string; branding: JsonValue; ... 11 more ...; archivedAt: 
+Date | null; }'.
+
+[7m189[0m     if (posting.isConfidential) {
+[7m   [0m [91m                ~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m217[0m:[93m46[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'decryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m217[0m       const config = await this.integrations.decryptJobPortalConfig(connection.config);
+[7m   [0m [91m                                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m226[0m:[93m55[0m - [91merror[0m[90m TS2559: 
+[0mType '{ companyId: string; id: string; createdAt: Date; updatedAt: Date; description: string; status: 
+JobPostingStatus; title: string; branding: JsonValue; ... 11 more ...; archivedAt: Date | null; }' has no properties 
+in common with type '{ showSalary?: boolean | null | undefined; salaryMin?: string | { toString(): string; } | null | 
+undefined; salaryMax?: string | { toString(): string; } | null | undefined; }'.
+
+[7m226[0m       const portalOptions = this.visiblePortalOptions(posting, {
+[7m   [0m [91m                                                      ~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m277[0m:[93m42[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m277[0m       const existing = await this.prisma.jobPortalPosting.findUnique({
+[7m   [0m [91m                                         ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m308[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m308[0m     const rows = await this.prisma.jobPortalPosting.findMany({
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m313[0m:[93m29[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m313[0m     return { data: rows.map(row => this.view(row)) };
+[7m   [0m [91m                            ~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m327[0m:[93m29[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type 'PrismaTransactionScopeClient<PrismaService>' is not assignable to parameter of type 
+'TransitionClient'.
+  Type 'PrismaTransactionScopeClient<PrismaService>' is missing the following properties from type 'TransitionClient': 
+jobPortalPosting, jobPortalPostingEvent
+
+[7m327[0m       applyPortalTransition(tx, row, JobPortalPostingStatus.PENDING, row.operation, 'Retry requested', {
+[7m   [0m [91m                            ~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m364[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m364[0m     const rows = await tx.jobPortalPosting.findMany({
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m380[0m:[93m18[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'TransactionClient'.
+
+[7m380[0m         await tx.jobPortalPostingEvent.create({
+[7m   [0m [91m                 ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m403[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m403[0m     const rows = await tx.jobPortalPosting.findMany({
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m416[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'PrismaService'.
+
+[7m416[0m     return this.prisma.jobPortalPostingEvent.findMany({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m450[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m450[0m     const rows = await tx.jobPortalPosting.findMany({
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m469[0m:[93m18[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'TransactionClient'.
+
+[7m469[0m         await tx.jobPortalPostingEvent.create({
+[7m   [0m [91m                 ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m498[0m:[93m9[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type 'TransactionClient' is not assignable to parameter of type 'TransitionClient'.
+
+[7m498[0m         tx,
+[7m   [0m [91m        ~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m515[0m:[93m35[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m515[0m     if (titleChanged && rows.some(row => String(row.portalCode).toUpperCase() === 'LINKEDIN')) {
+[7m   [0m [91m                                  ~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m557[0m:[93m32[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m557[0m       const written = await tx.jobPortalPosting.updateMany({
+[7m   [0m [91m                               ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m568[0m:[93m16[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'TransactionClient'.
+
+[7m568[0m       await tx.jobPortalPostingEvent.create({
+[7m   [0m [91m               ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m578[0m:[93m17[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m578[0m       return tx.jobPortalPosting.findFirst({ where: { id: row.id, companyId: row.companyId } });
+[7m   [0m [91m                ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m581[0m:[93m7[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type 'TransactionClient' is not assignable to parameter of type 'TransitionClient'.
+  Type 'TransactionClient' is missing the following properties from type 'TransitionClient': jobPortalPosting, 
+jobPortalPostingEvent
+
+[7m581[0m       tx,
+[7m   [0m [91m      ~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m611[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m611[0m         return this.view(await tx.jobPortalPosting.findUniqueOrThrow({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m617[0m:[93m34[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m617[0m         const created = await tx.jobPortalPosting.create({
+[7m   [0m [91m                                 ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m632[0m:[93m18[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'TransactionClient'.
+
+[7m632[0m         await tx.jobPortalPostingEvent.create({
+[7m   [0m [91m                 ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m642[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m642[0m         return this.view(await tx.jobPortalPosting.findUniqueOrThrow({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m648[0m:[93m9[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type 'TransactionClient' is not assignable to parameter of type 'TransitionClient'.
+
+[7m648[0m         tx,
+[7m   [0m [91m        ~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m663[0m:[93m33[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'TransactionClient'.
+
+[7m663[0m       return this.view(await tx.jobPortalPosting.findUniqueOrThrow({
+[7m   [0m [91m                                ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m713[0m:[93m44[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'decryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m713[0m     const config = await this.integrations.decryptJobPortalConfig(connection.config);
+[7m   [0m [91m                                           ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m862[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m862[0m     const row = await this.prisma.jobPortalPosting.findFirst({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-postings.service.ts[0m:[93m871[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m871[0m     const row = await this.prisma.jobPortalPosting.findUniqueOrThrow({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m4[0m:[93m3[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'JobPortalOperation'.
+
+[7m4[0m   JobPortalOperation,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m5[0m:[93m3[0m - [91merror[0m[90m TS2724: 
+[0m'"@prisma/client"' has no exported member named 'JobPortalPostingStatus'. Did you mean 'JobPostingStatus'?
+
+[7m5[0m   JobPortalPostingStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m4893[
+0m:[93m14[0m
+    [7m4893[0m export const JobPostingStatus: typeof $Enums.JobPostingStatus
+    [7m    [0m [96m             ~~~~~~~~~~~~~~~~[0m
+    'JobPostingStatus' is declared here.
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m10[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"../../common/utils/background-jobs.util"' has no exported member 'isJobPortalWorkerEnabled'.
+
+[7m10[0m import { isJobPortalWorkerEnabled } from '../../common/utils/background-jobs.util';
+[7m  [0m [91m         ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m69[0m:[93m55[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m69[0m     const due = await this.inSystem(() => this.prisma.jobPortalPosting.findMany({
+[7m  [0m [91m                                                      ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m80[0m:[93m29[0m - [91merror[0m[90m TS18046: 
+[0m'due' is of type 'unknown'.
+
+[7m80[0m     for (const candidate of due) {
+[7m  [0m [91m                            ~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m109[0m:[93m56[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m109[0m     const rows = await this.inSystem(() => this.prisma.jobPortalPosting.findMany({
+[7m   [0m [91m                                                       ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m122[0m:[93m23[0m - [91merror[0m[90m TS18046: 
+[0m'rows' is of type 'unknown'.
+
+[7m122[0m     for (const row of rows) {
+[7m   [0m [91m                      ~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m123[0m:[93m61[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m123[0m       const current = await this.inSystem(() => this.prisma.jobPortalPosting.findFirst({
+[7m   [0m [91m                                                            ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m126[0m:[93m31[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'companyId' does not exist on type '{}'.
+
+[7m126[0m       if (!current || current.companyId !== row.companyId) continue;
+[7m   [0m [91m                              ~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m128[0m:[93m30[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPostingId' does not exist on type '{}'.
+
+[7m128[0m         where: { id: current.jobPostingId, companyId: current.companyId },
+[7m   [0m [91m                             ~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m128[0m:[93m63[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'companyId' does not exist on type '{}'.
+
+[7m128[0m         where: { id: current.jobPostingId, companyId: current.companyId },
+[7m   [0m [91m                                                              ~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m131[0m:[93m75[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'companyId' does not exist on type '{}'.
+
+[7m131[0m       if (!job || job.status === 'PUBLISHED' || job.companyId !== current.companyId) continue;
+[7m   [0m [91m                                                                          ~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m133[0m:[93m92[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type '{}' is not assignable to parameter of type '{ id: string; companyId: string; status: 
+JobPortalPostingStatus; operation: JobPortalOperation; submittedAt?: Date | null | undefined; liveAt?: Date | null | 
+undefined; remotePostingId?: string | null | undefined; }'.
+  Type '{}' is missing the following properties from type '{ id: string; companyId: string; status: 
+JobPortalPostingStatus; operation: JobPortalOperation; submittedAt?: Date | null | undefined; liveAt?: Date | null | 
+undefined; remotePostingId?: string | null | undefined; }': id, companyId, status, operation
+
+[7m133[0m         this.postings.applyQueuedClose(this.prisma as unknown as Prisma.TransactionClient, current, 
+'sweep')
+[7m   [0m [91m                                                                                           ~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m145[0m:[93m59[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m145[0m     const claimed = await this.inSystem(() => this.prisma.jobPortalPosting.updateMany({
+[7m   [0m [91m                                                          ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m160[0m:[93m12[0m - [91merror[0m[90m TS18046: 
+[0m'claimed' is of type 'unknown'.
+
+[7m160[0m     return claimed.count === 1;
+[7m   [0m [91m           ~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m172[0m:[93m57[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m172[0m       const row = await this.inSystem(() => this.prisma.jobPortalPosting.findFirst({
+[7m   [0m [91m                                                        ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m176[0m:[93m27[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type '{}' is not assignable to parameter of type '{ id: string; companyId: string; status: 
+JobPortalPostingStatus; operation: JobPortalOperation; jobPostingId: string; portalCode: string; }'.
+  Type '{}' is missing the following properties from type '{ id: string; companyId: string; status: 
+JobPortalPostingStatus; operation: JobPortalOperation; jobPostingId: string; portalCode: string; }': id, companyId, 
+status, operation, and 2 more.
+
+[7m176[0m       await this.finalize(row, workerId, now, this.outcomeFromThrow(error, row.attemptCount, 
+row.maxAttempts, now));
+[7m   [0m [91m                          ~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m176[0m:[93m80[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'attemptCount' does not exist on type '{}'.
+
+[7m176[0m       await this.finalize(row, workerId, now, this.outcomeFromThrow(error, row.attemptCount, 
+row.maxAttempts, now));
+[7m   [0m [91m                                                                               ~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m176[0m:[93m98[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'maxAttempts' does not exist on type '{}'.
+
+[7m176[0m       await this.finalize(row, workerId, now, this.outcomeFromThrow(error, row.attemptCount, 
+row.maxAttempts, now));
+[7m   [0m [91m                                                                                                 
+~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m208[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m208[0m     const row = await this.prisma.jobPortalPosting.findFirst({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m216[0m:[93m20[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'isConfidential' does not exist on type '{ companyId: string; id: string; createdAt: Date; updatedAt: 
+Date; description: string; status: JobPostingStatus; title: string; branding: JsonValue; ... 11 more ...; archivedAt: 
+Date | null; }'.
+
+[7m216[0m     if (jobPosting.isConfidential) {
+[7m   [0m [91m                   ~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m242[0m:[93m33[0m - [91merror[0m[90m TS2367: 
+[0mThis comparison appears to be unintentional because the types 'IntegrationCategory' and '"JOB_PORTAL"' have no 
+overlap.
+
+[7m242[0m     if (!connection.isActive || connection.category !== 'JOB_PORTAL') {
+[7m   [0m [91m                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m246[0m:[93m44[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'decryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m246[0m     const config = await this.integrations.decryptJobPortalConfig(connection.config);
+[7m   [0m [91m                                           ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m352[0m:[93m24[0m - [91merror[0m[90m TS2724: 
+[0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modules/.pnpm/@prisma+client@5.22
+.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'JobPortalPostingUpdateManyMutationInput'. Did you mean 'JobPostingUpdateManyMutationInput'?
+
+[7m352[0m     const data: Prisma.JobPortalPostingUpdateManyMutationInput = {
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m368[0m:[93m41[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m368[0m       const updated = await this.prisma.jobPortalPosting.updateMany({
+[7m   [0m [91m                                        ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portal-worker.service.ts[0m:[93m373[0m:[93m25[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'PrismaService'.
+
+[7m373[0m       await this.prisma.jobPortalPostingEvent.create({
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.controller.ts[0m:[93m5[0m:[93m31[0m - [91merror[0m[90m TS2305: 
+[0mModule '"../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m5[0m import { CurrentUser, Public, RequirePermission, Roles } from '../../common/decorators';
+[7m [0m [91m                              ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m43[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"LINKEDIN" | "ZWAYAM_AMPLIFY"' is not assignable to type 'IntegrationProvider'.
+  Type '"LINKEDIN"' is not assignable to type 'IntegrationProvider'.
+
+[7m43[0m         provider,
+[7m  [0m [91m        ~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m500097
+[0m:[93m5[0m
+    [7m500097[0m     provider: $Enums.IntegrationProvider
+    [7m      [0m [96m    ~~~~~~~~[0m
+    The expected type comes from property 'provider' which is declared here on type 
+'(Without<IntegrationConfigCreateInput, IntegrationConfigUncheckedCreateInput> & 
+IntegrationConfigUncheckedCreateInput) | (Without<...> & IntegrationConfigCreateInput)'
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m44[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory'.
+
+[7m44[0m         category: 'JOB_PORTAL',
+[7m  [0m [91m        ~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m500098
+[0m:[93m5[0m
+    [7m500098[0m     category: $Enums.IntegrationCategory
+    [7m      [0m [96m    ~~~~~~~~[0m
+    The expected type comes from property 'category' which is declared here on type 
+'(Without<IntegrationConfigCreateInput, IntegrationConfigUncheckedCreateInput> & 
+IntegrationConfigUncheckedCreateInput) | (Without<...> & IntegrationConfigCreateInput)'
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m47[0m:[93m42[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'encryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m47[0m         config: (await this.integrations.encryptJobPortalConfig(config)) as Prisma.InputJsonValue,
+[7m  [0m [91m                                         ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m53[0m:[93m38[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'redactJobPortalIntegration' does not exist on type 'IntegrationsService'.
+
+[7m53[0m     return { data: this.integrations.redactJobPortalIntegration(row) };
+[7m  [0m [91m                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m60[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | EnumIntegrationCategoryFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m60[0m         category: 'JOB_PORTAL',
+[7m  [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m61[0m:[93m26[0m - [91merror[0m[90m TS2322: [0mType 
+'"LINKEDIN" | "ZWAYAM_AMPLIFY"' is not assignable to type 'IntegrationProvider'.
+
+[7m61[0m         provider: { in: [...PROVIDERS] },
+[7m  [0m [91m                         ~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m66[0m:[93m54[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'redactJobPortalIntegration' does not exist on type 'IntegrationsService'.
+
+[7m66[0m     return { data: rows.map(row => this.integrations.redactJobPortalIntegration(row)) };
+[7m  [0m [91m                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m71[0m:[93m38[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'redactJobPortalIntegration' does not exist on type 'IntegrationsService'.
+
+[7m71[0m     return { data: this.integrations.redactJobPortalIntegration(row) };
+[7m  [0m [91m                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m77[0m:[93m45[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'decryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m77[0m     const current = await this.integrations.decryptJobPortalConfig(existing.config);
+[7m  [0m [91m                                            ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m90[0m:[93m39[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'encryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m90[0m           ? ((await this.integrations.encryptJobPortalConfig(nextConfig)) as Prisma.InputJsonValue)
+[7m  [0m [91m                                      ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m95[0m:[93m38[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'redactJobPortalIntegration' does not exist on type 'IntegrationsService'.
+
+[7m95[0m     return { data: this.integrations.redactJobPortalIntegration(updated) };
+[7m  [0m [91m                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m106[0m:[93m31[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'redactJobPortalIntegration' does not exist on type 'IntegrationsService'.
+
+[7m106[0m       data: this.integrations.redactJobPortalIntegration(updated),
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m113[0m:[93m44[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'decryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m113[0m     const config = await this.integrations.decryptJobPortalConfig(existing.config);
+[7m   [0m [91m                                           ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m151[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | EnumIntegrationCategoryFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m151[0m         category: 'JOB_PORTAL',
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m152[0m:[93m26[0m - [91merror[0m[90m TS2322: 
+[0mType '"LINKEDIN" | "ZWAYAM_AMPLIFY"' is not assignable to type 'IntegrationProvider'.
+
+[7m152[0m         provider: { in: [...PROVIDERS] },
+[7m   [0m [91m                         ~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m232[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"LINKEDIN"' is not assignable to type 'IntegrationProvider | EnumIntegrationProviderFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m232[0m         provider: 'LINKEDIN',
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-portals.service.ts[0m:[93m233[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 
+'"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | EnumIntegrationCategoryFilter<"IntegrationConfig"> | 
+undefined'.
+
+[7m233[0m         category: 'JOB_PORTAL',
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/job-portals/job-posting-portals.controller.ts[0m:[93m4[0m:[93m23[0m - [91merror[0m[90m 
+TS2305: [0mModule '"../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m4[0m import { CurrentUser, RequirePermission, Roles } from '../../common/decorators';
+[7m [0m [91m                      ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m3[0m:[93m10[0m - [91merror[0m[90m TS2305: 
+[0mModule '"@prisma/client"' has no exported member 'JobPortalOperation'.
+
+[7m3[0m import { JobPortalOperation, JobPortalPostingStatus, Prisma } from '@prisma/client';
+[7m [0m [91m         ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m3[0m:[93m30[0m - [91merror[0m[90m TS2724: 
+[0m'"@prisma/client"' has no exported member named 'JobPortalPostingStatus'. Did you mean 'JobPostingStatus'?
+
+[7m3[0m import { JobPortalOperation, JobPortalPostingStatus, Prisma } from '@prisma/client';
+[7m [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m4893[
+0m:[93m14[0m
+    [7m4893[0m export const JobPostingStatus: typeof $Enums.JobPostingStatus
+    [7m    [0m [96m             ~~~~~~~~~~~~~~~~[0m
+    'JobPostingStatus' is declared here.
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m37[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalFeedToken' does not exist on type 'PrismaService'.
+
+[7m37[0m     const existing = await this.prisma.jobPortalFeedToken.findFirst({
+[7m  [0m [91m                                       ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m41[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalFeedToken' does not exist on type 'PrismaService'.
+
+[7m41[0m       ? await this.prisma.jobPortalFeedToken.update({
+[7m  [0m [91m                          ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m45[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalFeedToken' does not exist on type 'PrismaService'.
+
+[7m45[0m       : await this.prisma.jobPortalFeedToken.create({
+[7m  [0m [91m                          ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m62[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalFeedToken' does not exist on type 'PrismaService'.
+
+[7m62[0m     const row = await this.prisma.jobPortalFeedToken.findFirst({
+[7m  [0m [91m                                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m81[0m:[93m68[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalFeedToken' does not exist on type 'PrismaService'.
+
+[7m81[0m     const record = await this.prisma.runAsSystem(() => this.prisma.jobPortalFeedToken.findFirst({
+[7m  [0m [91m                                                                   ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m103[0m:[93m29[0m - [91merror[0m[90m TS2322: 
+[0mType '"LINKEDIN"' is not assignable to type 'IntegrationProvider | 
+EnumIntegrationProviderFilter<"IntegrationConfig"> | undefined'.
+
+[7m103[0m         where: { companyId, provider: 'LINKEDIN', category: 'JOB_PORTAL' },
+[7m   [0m [91m                            ~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m103[0m:[93m51[0m - [91merror[0m[90m TS2322: 
+[0mType '"JOB_PORTAL"' is not assignable to type 'IntegrationCategory | 
+EnumIntegrationCategoryFilter<"IntegrationConfig"> | undefined'.
+
+[7m103[0m         where: { companyId, provider: 'LINKEDIN', category: 'JOB_PORTAL' },
+[7m   [0m [91m                                                  ~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m107[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m107[0m       this.prisma.jobPortalPosting.aggregate({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m113[0m:[93m29[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'jobPortalPostings' does not exist in type 
+'JobPostingWhereInput'.
+
+[7m113[0m         where: { companyId, jobPortalPostings: { some: { companyId } } },
+[7m   [0m [91m                            ~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m162484
+[0m:[93m5[0m
+    [7m162484[0m     where?: JobPostingWhereInput
+    [7m      [0m [96m    ~~~~~[0m
+    The expected type comes from property 'where' which is declared here on type 
+'Subset<JobPostingAggregateArgs<DefaultArgs>, JobPostingAggregateArgs<DefaultArgs>>'
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m117[0m:[93m43[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m117[0m     const connectionKey = connections.map(row => 
+`${row.id}:${row.isActive}:${row.updatedAt.toISOString()}`).join('|');
+[7m   [0m [91m                                          ~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m130[0m:[93m66[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m130[0m     const rows = await this.prisma.runAsSystem(() => this.prisma.jobPortalPosting.findMany({
+[7m   [0m [91m                                                                 ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m154[0m:[93m46[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'decryptJobPortalConfig' does not exist on type 'IntegrationsService'.
+
+[7m154[0m       const config = await this.integrations.decryptJobPortalConfig(row.integrationConfig.config);
+[7m   [0m [91m                                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m229[0m:[93m43[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPosting' does not exist on type 'PrismaService'.
+
+[7m229[0m         const written = await this.prisma.jobPortalPosting.updateMany({
+[7m   [0m [91m                                          ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-portals/linkedin-feed.service.ts[0m:[93m234[0m:[93m27[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'jobPortalPostingEvent' does not exist on type 'PrismaService'.
+
+[7m234[0m         await this.prisma.jobPortalPostingEvent.create({
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-postings/job-posting-due-date.scheduler.ts[0m:[93m40[0m:[93m32[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'closeDuePostings' does not exist on type 'JobPostingsService'.
+
+[7m40[0m         () => this.jobPostings.closeDuePostings(now, { lock: 'redis' }),
+[7m  [0m [91m                               ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-postings/job-posting-due-date.scheduler.ts[0m:[93m51[0m:[93m32[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'closeDuePostings' does not exist on type 'JobPostingsService'.
+
+[7m51[0m         await this.jobPostings.closeDuePostings(now, { lock: 'unlocked-dev' });
+[7m  [0m [91m                               ~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/job-postings/job-posting-due-date.scheduler.ts[0m:[93m55[0m:[93m30[0m - [91merror[0m[90m 
+TS2339: [0mProperty 'recordAutoCloseSkipped' does not exist on type 'JobPostingsService'.
+
+[7m55[0m       await this.jobPostings.recordAutoCloseSkipped(message);
+[7m  [0m [91m                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m14[0m:[93m3[0m - [91merror[0m[90m TS2724: 
+[0m'"@prisma/client"' has no exported member named 'JoiningStatus'. Did you mean 'TrainingStatus'?
+
+[7m14[0m   JoiningStatus,
+[7m  [0m [91m  ~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m5085[
+0m:[93m14[0m
+    [7m5085[0m export const TrainingStatus: typeof $Enums.TrainingStatus
+    [7m    [0m [96m             ~~~~~~~~~~~~~~[0m
+    'TrainingStatus' is declared here.
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m25[0m:[93m10[0m - [91merror[0m[90m TS2724: 
+[0m'"./dto"' has no exported member named 'ConvertOfferDto'. Did you mean 'CounterOfferDto'?
+
+[7m25[0m import { ConvertOfferDto, JoiningDateDto, RevokeHireDto } from './dto';
+[7m  [0m [91m         ~~~~~~~~~~~~~~~[0m
+
+  [96msrc/modules/offers/dto/offer.dto.ts[0m:[93m168[0m:[93m14[0m
+    [7m168[0m export class CounterOfferDto {
+    [7m   [0m [96m             ~~~~~~~~~~~~~~~[0m
+    'CounterOfferDto' is declared here.
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m25[0m:[93m27[0m - [91merror[0m[90m TS2305: 
+[0mModule '"./dto"' has no exported member 'JoiningDateDto'.
+
+[7m25[0m import { ConvertOfferDto, JoiningDateDto, RevokeHireDto } from './dto';
+[7m  [0m [91m                          ~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m25[0m:[93m43[0m - [91merror[0m[90m TS2305: 
+[0mModule '"./dto"' has no exported member 'RevokeHireDto'.
+
+[7m25[0m import { ConvertOfferDto, JoiningDateDto, RevokeHireDto } from './dto';
+[7m  [0m [91m                                          ~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m44[0m:[93m3[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'hiredEmployee' does not exist in type 
+'OfferInclude<DefaultArgs>'.
+
+[7m44[0m   hiredEmployee: {
+[7m  [0m [91m  ~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m75[0m:[93m53[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m75[0m     if (preview.missingFields.length > 0 && !loaded.hiredEmployeeId) {
+[7m  [0m [91m                                                    ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m81[0m:[93m80[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m81[0m     if (preview.duplicates.length > 0 && !dto.useExistingEmployeeId && !loaded.hiredEmployeeId) {
+[7m  [0m [91m                                                                               ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m101[0m:[93m30[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m101[0m       let employeeId = offer.hiredEmployeeId;
+[7m   [0m [91m                             ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m102[0m:[93m47[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'employeeCode' does not exist on type 'never'.
+
+[7m102[0m       let employeeCode = offer.hiredEmployee?.employeeCode || null;
+[7m   [0m [91m                                              ~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m138[0m:[93m55[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'createWithinTransaction' does not exist on type 'EmployeesService'.
+
+[7m138[0m           const created = await this.employeesService.createWithinTransaction(
+[7m   [0m [91m                                                      ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m181[0m:[93m55[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'createCaseForHire' does not exist on type 'OnboardingService'.
+
+[7m181[0m       const onboarding = await this.onboardingService.createCaseForHire(
+[7m   [0m [91m                                                      ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m200[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'hiredEmployeeId' does not exist in type 
+'(Without<OfferUpdateInput, OfferUncheckedUpdateInput> & OfferUncheckedUpdateInput) | (Without<...> & 
+OfferUpdateInput)'.
+
+[7m200[0m           hiredEmployeeId: employee.id,
+[7m   [0m [91m          ~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m157852
+[0m:[93m5[0m
+    [7m157852[0m     data: XOR<OfferUpdateInput, OfferUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: OfferSelect<DefaultArgs> | 
+null | undefined; include?: OfferInclude<DefaultArgs> | null | undefined; data: (Without<...> & 
+OfferUncheckedUpdateInput) | (Without<...> & OfferUpdateInput); where: OfferWhereUniqueInput; }'
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m265[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'sendAccountWelcome' does not exist on type 'EmployeesService'.
+
+[7m265[0m       await this.employeesService.sendAccountWelcome({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m305[0m:[93m15[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'joiningStatus' does not exist on type '{ application: { candidate: { email: string; companyId: string | 
+null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; lastName: 
+string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: never; } & 
+{ ...; }'.
+
+[7m305[0m     if (offer.joiningStatus === JoiningStatus.JOINED || offer.joiningStatus === JoiningStatus.CANCELLED) {
+[7m   [0m [91m              ~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m305[0m:[93m63[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'joiningStatus' does not exist on type '{ application: { candidate: { email: string; companyId: string | 
+null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; lastName: 
+string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: never; } & 
+{ ...; }'.
+
+[7m305[0m     if (offer.joiningStatus === JoiningStatus.JOINED || offer.joiningStatus === JoiningStatus.CANCELLED) {
+[7m   [0m [91m                                                              ~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m317[0m:[93m17[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m317[0m       if (offer.hiredEmployeeId) {
+[7m   [0m [91m                ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m319[0m:[93m38[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m319[0m           where: { employeeId: offer.hiredEmployeeId },
+[7m   [0m [91m                                     ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m370[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'joiningStatus' does not exist in type 
+'(Without<OfferUpdateInput, OfferUncheckedUpdateInput> & OfferUncheckedUpdateInput) | (Without<...> & 
+OfferUpdateInput)'.
+
+[7m370[0m           joiningStatus: JoiningStatus.CANCELLED,
+[7m   [0m [91m          ~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m157852
+[0m:[93m5[0m
+    [7m157852[0m     data: XOR<OfferUpdateInput, OfferUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: OfferSelect<DefaultArgs> | 
+null | undefined; include?: OfferInclude<DefaultArgs> | null | undefined; data: (Without<...> & 
+OfferUncheckedUpdateInput) | (Without<...> & OfferUpdateInput); where: OfferWhereUniqueInput; }'
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m383[0m:[93m48[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m383[0m       await this.stopEmployeeAndCase(tx, offer.hiredEmployeeId, JoiningStatus.CANCELLED, dto.reason);
+[7m   [0m [91m                                               ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m407[0m:[93m16[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m407[0m     if (!offer.hiredEmployeeId && offer.status !== OfferStatus.ACCEPTED) {
+[7m   [0m [91m               ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m413[0m:[93m17[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'joiningStatus' does not exist in type 
+'(Without<OfferUpdateInput, OfferUncheckedUpdateInput> & OfferUncheckedUpdateInput) | (Without<...> & 
+OfferUpdateInput)'.
+
+[7m413[0m         data: { joiningStatus, withdrawnReason: reason },
+[7m   [0m [91m                ~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m157852
+[0m:[93m5[0m
+    [7m157852[0m     data: XOR<OfferUpdateInput, OfferUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: OfferSelect<DefaultArgs> | 
+null | undefined; include?: OfferInclude<DefaultArgs> | null | undefined; data: (Without<...> & 
+OfferUncheckedUpdateInput) | (Without<...> & OfferUpdateInput); where: OfferWhereUniqueInput; }'
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m415[0m:[93m48[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m415[0m       await this.stopEmployeeAndCase(tx, offer.hiredEmployeeId, joiningStatus, reason);
+[7m   [0m [91m                                               ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m453[0m:[93m11[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'joiningStatus' does not exist in type 
+'(Without<OnboardingUpdateInput, OnboardingUncheckedUpdateInput> & OnboardingUncheckedUpdateInput) | (Without<...> & 
+OnboardingUpdateInput)'.
+
+[7m453[0m           joiningStatus,
+[7m   [0m [91m          ~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m170514
+[0m:[93m5[0m
+    [7m170514[0m     data: XOR<OnboardingUpdateInput, OnboardingUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+OnboardingSelect<DefaultArgs> | null | undefined; include?: OnboardingInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & OnboardingUncheckedUpdateInput) | (Without<...> & OnboardingUpdateInput); where: 
+OnboardingWhereUniqueInput; }'
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m512[0m:[93m72[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'salaryStructureId' does not exist on type '{ application: { candidate: { email: string; companyId: 
+string | null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'.
+
+[7m512[0m     const structureId = await this.resolveStructureId(companyId, offer.salaryStructureId);
+[7m   [0m [91m                                                                       ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m531[0m:[93m21[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m531[0m           id: offer.hiredEmployeeId ? { not: offer.hiredEmployeeId } : undefined,
+[7m   [0m [91m                    ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m531[0m:[93m52[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m531[0m           id: offer.hiredEmployeeId ? { not: offer.hiredEmployeeId } : undefined,
+[7m   [0m [91m                                                   ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m553[0m:[93m28[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'joiningStatus' does not exist on type '{ application: { candidate: { email: string; companyId: string | 
+null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; lastName: 
+string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: never; } & 
+{ ...; }'.
+
+[7m553[0m       joiningStatus: offer.joiningStatus,
+[7m   [0m [91m                           ~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m554[0m:[93m30[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m554[0m       hiredEmployeeId: offer.hiredEmployeeId,
+[7m   [0m [91m                             ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m555[0m:[93m28[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m555[0m       missingFields: offer.hiredEmployeeId ? [] : missingFields,
+[7m   [0m [91m                           ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/offers/offer-conversion.service.ts[0m:[93m556[0m:[93m25[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hiredEmployeeId' does not exist on type '{ application: { candidate: { email: string; companyId: string 
+| null; tags: string[]; phone: string | null; id: string; createdAt: Date; updatedAt: Date; firstName: string; 
+lastName: string; ... 22 more ...; anonymizedAt: Date | null; }; requisition: { ...; }; } & { ...; }; hiredEmployee: 
+never; } & { ...; }'. Did you mean 'hiredEmployee'?
+
+[7m556[0m       duplicates: offer.hiredEmployeeId ? [] : duplicates,
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m46[0m:[93m39[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m46[0m     const overlap = await this.prisma.onDutyRequest.findFirst({
+[7m  [0m [91m                                      ~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m59[0m:[93m24[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m59[0m     return this.prisma.onDutyRequest.create({
+[7m  [0m [91m                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m77[0m:[93m25[0m - [91merror[0m[90m TS2724: 
+[0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modules/.pnpm/@prisma+client@5.22
+.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 'OnDutyRequestWhereInput'. 
+Did you mean 'PfRequestWhereInput'?
+
+[7m77[0m     const where: Prisma.OnDutyRequestWhereInput = {
+[7m  [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m91[0m:[93m24[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m91[0m     return this.prisma.onDutyRequest.findMany({
+[7m  [0m [91m                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m105[0m:[93m24[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m105[0m     return this.prisma.onDutyRequest.update({
+[7m   [0m [91m                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m119[0m:[93m39[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m119[0m     const request = await this.prisma.onDutyRequest.findUnique({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m134[0m:[93m24[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m134[0m     return this.prisma.onDutyRequest.update({
+[7m   [0m [91m                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/on-duty/on-duty.service.ts[0m:[93m142[0m:[93m39[0m - [91merror[0m[90m TS2339: [0mProperty 
+'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m142[0m     const request = await this.prisma.onDutyRequest.findUnique({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-approval.service.ts[0m:[93m33[0m:[93m24[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'payrollApprovalLog' does not exist on type 'PrismaService'.
+
+[7m33[0m     return this.prisma.payrollApprovalLog.findMany({
+[7m  [0m [91m                       ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-approval.service.ts[0m:[93m54[0m:[93m26[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'submittedById' does not exist on type '{ companyId: string; id: string; createdAt: Date; updatedAt: 
+Date; totalDeductions: Decimal; status: PayrollStatus; approvedById: string | null; approvedAt: Date | null; ... 22 
+more ...; paymentConfirmationImportedAt: Date | null; }'.
+
+[7m54[0m       submittedById: run.submittedById,
+[7m  [0m [91m                         ~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-approval.service.ts[0m:[93m55[0m:[93m27[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hrApprovedById' does not exist on type '{ companyId: string; id: string; createdAt: Date; updatedAt: 
+Date; totalDeductions: Decimal; status: PayrollStatus; approvedById: string | null; approvedAt: Date | null; ... 22 
+more ...; paymentConfirmationImportedAt: Date | null; }'. Did you mean 'approvedById'?
+
+[7m55[0m       hrApprovedById: run.hrApprovedById,
+[7m  [0m [91m                          ~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-approval.service.ts[0m:[93m70[0m:[93m19[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'payrollApprovalLog' does not exist on type 'PrismaService'.
+
+[7m70[0m       this.prisma.payrollApprovalLog.create({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-full-and-final.service.ts[0m:[93m49[0m:[93m15[0m - [91merror[0m[90m TS2459: 
+[0mModule '"../resignations/resignations.service"' declares 'ResignationActor' locally, but it is not exported.
+
+[7m49[0m import type { ResignationActor } from '../resignations/resignations.service';
+[7m  [0m [91m              ~~~~~~~~~~~~~~~~[0m
+
+  [96msrc/modules/resignations/resignations.service.ts[0m:[93m36[0m:[93m6[0m
+    [7m36[0m type ResignationActor = {
+    [7m  [0m [96m     ~~~~~~~~~~~~~~~~[0m
+    'ResignationActor' is declared here.
+[96msrc/modules/payroll/payroll-full-and-final.service.ts[0m:[93m170[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'getFnfWorkspaceView' does not exist on type 'ResignationsService'.
+
+[7m170[0m         await this.resignationsService.getFnfWorkspaceView(employeeId, access.actor);
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-full-and-final.service.ts[0m:[93m237[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'assertResignationInScope' does not exist on type 'ResignationsService'.
+
+[7m237[0m     await this.resignationsService.assertResignationInScope(resignationId, actor);
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-full-and-final.service.ts[0m:[93m273[0m:[93m31[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'assertActorContext' does not exist on type 'ExitDocumentsService'.
+
+[7m273[0m     this.exitDocumentsService.assertActorContext(access.ctx);
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-full-and-final.service.ts[0m:[93m294[0m:[93m31[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'assertActorContext' does not exist on type 'ExitDocumentsService'.
+
+[7m294[0m     this.exitDocumentsService.assertActorContext(access.ctx);
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-full-and-final.service.ts[0m:[93m315[0m:[93m31[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'assertActorContext' does not exist on type 'ExitDocumentsService'.
+
+[7m315[0m     this.exitDocumentsService.assertActorContext(access.ctx);
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-governance.ts[0m:[93m25[0m:[93m32[0m - [91merror[0m[90m TS2339: [0mProperty 
+'HR_ADMIN_APPROVED' does not exist on type '{ DRAFT: "DRAFT"; PROCESSING: "PROCESSING"; PROCESSED: "PROCESSED"; 
+APPROVED: "APPROVED"; PAID: "PAID"; CANCELLED: "CANCELLED"; }'.
+
+[7m25[0m   if (status !== PayrollStatus.HR_ADMIN_APPROVED) {
+[7m  [0m [91m                               ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-payslip.service.ts[0m:[93m649[0m:[93m15[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'bankFileGeneratedAt' does not exist in type 
+'(Without<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput> & PayrollRunUncheckedUpdateInput) | (Without<...> & 
+PayrollRunUpdateInput)'.
+
+[7m649[0m       data: { bankFileGeneratedAt: new Date() },
+[7m   [0m [91m              ~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m131970
+[0m:[93m5[0m
+    [7m131970[0m     data: XOR<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+PayrollRunSelect<DefaultArgs> | null | undefined; include?: PayrollRunInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & PayrollRunUncheckedUpdateInput) | (Without<...> & PayrollRunUpdateInput); where: 
+PayrollRunWhereUniqueInput; }'
+[96msrc/modules/payroll/payroll-payslip.service.ts[0m:[93m794[0m:[93m17[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'reversedAt' does not exist on type '{ employee: { companyId: string; workEmail: string | null; 
+personalEmail: string | null; company: { language: string; }; employeeCode: string; firstName: string; lastName: 
+string; department: { ...; } | null; designation: { ...; } | null; }; payrollRun: { ...; }; items: ({ ...; } & { ...; 
+})[]; } & { ...; }'.
+
+[7m794[0m     if (payslip.reversedAt) {
+[7m   [0m [91m                ~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m408[0m:[93m20[0m - [91merror[0m[90m TS2353: [0mObject 
+literal may only specify known properties, and 'approvalStatus' does not exist in type 'EmployeeSalaryWhereInput'.
+
+[7m408[0m           where: { approvalStatus: 'APPROVED' },
+[7m   [0m [91m                   ~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m427[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'salaries' does not exist on type '{ createdBy: string | null; updatedBy: string | null; userId: string | 
+null; companyId: string; workEmail: string | null; personalEmail: string | null; mobileWork: string | null; ... 75 
+more ...; showWorkAnniversaryInDirectory: boolean; }'.
+
+[7m427[0m       const salaryRows = employee.salaries ?? [];
+[7m   [0m [91m                                  ~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m439[0m:[93m25[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m439[0m         salaryRows.find(row => row.isCurrent) ??
+[7m   [0m [91m                        ~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m442[0m:[93m21[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'bankAccounts' does not exist on type '{ createdBy: string | null; updatedBy: string | null; userId: 
+string | null; companyId: string; workEmail: string | null; personalEmail: string | null; mobileWork: string | null; 
+... 75 more ...; showWorkAnniversaryInDirectory: boolean; }'.
+
+[7m442[0m       if ((employee.bankAccounts?.length ?? 0) === 0) {
+[7m   [0m [91m                    ~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m452[0m:[93m38[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'location' does not exist on type '{ createdBy: string | null; updatedBy: string | null; userId: string | 
+null; companyId: string; workEmail: string | null; personalEmail: string | null; mobileWork: string | null; ... 75 
+more ...; showWorkAnniversaryInDirectory: boolean; }'. Did you mean 'locationId'?
+
+[7m452[0m       const employeeState = employee.location?.state ?? 'DEFAULT';
+[7m   [0m [91m                                     ~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m624[0m:[93m26[0m - [91merror[0m[90m TS2559: [0mType '{ 
+payslips: ({ employee: { id: string; employeeCode: string; firstName: string; lastName: string; location: { state: 
+string | null; } | null; }; } & { createdBy: string | null; updatedBy: string | null; ... 33 more ...; 
+emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; processingJobs: { ...; }[]; } ...' has no 
+properties in common with type '{ inputsFrozenAt?: Date | null | undefined; }'.
+
+[7m624[0m     assertInputsUnfrozen(run);
+[7m   [0m [91m                         ~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1091[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'inputsFrozenAt' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1091[0m     if (run.inputsFrozenAt || run.status === PayrollStatus.HR_ADMIN_APPROVED) {
+[7m    [0m [91m            ~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1091[0m:[93m60[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'HR_ADMIN_APPROVED' does not exist on type '{ DRAFT: "DRAFT"; PROCESSING: "PROCESSING"; PROCESSED: 
+"PROCESSED"; APPROVED: "APPROVED"; PAID: "PAID"; CANCELLED: "CANCELLED"; }'.
+
+[7m1091[0m     if (run.inputsFrozenAt || run.status === PayrollStatus.HR_ADMIN_APPROVED) {
+[7m    [0m [91m                                                           ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1099[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'unlockRequestedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: 
+string; firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | 
+null; updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1099[0m     if (run.unlockRequestedById) {
+[7m    [0m [91m            ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1108[0m:[93m11[0m - [91merror[0m[90m TS2353: [0mObject 
+literal may only specify known properties, and 'unlockRequestedById' does not exist in type 
+'(Without<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput> & PayrollRunUncheckedUpdateInput) | (Without<...> & 
+PayrollRunUpdateInput)'.
+
+[7m1108[0m           unlockRequestedById: requestedById,
+[7m    [0m [91m          ~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m131970
+[0m:[93m5[0m
+    [7m131970[0m     data: XOR<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+PayrollRunSelect<DefaultArgs> | null | undefined; include?: PayrollRunInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & PayrollRunUncheckedUpdateInput) | (Without<...> & PayrollRunUpdateInput); where: 
+PayrollRunWhereUniqueInput; }'
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1129[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'inputsFrozenAt' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1129[0m     if (run.inputsFrozenAt || run.status === PayrollStatus.HR_ADMIN_APPROVED) {
+[7m    [0m [91m            ~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1129[0m:[93m60[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'HR_ADMIN_APPROVED' does not exist on type '{ DRAFT: "DRAFT"; PROCESSING: "PROCESSING"; PROCESSED: 
+"PROCESSED"; APPROVED: "APPROVED"; PAID: "PAID"; CANCELLED: "CANCELLED"; }'.
+
+[7m1129[0m     if (run.inputsFrozenAt || run.status === PayrollStatus.HR_ADMIN_APPROVED) {
+[7m    [0m [91m                                                           ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1137[0m:[93m14[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'unlockRequestedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: 
+string; firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | 
+null; updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1137[0m     if (!run.unlockRequestedById) {
+[7m    [0m [91m             ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1140[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'unlockRequestedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: 
+string; firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | 
+null; updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1140[0m     if (run.unlockRequestedById === approverId) {
+[7m    [0m [91m            ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1151[0m:[93m11[0m - [91merror[0m[90m TS2353: [0mObject 
+literal may only specify known properties, and 'unlockRequestedById' does not exist in type 
+'(Without<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput> & PayrollRunUncheckedUpdateInput) | (Without<...> & 
+PayrollRunUpdateInput)'.
+
+[7m1151[0m           unlockRequestedById: null,
+[7m    [0m [91m          ~~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m131970
+[0m:[93m5[0m
+    [7m131970[0m     data: XOR<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+PayrollRunSelect<DefaultArgs> | null | undefined; include?: PayrollRunInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & PayrollRunUncheckedUpdateInput) | (Without<...> & PayrollRunUpdateInput); where: 
+PayrollRunWhereUniqueInput; }'
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1166[0m:[93m23[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'unlockReason' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1166[0m           reason: run.unlockReason,
+[7m    [0m [91m                      ~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1167[0m:[93m30[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'unlockRequestedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: 
+string; firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | 
+null; updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1167[0m           requestedById: run.unlockRequestedById,
+[7m    [0m [91m                             ~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1168[0m:[93m28[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'unlockRequestedAt' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1168[0m           requestedAt: run.unlockRequestedAt?.toISOString() ?? null,
+[7m    [0m [91m                           ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1181[0m:[93m13[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'submittedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1181[0m     if (run.submittedById && run.submittedById === actor.userId) {
+[7m    [0m [91m            ~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1181[0m:[93m34[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'submittedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'.
+
+[7m1181[0m     if (run.submittedById && run.submittedById === actor.userId) {
+[7m    [0m [91m                                 ~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1187[0m:[93m11[0m - [91merror[0m[90m TS2551: 
+[0mProperty 'hrApprovedById' does not exist on type '{ payslips: ({ employee: { id: string; employeeCode: string; 
+firstName: string; lastName: string; location: { state: string | null; } | null; }; } & { createdBy: string | null; 
+updatedBy: string | null; ... 33 more ...; emailDeliveredAt: Date | null; })[]; statutoryFilings: { ...; }[]; 
+processingJobs: { ...; }[]; } ...'. Did you mean 'approvedById'?
+
+[7m1187[0m       run.hrApprovedById,
+[7m    [0m [91m          ~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1236[0m:[93m11[0m - [91merror[0m[90m TS2353: [0mObject 
+literal may only specify known properties, and 'paidById' does not exist in type '(Without<PayrollRunUpdateInput, 
+PayrollRunUncheckedUpdateInput> & PayrollRunUncheckedUpdateInput) | (Without<...> & PayrollRunUpdateInput)'.
+
+[7m1236[0m           paidById: actor.userId || null,
+[7m    [0m [91m          ~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m131970
+[0m:[93m5[0m
+    [7m131970[0m     data: XOR<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+PayrollRunSelect<DefaultArgs> | null | undefined; include?: PayrollRunInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & PayrollRunUncheckedUpdateInput) | (Without<...> & PayrollRunUpdateInput); where: 
+PayrollRunWhereUniqueInput; }'
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1330[0m:[93m21[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'SUBMITTED' does not exist on type '{ DRAFT: "DRAFT"; PROCESSING: "PROCESSING"; PROCESSED: "PROCESSED"; 
+APPROVED: "APPROVED"; PAID: "PAID"; CANCELLED: "CANCELLED"; }'.
+
+[7m1330[0m       PayrollStatus.SUBMITTED,
+[7m    [0m [91m                    ~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1331[0m:[93m21[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'HR_ADMIN_APPROVED' does not exist on type '{ DRAFT: "DRAFT"; PROCESSING: "PROCESSING"; PROCESSED: 
+"PROCESSED"; APPROVED: "APPROVED"; PAID: "PAID"; CANCELLED: "CANCELLED"; }'.
+
+[7m1331[0m       PayrollStatus.HR_ADMIN_APPROVED,
+[7m    [0m [91m                    ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1373[0m:[93m13[0m - [91merror[0m[90m TS2353: [0mObject 
+literal may only specify known properties, and 'reversedAt' does not exist in type 
+'(Without<PayslipUpdateManyMutationInput, PayslipUncheckedUpdateManyInput> & PayslipUncheckedUpdateManyInput) | 
+(Without<...> & PayslipUpdateManyMutationInput)'.
+
+[7m1373[0m             reversedAt: new Date(),
+[7m    [0m [91m            ~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m136697
+[0m:[93m5[0m
+    [7m136697[0m     data: XOR<PayslipUpdateManyMutationInput, PayslipUncheckedUpdateManyInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ data: 
+(Without<PayslipUpdateManyMutationInput, PayslipUncheckedUpdateManyInput> & PayslipUncheckedUpdateManyInput) | 
+(Without<...> & PayslipUpdateManyMutationInput); where?: PayslipWhereInput | undefined; }'
+[96msrc/modules/payroll/payroll-run.service.ts[0m:[93m1466[0m:[93m13[0m - [91merror[0m[90m TS2353: [0mObject 
+literal may only specify known properties, and 'reversedAt' does not exist in type 
+'(Without<PayslipUpdateManyMutationInput, PayslipUncheckedUpdateManyInput> & PayslipUncheckedUpdateManyInput) | 
+(Without<...> & PayslipUpdateManyMutationInput)'.
+
+[7m1466[0m             reversedAt: new Date(),
+[7m    [0m [91m            ~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m136697
+[0m:[93m5[0m
+    [7m136697[0m     data: XOR<PayslipUpdateManyMutationInput, PayslipUncheckedUpdateManyInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ data: 
+(Without<PayslipUpdateManyMutationInput, PayslipUncheckedUpdateManyInput> & PayslipUncheckedUpdateManyInput) | 
+(Without<...> & PayslipUpdateManyMutationInput); where?: PayslipWhereInput | undefined; }'
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m287[0m:[93m11[0m - [91merror[0m[90m TS2559: [0mType 
+'{ approvalStatus: "APPROVED"; }' has no properties in common with type 'EmployeeSalaryWhereInput'.
+
+[7m287[0m           where: payrollEmployeeSalaryWhere,
+[7m   [0m [91m          ~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m436[0m:[93m38[0m - [91merror[0m[90m TS2345: 
+[0mArgument of type '{ employeeId: string; employeeCode?: string | undefined; severity: "MEDIUM" | "HIGH"; code: 
+string; message: string; }' is not assignable to parameter of type 'PayrollComputationException'.
+  Types of property 'employeeCode' are incompatible.
+    Type 'string | undefined' is not assignable to type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
+
+[7m436[0m           computationExceptions.push(lopResolution.warning);
+[7m   [0m [91m                                     ~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m883[0m:[93m9[0m - [91merror[0m[90m TS2353: 
+[0mObject literal may only specify known properties, and 'paidById' does not exist in type 
+'(Without<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput> & PayrollRunUncheckedUpdateInput) | (Without<...> & 
+PayrollRunUpdateInput)'.
+
+[7m883[0m         paidById: null,
+[7m   [0m [91m        ~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m131970
+[0m:[93m5[0m
+    [7m131970[0m     data: XOR<PayrollRunUpdateInput, PayrollRunUncheckedUpdateInput>
+    [7m      [0m [96m    ~~~~[0m
+    The expected type comes from property 'data' which is declared here on type '{ select?: 
+PayrollRunSelect<DefaultArgs> | null | undefined; include?: PayrollRunInclude<DefaultArgs> | null | undefined; data: 
+(Without<...> & PayrollRunUncheckedUpdateInput) | (Without<...> & PayrollRunUpdateInput); where: 
+PayrollRunWhereUniqueInput; }'
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m1023[0m:[93m62[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'payrollApprovalLog' does not exist on type 'TransactionClient'.
+
+[7m1023[0m     const approvalLog = (client as Prisma.TransactionClient).payrollApprovalLog;
+[7m    [0m [91m                                                             ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m2777[0m:[93m36[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'payrollLopInput' does not exist on type 'PrismaService'.
+
+[7m2777[0m     const rows = await this.prisma.payrollLopInput.findMany({
+[7m    [0m [91m                                   ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m2784[0m:[93m25[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'sum' implicitly has an 'any' type.
+
+[7m2784[0m     return rows.reduce((sum, row) => sum + Number(row.lopDays), 0);
+[7m    [0m [91m                        ~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m2784[0m:[93m30[0m - [91merror[0m[90m TS7006: 
+[0mParameter 'row' implicitly has an 'any' type.
+
+[7m2784[0m     return rows.reduce((sum, row) => sum + Number(row.lopDays), 0);
+[7m    [0m [91m                             ~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m2793[0m:[93m35[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'payrollLopInput' does not exist on type 'PrismaService'.
+
+[7m2793[0m     const row = await this.prisma.payrollLopInput.findFirst({
+[7m    [0m [91m                                  ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m3191[0m:[93m29[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'ON_DUTY' does not exist on type '{ PRESENT: "PRESENT"; ABSENT: "ABSENT"; HALF_DAY: "HALF_DAY"; ON_LEAVE: 
+"ON_LEAVE"; HOLIDAY: "HOLIDAY"; WEEKEND: "WEEKEND"; WFH: "WFH"; CLIENT_VISIT: "CLIENT_VISIT"; }'.
+
+[7m3191[0m       case AttendanceStatus.ON_DUTY:
+[7m    [0m [91m                            ~~~~~~~[0m
+[96msrc/modules/payroll/payroll-shared.service.ts[0m:[93m3207[0m:[93m40[0m - [91merror[0m[90m TS2339: 
+[0mProperty 'onDutyRequest' does not exist on type 'PrismaService'.
+
+[7m3207[0m     const requests = await this.prisma.onDutyRequest.findMany({
+[7m    [0m [91m                                       ~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll.controller.ts[0m:[93m61[0m:[93m10[0m - [91merror[0m[90m TS2305: [0mModule 
+'"../resignations/resignations.service"' has no exported member 'toResignationActor'.
+
+[7m61[0m import { toResignationActor } from '../resignations/resignations.service';
+[7m  [0m [91m         ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/payroll/payroll.controller.ts[0m:[93m64[0m:[93m10[0m - [91merror[0m[90m TS2724: 
+[0m'"../exit-documents/exit-documents.service"' has no exported member named 'toExitDocumentActorContext'. Did you 
+mean 'ExitDocumentActorContext'?
+
+[7m64[0m import { toExitDocumentActorContext } from '../exit-documents/exit-documents.service';
+[7m  [0m [91m         ~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-delivery-state.ts[0m:[93m2[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportAttemptOutcome'.
+
+[7m2[0m   ScheduledReportAttemptOutcome,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-delivery-state.ts[0m:[93m3[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportDeliveryStatus'.
+
+[7m3[0m   ScheduledReportDeliveryStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-delivery-state.ts[0m:[93m4[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportRunStatus'.
+
+[7m4[0m   ScheduledReportRunStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.controller.ts[0m:[93m18[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"../../../common/decorators"' has no exported member 'RequirePermission'.
+
+[7m18[0m   RequirePermission,
+[7m  [0m [91m  ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m10[0m:[93m18[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportDeliveryStatus'.
+
+[7m10[0m import { Prisma, ScheduledReportDeliveryStatus, ScheduledReportRunStatus } from '@prisma/client';
+[7m  [0m [91m                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m10[0m:[93m49[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportRunStatus'.
+
+[7m10[0m import { Prisma, ScheduledReportDeliveryStatus, ScheduledReportRunStatus } from '@prisma/client';
+[7m  [0m [91m                                                ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m136[0m:[93m25[0m - 
+[91merror[0m[90m TS2724: [0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modul
+es/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'ScheduledReportRunWhereInput'. Did you mean 'ScheduledReportWhereInput'?
+
+[7m136[0m     const where: Prisma.ScheduledReportRunWhereInput = {
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m142[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m142[0m       this.prisma.scheduledReportRun.findMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m149[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m149[0m       this.prisma.scheduledReportRun.count({ where }),
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m156[0m:[93m35[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m156[0m     const run = await this.prisma.scheduledReportRun.findFirst({
+[7m   [0m [91m                                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m180[0m:[93m25[0m - 
+[91merror[0m[90m TS2724: [0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modul
+es/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'ScheduledReportDeliveryWhereInput'. Did you mean 'ScheduledReportWhereInput'?
+
+[7m180[0m     const where: Prisma.ScheduledReportDeliveryWhereInput = {
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m186[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m186[0m       this.prisma.scheduledReportDelivery.findMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m193[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m193[0m       this.prisma.scheduledReportDelivery.count({ where }),
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m205[0m:[93m40[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m205[0m     const delivery = await this.prisma.scheduledReportDelivery.findFirst({
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m211[0m:[93m24[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m211[0m     return this.prisma.scheduledReportDeliveryAttempt.findMany({
+[7m   [0m [91m                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m243[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m243[0m       this.prisma.scheduledReportDelivery.groupBy({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m248[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m248[0m       this.prisma.scheduledReportRun.groupBy({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m253[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m253[0m       this.prisma.scheduledReportDelivery.findFirst({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m262[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m262[0m       this.prisma.scheduledReportRun.count({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m276[0m:[93m28[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'group' implicitly has an 'any' type.
+
+[7m276[0m         deliveryGroups.map(group => [group.status, group._count._all])
+[7m   [0m [91m                           ~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m278[0m:[93m46[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'group' implicitly has an 'any' type.
+
+[7m278[0m       runs: Object.fromEntries(runGroups.map(group => [group.status, group._count._all])),
+[7m   [0m [91m                                             ~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m306[0m:[93m40[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m306[0m     const delivery = await this.prisma.scheduledReportDelivery.findFirst({
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m365[0m:[93m41[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'resolveLedgerRecipients' does not exist on type 'ReportsService'.
+
+[7m365[0m     const eligible = await this.reports.resolveLedgerRecipients(
+[7m   [0m [91m                                        ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m377[0m:[93m39[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m377[0m     const updated = await this.prisma.scheduledReportDelivery.updateMany({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m403[0m:[93m25[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m403[0m       await this.prisma.scheduledReportRun.updateMany({
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m513[0m:[93m40[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m513[0m     const delivery = await this.prisma.scheduledReportDelivery.findFirst({
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m543[0m:[93m46[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'employeeEmailAddresses' does not exist on type 'ReportsService'.
+
+[7m543[0m       for (const email of await this.reports.employeeEmailAddresses(user.employee.id, companyId)) {
+[7m   [0m [91m                                             ~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-deliveries.service.ts[0m:[93m568[0m:[93m41[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'resolveLedgerRecipients' does not exist on type 'ReportsService'.
+
+[7m568[0m     const eligible = await this.reports.resolveLedgerRecipients(
+[7m   [0m [91m                                        ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m32[0m:[93m29[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'getScheduledReportDeliveryLedger' does not exist on type 
+'AdminConfigService'.
+
+[7m32[0m     return this.adminConfig.getScheduledReportDeliveryLedger(companyId);
+[7m  [0m [91m                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m36[0m:[93m29[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'setScheduledReportDeliveryLedger' does not exist on type 
+'AdminConfigService'.
+
+[7m36[0m     return this.adminConfig.setScheduledReportDeliveryLedger(companyId, enabled, changedById);
+[7m  [0m [91m                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m76[0m:[93m46[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'listCompaniesWithScheduledReportDeliveryLedger' does not exist on type 
+'AdminConfigService'.
+
+[7m76[0m     const companies = await this.adminConfig.listCompaniesWithScheduledReportDeliveryLedger();
+[7m  [0m [91m                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m79[0m:[93m9[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'company' implicitly has an 'any' type.
+
+[7m79[0m         company =>
+[7m  [0m [91m        ~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m82[0m:[93m12[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'company' implicitly has an 'any' type.
+
+[7m82[0m       .map(company => company.companyId);
+[7m  [0m [91m           ~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-delivery-flag.service.ts[0m:[93m91[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m91[0m       this.prisma.scheduledReportRun.findFirst({
+[7m  [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m6[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportDeliveryMode'.
+
+[7m6[0m   ScheduledReportDeliveryMode,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m7[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportDeliveryStatus'.
+
+[7m7[0m   ScheduledReportDeliveryStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m8[0m:[93m3[0m - 
+[91merror[0m[90m TS2305: [0mModule '"@prisma/client"' has no exported member 'ScheduledReportRunStatus'.
+
+[7m8[0m   ScheduledReportRunStatus,
+[7m [0m [91m  ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m259[0m:[93m56[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'isScheduleDueAt' does not exist on type 'ReportsService'.
+
+[7m259[0m       if (!schedule.report?.companyId || !this.reports.isScheduleDueAt(schedule, now)) continue;
+[7m   [0m [91m                                                       ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m290[0m:[93m28[0m - 
+[91merror[0m[90m TS2724: [0m'"C:/Users/AshuJaiswal/OneDrive - Stannik Technologies LLP/Desktop/HRMS/HRMS/node_modul
+es/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index".Prisma' has no exported member named 
+'ScheduledReportRunCreateInput'. Did you mean 'ScheduledReportCreateInput'?
+
+[7m290[0m       exportFormat: Prisma.ScheduledReportRunCreateInput['exportFormat'];
+[7m   [0m [91m                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m295[0m:[93m36[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedulePeriodKey' does not exist on type 'ReportsService'.
+
+[7m295[0m     const periodKey = this.reports.schedulePeriodKey(schedule, now);
+[7m   [0m [91m                                   ~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m317[0m:[93m25[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'isScheduleDueAt' does not exist on type 'ReportsService'.
+
+[7m317[0m           !this.reports.isScheduleDueAt(fresh, now)
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m321[0m:[93m39[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m321[0m         const run = await this.prisma.scheduledReportRun.create({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m340[0m:[93m59[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'nextScheduledRunAt' does not exist on type 'ReportsService'.
+
+[7m340[0m           data: { lastRunAt: now, nextRunAt: this.reports.nextScheduledRunAt(fresh, now) },
+[7m   [0m [91m                                                          ~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m358[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m358[0m       this.prisma.scheduledReportRun.findMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m376[0m:[93m23[0m - 
+[91merror[0m[90m TS18046: [0m'stale' is of type 'unknown'.
+
+[7m376[0m     for (const run of stale) {
+[7m   [0m [91m                      ~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m380[0m:[93m21[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m380[0m         this.prisma.scheduledReportRun.updateMany({
+[7m   [0m [91m                    ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m395[0m:[93m11[0m - 
+[91merror[0m[90m TS18046: [0m'claimed' is of type 'unknown'.
+
+[7m395[0m       if (claimed.count !== 1) continue;
+[7m   [0m [91m          ~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m428[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m428[0m       this.prisma.scheduledReportRun.findFirst({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m456[0m:[93m16[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m456[0m       if (!run.schedule || !run.schedule.isActive) {
+[7m   [0m [91m               ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m456[0m:[93m33[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m456[0m       if (!run.schedule || !run.schedule.isActive) {
+[7m   [0m [91m                                ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m458[0m:[93m15[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m458[0m           run.id,
+[7m   [0m [91m              ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m467[0m:[93m14[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'report' does not exist on type '{}'.
+
+[7m467[0m         !run.report ||
+[7m   [0m [91m             ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m468[0m:[93m13[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'report' does not exist on type '{}'.
+
+[7m468[0m         run.report.companyId !== companyId ||
+[7m   [0m [91m            ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m469[0m:[93m13[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m469[0m         run.schedule.report?.companyId !== companyId
+[7m   [0m [91m            ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m472[0m:[93m15[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m472[0m           run.id,
+[7m   [0m [91m              ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m481[0m:[93m45[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'resolveLedgerRecipients' does not exist on type 'ReportsService'.
+
+[7m481[0m       const recipients = await this.reports.resolveLedgerRecipients(
+[7m   [0m [91m                                            ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m482[0m:[93m13[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m482[0m         run.schedule.recipientEmails,
+[7m   [0m [91m            ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m483[0m:[93m13[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m483[0m         run.schedule.recipientEmployeeIds,
+[7m   [0m [91m            ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m487[0m:[93m42[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m487[0m         await this.closePreparingRun(run.id, companyId, leaseToken, 'COMPLETED', null);
+[7m   [0m [91m                                         ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m488[0m:[93m54[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m488[0m         this.event('run_no_recipients', { runId: run.id, companyId });
+[7m   [0m [91m                                                     ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m492[0m:[93m16[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'exportPath' does not exist on type '{}'.
+
+[7m492[0m       if (!run.exportPath) {
+[7m   [0m [91m               ~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m493[0m:[93m58[0m - 
+[91merror[0m[90m TS2345: [0mArgument of type '{}' is not assignable to parameter of type '{ id: string; 
+exportFormat: string; report: { id: string; name: string; module: string; companyId: string; queryConfig: unknown; 
+columns: unknown; } | null; }'.
+  Type '{}' is missing the following properties from type '{ id: string; exportFormat: string; report: { id: string; 
+name: string; module: string; companyId: string; queryConfig: unknown; columns: unknown; } | null; }': id, 
+exportFormat, report
+
+[7m493[0m         const stored = await this.generateAndStoreExport(run, companyId, leaseToken);
+[7m   [0m [91m                                                         ~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m495[0m:[93m43[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m495[0m           await this.failPreparingRun(run.id, companyId, leaseToken, stored.failure);
+[7m   [0m [91m                                          ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m503[0m:[93m42[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m503[0m         const fenced = await this.prisma.scheduledReportRun.updateMany({
+[7m   [0m [91m                                         ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m504[0m:[93m28[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m504[0m           where: { id: run.id, companyId, status: 'PREPARING', prepareLeaseToken: leaseToken },
+[7m   [0m [91m                           ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m514[0m:[93m27[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m514[0m         await this.prisma.scheduledReportDelivery.createMany({
+[7m   [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m515[0m:[93m32[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'recipientEmail' implicitly has an 'any' type.
+
+[7m515[0m           data: recipients.map(recipientEmail => ({
+[7m   [0m [91m                               ~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m517[0m:[93m24[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m517[0m             runId: run.id,
+[7m   [0m [91m                       ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m522[0m:[93m28[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'expiresAt' does not exist on type '{}'.
+
+[7m522[0m             expiresAt: run.expiresAt,
+[7m   [0m [91m                           ~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m529[0m:[93m49[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'id' does not exist on type '{}'.
+
+[7m529[0m         this.event('run_prepared', { runId: run.id, companyId, recipients: recipients.length });
+[7m   [0m [91m                                                ~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m532[0m:[93m39[0m - 
+[91merror[0m[90m TS2345: [0mArgument of type '{}' is not assignable to parameter of type '{ id: string; 
+prepareAttempts: number; expiresAt: Date; }'.
+  Type '{}' is missing the following properties from type '{ id: string; prepareAttempts: number; expiresAt: Date; }': 
+id, prepareAttempts, expiresAt
+
+[7m532[0m       await this.handlePrepareFailure(run, companyId, leaseToken, error);
+[7m   [0m [91m                                      ~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m553[0m:[93m37[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'buildScheduledExport' does not exist on type 'ReportsService'.
+
+[7m553[0m     const file = await this.reports.buildScheduledExport(run.report, run.exportFormat);
+[7m   [0m [91m                                    ~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m589[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m589[0m       this.prisma.scheduledReportRun.updateMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m610[0m:[93m9[0m - 
+[91merror[0m[90m TS18046: [0m'recorded' is of type 'unknown'.
+
+[7m610[0m     if (recorded.count !== 1) {
+[7m   [0m [91m        ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m636[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m636[0m       this.prisma.scheduledReportRun.updateMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m677[0m:[93m41[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m677[0m       const updated = await this.prisma.scheduledReportRun.updateMany({
+[7m   [0m [91m                                        ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m689[0m:[93m39[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m689[0m         const run = await this.prisma.scheduledReportRun.findFirst({
+[7m   [0m [91m                                      ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m726[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m726[0m       this.prisma.scheduledReportDelivery.findMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m741[0m:[93m28[0m - 
+[91merror[0m[90m TS18046: [0m'stale' is of type 'unknown'.
+
+[7m741[0m     for (const delivery of stale) {
+[7m   [0m [91m                           ~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m744[0m:[93m31[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m744[0m           ? await this.prisma.scheduledReportDeliveryAttempt.findFirst({
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m763[0m:[93m31[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m763[0m           ? await this.prisma.scheduledReportDelivery.updateMany({
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m772[0m:[93m31[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m772[0m           : await this.prisma.scheduledReportDelivery.updateMany({
+[7m   [0m [91m                              ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m786[0m:[93m29[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m786[0m           await this.prisma.scheduledReportDeliveryAttempt.updateMany({
+[7m   [0m [91m                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m820[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m820[0m       this.prisma.scheduledReportDelivery.updateMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m830[0m:[93m9[0m - 
+[91merror[0m[90m TS18046: [0m'result' is of type 'unknown'.
+
+[7m830[0m     if (result.count > 0) {
+[7m   [0m [91m        ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m832[0m:[93m77[0m - 
+[91merror[0m[90m TS18046: [0m'result' is of type 'unknown'.
+
+[7m832[0m         JSON.stringify({ event: 'scheduled_report_delivery.expired', count: result.count })
+[7m   [0m [91m                                                                            ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m835[0m:[93m12[0m - 
+[91merror[0m[90m TS18046: [0m'result' is of type 'unknown'.
+
+[7m835[0m     return result.count;
+[7m   [0m [91m           ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m849[0m:[93m19[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m849[0m       this.prisma.scheduledReportDelivery.findMany({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m870[0m:[93m28[0m - 
+[91merror[0m[90m TS18046: [0m'due' is of type 'unknown'.
+
+[7m870[0m     for (const delivery of due) {
+[7m   [0m [91m                           ~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m892[0m:[93m40[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m892[0m       const result = await this.prisma.scheduledReportDelivery.updateMany({
+[7m   [0m [91m                                       ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m912[0m:[93m25[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m912[0m       await this.prisma.scheduledReportDeliveryAttempt.create({
+[7m   [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m979[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m979[0m       this.prisma.scheduledReportRun.findFirst({
+[7m   [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1009[0m:[93m25[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m1009[0m     const allowed = run.schedule
+[7m    [0m [91m                        ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1010[0m:[93m28[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'resolveLedgerRecipients' does not exist on type 'ReportsService'.
+
+[7m1010[0m       ? await this.reports.resolveLedgerRecipients(
+[7m    [0m [91m                           ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1011[0m:[93m15[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m1011[0m           run.schedule.recipientEmails,
+[7m    [0m [91m              ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1012[0m:[93m15[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m1012[0m           run.schedule.recipientEmployeeIds,
+[7m    [0m [91m              ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1016[0m:[93m13[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'schedule' does not exist on type '{}'.
+
+[7m1016[0m     const { schedule, report, ...runFields } = run;
+[7m    [0m [91m            ~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1016[0m:[93m23[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'report' does not exist on type '{}'.
+
+[7m1016[0m     const { schedule, report, ...runFields } = run;
+[7m    [0m [91m                      ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1018[0m:[93m7[0m - 
+[91merror[0m[90m TS2740: [0mType '{}' is missing the following properties from type '{ id: string; companyId: 
+string; status: ScheduledReportRunStatus; deliveryMode: any; exportPath: string | null; exportFileName: string | null; 
+exportMimeType: string | null; exportSizeBytes: number | null; ... 4 more ...; consecutivePauses: number; }': id, 
+companyId, status, deliveryMode, and 9 more.
+
+[7m1018[0m       run: runFields,
+[7m    [0m [91m      ~~~[0m
+
+  [96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m51[0m:[93m3[0m
+    [7m51[0m   run: {
+    [7m  [0m [96m  ~~~[0m
+    The expected type comes from property 'run' which is declared here on type 'RunContext'
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1166[0m:[93m41[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m1166[0m       const renewed = await this.prisma.scheduledReportDelivery.updateMany({
+[7m    [0m [91m                                        ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1177[0m:[93m25[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m1177[0m       await this.prisma.scheduledReportDeliveryAttempt.updateMany({
+[7m    [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1211[0m:[93m43[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m1211[0m         const updated = await this.prisma.scheduledReportDelivery.updateMany({
+[7m    [0m [91m                                          ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1236[0m:[93m27[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m1236[0m         await this.prisma.scheduledReportDeliveryAttempt.updateMany({
+[7m    [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1259[0m:[93m29[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1259[0m           await this.prisma.scheduledReportRun.updateMany({
+[7m    [0m [91m                            ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1268[0m:[93m29[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1268[0m           await this.prisma.scheduledReportRun.updateMany({
+[7m    [0m [91m                            ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1318[0m:[93m21[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m1318[0m         this.prisma.scheduledReportDelivery.updateMany({
+[7m    [0m [91m                    ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1353[0m:[93m41[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m1353[0m       const updated = await this.prisma.scheduledReportDelivery.updateMany({
+[7m    [0m [91m                                        ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1373[0m:[93m25[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m1373[0m       await this.prisma.scheduledReportDeliveryAttempt.updateMany({
+[7m    [0m [91m                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1415[0m:[93m43[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m1415[0m         const updated = await this.prisma.scheduledReportDelivery.updateMany({
+[7m    [0m [91m                                          ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1437[0m:[93m27[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDeliveryAttempt' does not exist on type 'PrismaService'.
+
+[7m1437[0m         await this.prisma.scheduledReportDeliveryAttempt.updateMany({
+[7m    [0m [91m                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1477[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1477[0m       this.prisma.scheduledReportRun.findMany({
+[7m    [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1495[0m:[93m23[0m - 
+[91merror[0m[90m TS18046: [0m'candidates' is of type 'unknown'.
+
+[7m1495[0m     for (const run of candidates) {
+[7m    [0m [91m                      ~~~~~~~~~~[0m
+Found 422 error(s).
+
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1497[0m:[93m40[0m - 
+[91merror[0m[90m TS2339: [0mProperty 'scheduledReportDelivery' does not exist on type 'PrismaService'.
+
+[7m1497[0m         const rows = await this.prisma.scheduledReportDelivery.findMany({
+[7m    [0m [91m                                       ~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1501[0m:[93m23[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'row' implicitly has an 'any' type.
+
+[7m1501[0m         if (rows.some(row => (OPEN_DELIVERY_STATUSES as readonly string[]).includes(row.status)))
+[7m    [0m [91m                      ~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1504[0m:[93m23[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'row' implicitly has an 'any' type.
+
+[7m1504[0m           rows.filter(row => row.status === status).map(row => row.recipientEmail);
+[7m    [0m [91m                      ~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1504[0m:[93m57[0m - 
+[91merror[0m[90m TS7006: [0mParameter 'row' implicitly has an 'any' type.
+
+[7m1504[0m           rows.filter(row => row.status === status).map(row => row.recipientEmail);
+[7m    [0m [91m                                                        ~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1513[0m:[93m43[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1513[0m         const updated = await this.prisma.scheduledReportRun.updateMany({
+[7m    [0m [91m                                          ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1586[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1586[0m       this.prisma.scheduledReportRun.findMany({
+[7m    [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1600[0m:[93m23[0m - 
+[91merror[0m[90m TS18046: [0m'expiredExports' is of type 'unknown'.
+
+[7m1600[0m     for (const run of expiredExports) {
+[7m    [0m [91m                      ~~~~~~~~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1615[0m:[93m21[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1615[0m         this.prisma.scheduledReportRun.updateMany({
+[7m    [0m [91m                    ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1620[0m:[93m25[0m - 
+[91merror[0m[90m TS18046: [0m'marked' is of type 'unknown'.
+
+[7m1620[0m       exportsDeleted += marked.count;
+[7m    [0m [91m                        ~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1625[0m:[93m19[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1625[0m       this.prisma.scheduledReportRun.findMany({
+[7m    [0m [91m                  ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1638[0m:[93m23[0m - 
+[91merror[0m[90m TS18046: [0m'oldRuns' is of type 'unknown'.
+
+[7m1638[0m     for (const run of oldRuns) {
+[7m    [0m [91m                      ~~~~~~~[0m
+[96msrc/modules/reports/scheduled-delivery/scheduled-report-ledger.service.ts[0m:[93m1643[0m:[93m42[0m - 
+[91merror[0m[90m TS2551: [0mProperty 'scheduledReportRun' does not exist on type 'PrismaService'. Did you mean 
+'scheduledReport'?
+
+[7m1643[0m         const result = await this.prisma.scheduledReportRun.deleteMany({
+[7m    [0m [91m                                         ~~~~~~~~~~~~~~~~~~[0m
+
+  [96m../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/.prisma/client/index.d.ts[0m:[93m8172[
+0m:[93m7[0m
+    [7m8172[0m   get scheduledReport(): Prisma.ScheduledReportDelegate<ExtArgs>;
+    [7m    [0m [96m      ~~~~~~~~~~~~~~~[0m
+    'scheduledReport' is declared here.
+
+nest build exited with code 1
+ ELIFECYCLE  Command failed with exit code 1.

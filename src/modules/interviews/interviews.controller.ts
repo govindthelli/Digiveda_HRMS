@@ -10,6 +10,7 @@ import {
   FilterInterviewsDto,
   RescheduleInterviewDto,
   SelfScheduleInterviewDto,
+  SendInterviewTestEmailDto,
   SetTrainingStatusDto,
   SubmitFeedbackDto,
   UpdateInterviewDto,
@@ -34,12 +35,35 @@ export class InterviewsController {
     return this.interviewsService.create(dto, user);
   }
 
+  @Post('test-email')
+  @Roles(...INTERVIEW_ADMIN_ROLES)
+  @ApiOperation({
+    summary: 'Send a sample interview notification email (SMTP / template smoke test)',
+  })
+  sendTestEmail(@Body() dto: SendInterviewTestEmailDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.interviewsService.sendTestInterviewEmail(dto, user);
+  }
+
   @Get()
   @Roles(...INTERVIEW_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get interviews in the actor scope' })
   @ApiResponse({ status: 200, description: 'List of interviews returned successfully' })
   findAll(@Query() filters: FilterInterviewsDto, @CurrentUser() user: AuthenticatedUser) {
     return this.interviewsService.findAll(filters, user);
+  }
+
+  @Get('self-schedule/:token/availability')
+  @Public()
+  @ApiOperation({ summary: 'List open interview slots for a self-schedule token' })
+  getPublicSelfScheduleAvailability(@Param('token') token: string) {
+    return this.interviewsService.getPublicSelfScheduleAvailability(token);
+  }
+
+  @Get('self-schedule/:token')
+  @Public()
+  @ApiOperation({ summary: 'Validate a candidate self-schedule token' })
+  getPublicSelfSchedule(@Param('token') token: string) {
+    return this.interviewsService.getPublicSelfSchedule(token);
   }
 
   @Get(':id')

@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   ClearanceDepartment,
   ClearanceStatus,
@@ -254,6 +254,112 @@ describe('ExitClearancesService', () => {
       })
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.exitClearanceItem.update).not.toHaveBeenCalled();
+  });
+
+  // offboarding-security-fixes task 4.5 (Q2, Requirements 2.10, 3.10).
+  // Oracle written here from bugfix.md Q2, not imported from production code.
+  describe('department authorization for department-scoped roles (Q2)', () => {
+    const ALL_DEPARTMENTS = [
+      ClearanceDepartment.HR,
+      ClearanceDepartment.IT,
+      ClearanceDepartment.FINANCE,
+      ClearanceDepartment.ADMIN,
+      ClearanceDepartment.MANAGER,
+    ];
+    const OWN_DEPARTMENT: Record<string, ClearanceDepartment> = {
+      FINANCE_ADMIN: ClearanceDepartment.FINANCE,
+      MANAGER: ClearanceDepartment.MANAGER,
+    };
+    const cases = Object.keys(OWN_DEPARTMENT).flatMap((roleCode) =>
+      ALL_DEPARTMENTS.map((department) => ({
+        roleCode,
+        department,
+        allowed: OWN_DEPARTMENT[roleCode] === department,
+      }))
+    );
+
+    const mockClearance = (department: ClearanceDepartment) => {
+      prisma.exitClearance.findUnique.mockResolvedValue({
+        id: 'clearance-1',
+        department,
+        status: ClearanceStatus.PENDING,
+        resignation: { employee: { companyId: 'company-1' } },
+      });
+      prisma.exitClearance.update.mockResolvedValue({
+        id: 'clearance-1',
+        department,
+        status: ClearanceStatus.CLEARED,
+      });
+    };
+
+    it.each(cases)(
+      'updateStatus: $roleCode on $department clearance -> allowed=$allowed',
+      async ({ roleCode, department, allowed }) => {
+        mockClearance(department);
+
+        const call = service.updateStatus(
+          'clearance-1',
+          { status: ClearanceStatus.CLEARED },
+          'user-1',
+          'company-1',
+          roleCode
+        );
+
+        if (allowed) {
+          await expect(call).resolves.toEqual(
+            expect.objectContaining({ id: 'clearance-1', status: ClearanceStatus.CLEARED })
+          );
+          expect(prisma.exitClearance.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: { id: 'clearance-1' },
+              data: expect.objectContaining({
+                status: ClearanceStatus.CLEARED,
+                clearedById: 'user-1',
+              }),
+            })
+          );
+        } else {
+          await expect(call).rejects.toBeInstanceOf(ForbiddenException);
+          await expect(call).rejects.toThrow(
+            `You are not authorized to action ${department} clearances`
+          );
+          expect(prisma.exitClearance.update).not.toHaveBeenCalled();
+        }
+      }
+    );
+
+    it.each([' finance_admin ', 'Finance_Admin'])(
+      'normalizes the role code %p before matching the FINANCE department',
+      async (roleCode) => {
+        mockClearance(ClearanceDepartment.FINANCE);
+
+        await expect(
+          service.updateStatus(
+            'clearance-1',
+            { status: ClearanceStatus.CLEARED },
+            'user-1',
+            'company-1',
+            roleCode
+          )
+        ).resolves.toEqual(expect.objectContaining({ id: 'clearance-1' }));
+      }
+    );
+
+    it.each(cases)(
+      'getPendingClearancesForDepartment: $roleCode on $department queue -> allowed=$allowed',
+      async ({ roleCode, department, allowed }) => {
+        prisma.exitClearance.findMany.mockResolvedValue([]);
+
+        const call = service.getPendingClearancesForDepartment(department, 'company-1', roleCode);
+
+        if (allowed) {
+          await expect(call).resolves.toEqual([]);
+        } else {
+          await expect(call).rejects.toBeInstanceOf(ForbiddenException);
+          expect(prisma.exitClearance.findMany).not.toHaveBeenCalled();
+        }
+      }
+    );
   });
 
   it('blocks updating an item on a cross-tenant clearance', async () => {

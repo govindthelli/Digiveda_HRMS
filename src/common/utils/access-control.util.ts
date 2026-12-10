@@ -16,6 +16,7 @@ const CONTROLLER_PATH_ALIASES: Record<string, string> = {
   files: 'file-upload',
   'helpdesk/services': 'service-catalog',
   payslips: 'payroll',
+  'job-portals': 'recruitment',
   salary: 'salary-structures',
   'scim/v2': 'scim',
   tax: 'tax-declarations',

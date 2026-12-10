@@ -11,6 +11,9 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AttendanceService } from './attendance.service';
+import { AttendanceWorkspaceService } from './attendance-workspace.service';
+import { AttendanceSetupService } from './attendance-setup.service';
+import { AttendanceSchemeService } from './attendance-scheme.service';
 import {
   CheckInDto,
   CheckOutDto,
@@ -21,6 +24,8 @@ import {
   ExportReportDto,
   AutoCheckoutDto,
 } from './dto';
+import { PunchCorrectionDto } from './dto/punch-correction.dto';
+import { KioskPunchDto } from './dto/kiosk-punch.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -33,7 +38,20 @@ const PRIVILEGED_ATTENDANCE_ROLES = new Set(['MANAGER', 'HR_ADMIN', 'HR_MANAGER'
 @ApiBearerAuth()
 @Controller('attendance')
 export class AttendanceController {
-  constructor(private readonly attendanceService: AttendanceService) {}
+  constructor(
+    private readonly attendanceService: AttendanceService,
+    private readonly attendanceSetupService: AttendanceSetupService,
+    private readonly workspace: AttendanceWorkspaceService,
+    private readonly schemes: AttendanceSchemeService
+  ) {}
+
+  @Post('kiosk/punch')
+  @UseGuards(RolesGuard)
+  @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Punch an employee code on a registered tablet' })
+  kioskPunch(@Body() dto: KioskPunchDto) {
+    return this.attendanceService.punchFromKiosk(dto);
+  }
 
   @Post('check-in')
   @UseGuards(RolesGuard)
@@ -41,9 +59,18 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Check-in for the authenticated employee or an authorized reportee' })
   async checkIn(@CurrentUser() user: AuthenticatedUser, @Body() checkInDto: CheckInDto) {
     const employeeId = await this.resolveAttendanceSubject(user, checkInDto.employeeId);
+    const companyId = String(user.employee?.companyId || user.companyId || '');
+    const decision = await this.schemes.assertPunchAllowed({
+      companyId,
+      employeeId,
+      method: checkInDto.method,
+      swipeMethod: checkInDto.swipeMethod,
+      photo: checkInDto.photo,
+    });
     return this.attendanceService.checkIn({
       ...checkInDto,
       employeeId,
+      method: decision.storedMethod,
     });
   }
 
@@ -53,9 +80,18 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Check-out for the authenticated employee or an authorized reportee' })
   async checkOut(@CurrentUser() user: AuthenticatedUser, @Body() checkOutDto: CheckOutDto) {
     const employeeId = await this.resolveAttendanceSubject(user, checkOutDto.employeeId);
+    const companyId = String(user.employee?.companyId || user.companyId || '');
+    const decision = await this.schemes.assertPunchAllowed({
+      companyId,
+      employeeId,
+      method: checkOutDto.method,
+      swipeMethod: checkOutDto.swipeMethod,
+      photo: checkOutDto.photo,
+    });
     return this.attendanceService.checkOut({
       ...checkOutDto,
       employeeId,
+      method: decision.storedMethod,
     });
   }
 
@@ -138,6 +174,20 @@ export class AttendanceController {
     return this.attendanceService.getMonthlySummary(scopedEmployeeId, query.year, query.month);
   }
 
+  @Get('setup-status')
+  @UseGuards(RolesGuard)
+  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Attendance configuration health for the current company' })
+  getSetupStatus(@CurrentUser() user: AuthenticatedUser) {
+    const companyId =
+      resolveTenantScopeCompanyId(user) ||
+      String(user?.companyId || user?.employee?.companyId || '').trim();
+    if (!companyId) {
+      throw new BadRequestException('Company context is required');
+    }
+    return this.attendanceSetupService.getSetupHealth(companyId);
+  }
+
   @Get('report')
   @UseGuards(RolesGuard)
   @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
@@ -150,6 +200,22 @@ export class AttendanceController {
   ) {
     this.assertCompanyScope(user, companyId);
     return this.attendanceService.getReport(companyId, this.parseRequiredDate(date), departmentId);
+  }
+
+  @Get('team-day')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Attendance for a manager team, or the company for HR, on one date' })
+  getTeamDay(@CurrentUser() user: AuthenticatedUser, @Query('date') date: string) {
+    return this.workspace.getTeamDay(user, this.parseRequiredDate(date));
+  }
+
+  @Post('punch-correction')
+  @UseGuards(RolesGuard)
+  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Correct a punch. The reason is stored on the audit log.' })
+  correctPunch(@CurrentUser() user: AuthenticatedUser, @Body() body: PunchCorrectionDto) {
+    return this.workspace.correctPunch(user, body);
   }
 
   @Post('verify-location')

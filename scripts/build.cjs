@@ -6,6 +6,8 @@ const projectRoot = path.resolve(__dirname, '..');
 const distDir = path.join(projectRoot, 'dist');
 const emailTemplatesSourceDir = path.join(projectRoot, 'src', 'modules', 'email', 'templates');
 const emailTemplatesDistDir = path.join(distDir, 'modules', 'email', 'templates');
+const jobPostingFontsSourceDir = path.join(projectRoot, 'src', 'modules', 'job-postings', 'fonts');
+const jobPostingFontsDistDir = path.join(distDir, 'modules', 'job-postings', 'fonts');
 
 async function sleep(ms) {
   await new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,16 +63,21 @@ async function copyDir(sourceDir, targetDir) {
   }
 }
 
-async function copyBuildAssets() {
+async function copyOptionalDir(sourceDir, targetDir, label) {
   try {
-    await copyDir(emailTemplatesSourceDir, emailTemplatesDistDir);
+    await copyDir(sourceDir, targetDir);
   } catch (error) {
     if (error && error.code === 'ENOENT') {
-      console.warn('Warning: email template assets were not found to copy into dist');
+      console.warn(`Warning: ${label} were not found to copy into dist`);
       return;
     }
     throw error;
   }
+}
+
+async function copyBuildAssets() {
+  await copyOptionalDir(emailTemplatesSourceDir, emailTemplatesDistDir, 'email template assets');
+  await copyOptionalDir(jobPostingFontsSourceDir, jobPostingFontsDistDir, 'job posting font files');
 }
 
 async function runBuild() {

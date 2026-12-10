@@ -5,6 +5,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-request
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { resolveTenantScopeCompanyId } from '../../common/utils/tenant-scope.util';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { PerformanceReviewsService } from './performance-reviews.service';
 import {
   AddReviewEvidenceAttachmentDto,
@@ -15,6 +16,7 @@ import {
   FinalizeReviewDto,
   CalibrateReviewDto,
   ReviewAssessmentDto,
+  PublishReviewCycleDto,
 } from './dto';
 import { ReviewStatus } from '@prisma/client';
 
@@ -26,7 +28,7 @@ const PERFORMANCE_REVIEW_ADMIN_ROLES = [
 ] as const;
 const PERFORMANCE_REVIEW_ACCESS_ROLES = ['EMPLOYEE', ...PERFORMANCE_REVIEW_ADMIN_ROLES] as const;
 // HR roles allowed to finalize/calibrate any review (managers are limited to their own).
-const PERFORMANCE_REVIEW_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN'];
+const PERFORMANCE_REVIEW_HR_ADMIN_ROLES = ['HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN', 'ADMIN'];
 
 @ApiTags('Performance Reviews')
 @ApiBearerAuth('JWT-auth')
@@ -56,7 +58,7 @@ export class PerformanceReviewsController {
     ]
       .filter(Boolean)
       .map(role => String(role).trim().toUpperCase());
-    return roleCodes.some(code => PERFORMANCE_REVIEW_HR_ADMIN_ROLES.includes(code));
+    return Boolean(user?.isSuperAdmin) || roleCodes.some(code => PERFORMANCE_REVIEW_HR_ADMIN_ROLES.includes(code));
   }
 
   @Get('form-templates')
@@ -114,6 +116,7 @@ export class PerformanceReviewsController {
   }
 
   @Post('cycles/:id/initiate')
+  @RequirePermission('performance.review.assign')
   @ApiOperation({ summary: 'Initiate reviews for employees in a cycle' })
   @ApiResponse({ status: 201, description: 'Reviews initiated successfully' })
   @ApiResponse({ status: 404, description: 'Review cycle not found' })
@@ -125,8 +128,31 @@ export class PerformanceReviewsController {
     return this.reviewsService.initiateReviews(
       id,
       employeeIds,
-      resolveTenantScopeCompanyId(user ?? undefined)
+      resolveTenantScopeCompanyId(user ?? undefined),
+      user
     );
+  }
+
+  @Post('cycles/:id/activate')
+  @RequirePermission('performance.review.assign')
+  @ApiOperation({ summary: 'Activate a review cycle' })
+  activateCycle(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.reviewsService.activateCycle(id, resolveTenantScopeCompanyId(user ?? undefined));
+  }
+
+  @Patch('cycles/:id/publish')
+  @RequirePermission('performance.review.assign')
+  @ApiOperation({ summary: 'Publish review results' })
+  publishCycle(
+    @Param('id') id: string,
+    @Body() dto: PublishReviewCycleDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.reviewsService.publishCycle(id, dto, resolveTenantScopeCompanyId(user ?? undefined), {
+      isHr: this.viewerIsHrAdmin(user),
+      userId: user?.id,
+      employeeId: user?.employee?.id,
+    });
   }
 
   @Patch('cycles/:id/close')
@@ -188,21 +214,34 @@ export class PerformanceReviewsController {
   }
 
   @Get(':id')
+  @Roles(...PERFORMANCE_REVIEW_ACCESS_ROLES)
   @ApiOperation({ summary: 'Get a performance review by ID' })
   @ApiResponse({ status: 200, description: 'Review retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Review not found' })
   findReview(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.reviewsService.findReview(id, resolveTenantScopeCompanyId(user ?? undefined));
+    return this.reviewsService.findReview(id, resolveTenantScopeCompanyId(user ?? undefined), {
+      employeeId: user?.employee?.id,
+      isHrAdmin: this.viewerIsHrAdmin(user),
+    });
   }
 
   @Get(':id/evidence-attachments')
+  @Roles(...PERFORMANCE_REVIEW_ACCESS_ROLES)
   @ApiOperation({ summary: 'List evidence attachments for a performance review' })
   @ApiResponse({ status: 200, description: 'Evidence attachments retrieved successfully' })
   getEvidenceAttachments(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.reviewsService.getEvidenceAttachments(id, resolveTenantScopeCompanyId(user ?? undefined));
+    return this.reviewsService.getEvidenceAttachments(
+      id,
+      resolveTenantScopeCompanyId(user ?? undefined),
+      {
+        employeeId: user?.employee?.id,
+        isHrAdmin: this.viewerIsHrAdmin(user),
+      }
+    );
   }
 
   @Post(':id/evidence-attachments')
+  @Roles(...PERFORMANCE_REVIEW_ACCESS_ROLES)
   @ApiOperation({ summary: 'Attach evidence metadata to a performance review' })
   @ApiResponse({ status: 201, description: 'Evidence attachment created successfully' })
   addEvidenceAttachment(
@@ -216,7 +255,11 @@ export class PerformanceReviewsController {
       id,
       resolvedUploadedById || uploadedById,
       dto,
-      resolveTenantScopeCompanyId(user ?? undefined)
+      resolveTenantScopeCompanyId(user ?? undefined),
+      {
+        employeeId: user?.employee?.id,
+        isHrAdmin: this.viewerIsHrAdmin(user),
+      }
     );
   }
 
@@ -230,7 +273,9 @@ export class PerformanceReviewsController {
     @Body() dto: SubmitSelfAssessmentDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.reviewsService.submitSelfAssessment(id, dto, user?.employee?.id);
+    return this.reviewsService.submitSelfAssessment(id, dto, user?.employee?.id, {
+      isHr: this.viewerIsHrAdmin(user),
+    });
   }
 
   @Post(':id/manager-assessment')
@@ -242,7 +287,9 @@ export class PerformanceReviewsController {
     @Body() dto: SubmitManagerAssessmentDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.reviewsService.submitManagerAssessment(id, dto, user?.employee?.id);
+    return this.reviewsService.submitManagerAssessment(id, dto, user?.employee?.id, {
+      isHr: this.viewerIsHrAdmin(user),
+    });
   }
 
   @Post(':id/peer-review')

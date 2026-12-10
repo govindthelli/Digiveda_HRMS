@@ -6,7 +6,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   // Runtime connection — MUST be the least-privilege, NOSUPERUSER/NOBYPASSRLS
   // application role (hrms_app) so Row-Level Security tenant isolation is enforced.
   url       = env("DATABASE_URL")
@@ -21,9 +21,19 @@ datasource db {
 // AUTHENTICATION & AUTHORIZATION
 // ============================================
 
+enum AccessScope {
+  OWN
+  TEAM
+  DEPARTMENT
+  LOCATION
+  COMPANY
+}
+
 model User {
   id                     String    @id @default(uuid())
   email                  String
+  /// Local login name for accounts that are not an employee mailbox (for example SUPER_ADMIN).
+  username               String?   @unique
   password               String
   passwordChangedAt      DateTime?
   passwordResetTokenHash String?
@@ -50,12 +60,17 @@ model User {
   role     Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
   employee Employee?
 
-  refreshTokens        RefreshToken[]
-  mobilePushTokens     MobilePushToken[]
-  mobileDeviceBindings MobileDeviceBinding[]
-  mfaChallenges        AuthMfaChallenge[]
-  auditLogs            AuditLog[]
-  scimGroupMemberships ScimGroupMember[]
+  refreshTokens           RefreshToken[]
+  mobilePushTokens        MobilePushToken[]
+  mobileDeviceBindings    MobileDeviceBinding[]
+  mfaChallenges           AuthMfaChallenge[]
+  auditLogs               AuditLog[]
+  scimGroupMemberships    ScimGroupMember[]
+  roleAssignments         UserRoleAssignment[]
+  grantedDelegations      RoleDelegation[]         @relation("DelegationGrantor")
+  receivedDelegations     RoleDelegation[]         @relation("DelegationGrantee")
+  inboxNotifications      InboxNotification[]
+  notificationPreferences NotificationPreference[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -116,12 +131,16 @@ model Role {
   description String?
   isSystem    Boolean  @default(false) // System roles cannot be deleted
   isActive    Boolean  @default(true)
+  /// 1 is the highest privilege. Used for "level >= required" checks.
+  level       Int      @default(100)
   companyId   String?
   company     Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   // Relations
-  users       User[]
-  permissions RolePermission[]
+  users           User[]
+  permissions     RolePermission[]
+  roleAssignments UserRoleAssignment[]
+  delegations     RoleDelegation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -133,27 +152,33 @@ model Role {
 }
 
 model Permission {
-  id          String  @id @default(uuid())
-  name        String  @unique
-  code        String  @unique
-  module      String // e.g., 'employees', 'departments'
-  action      String // e.g., 'create', 'read', 'update', 'delete'
-  description String?
+  id           String      @id @default(uuid())
+  name         String      @unique
+  code         String      @unique
+  module       String // e.g., 'employees', 'departments'
+  action       String // e.g., 'create', 'read', 'update', 'delete'
+  description  String?
+  resource     String?
+  canonicalKey String?     @unique
+  defaultScope AccessScope @default(COMPANY)
 
   // Relations
-  roles RolePermission[]
+  roles       RolePermission[]
+  delegations RoleDelegation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([module])
   @@index([module, action])
+  @@index([canonicalKey])
   @@map("permissions")
 }
 
 model RolePermission {
   roleId       String
   permissionId String
+  scope        AccessScope @default(COMPANY)
 
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
@@ -164,6 +189,64 @@ model RolePermission {
   @@id([roleId, permissionId])
   @@index([permissionId])
   @@map("role_permissions")
+}
+
+model UserRoleAssignment {
+  id String @id @default(uuid())
+
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId    String
+  role      Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  startsAt     DateTime  @default(now())
+  endsAt       DateTime?
+  isActive     Boolean   @default(true)
+  assignedById String?
+  reason       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isActive])
+  @@index([roleId])
+  @@index([companyId])
+  @@index([endsAt])
+  @@map("user_role_assignments")
+}
+
+model RoleDelegation {
+  id String @id @default(uuid())
+
+  grantorUserId String
+  grantor       User   @relation("DelegationGrantor", fields: [grantorUserId], references: [id], onDelete: Cascade)
+  granteeUserId String
+  grantee       User   @relation("DelegationGrantee", fields: [granteeUserId], references: [id], onDelete: Cascade)
+
+  roleId       String?
+  role         Role?       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String?
+  permission   Permission? @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  startsAt DateTime
+  endsAt   DateTime
+  isActive Boolean  @default(true)
+  reason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([granteeUserId, isActive, endsAt])
+  @@index([grantorUserId])
+  @@index([companyId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_delegations")
 }
 
 model AuthMfaChallenge {
@@ -308,13 +391,20 @@ model Company {
   // Relations
   departments                     Department[]
   designations                    Designation[]
-  candidates                      Candidate[]                    @relation("CompanyCandidates")
-  reviewCycles                    ReviewCycle[]                  @relation("CompanyReviewCycles")
-  performanceReviews              PerformanceReview[]            @relation("CompanyPerformanceReviews")
+  candidates                      Candidate[]                      @relation("CompanyCandidates")
+  reviewCycles                    ReviewCycle[]                    @relation("CompanyReviewCycles")
+  performanceReviews              PerformanceReview[]              @relation("CompanyPerformanceReviews")
   grades                          Grade[]
   locations                       Location[]
   roles                           Role[]
   users                           User[]
+  userRoleAssignments             UserRoleAssignment[]
+  roleDelegations                 RoleDelegation[]
+  inboxNotifications              InboxNotification[]
+  notificationTemplates           NotificationTemplate[]
+  notificationPreferences         NotificationPreference[]
+  notificationOutbox              NotificationOutbox[]
+  notificationDeliveries          NotificationDelivery[]
   divisions                       Division[]
   employees                       Employee[]
   auditLogs                       AuditLog[]
@@ -344,14 +434,25 @@ model Company {
 
   // Phase 2: Time & Attendance
   shifts                    Shift[]
+  shiftDayOverrides         ShiftDayOverride[]
   clientLocations           ClientLocation[]
   attendancePolicies        AttendancePolicy[]
   attendanceAlerts          AttendanceAlert[]
   biometricDevices          BiometricDevice[]
   attendanceExportTemplates AttendanceExportTemplate[]
+  featureEntitlements       CompanyFeatureEntitlement[]
+  attendanceSchemes         AttendanceScheme[]
+  attendanceMonthLocks      AttendanceMonthLock[]
+  payrollLopInputs          PayrollLopInput[]
+  trackingSessions          TrackingSession[]
+  trackingConsents          TrackingConsent[]
+  attendanceKiosks          AttendanceKiosk[]
 
   // Phase 2: Leave & Absence Management
   leaveTypes                LeaveType[]
+  leaveSchemes              LeaveScheme[]
+  leaveSchemeAssignments    LeaveSchemeAssignment[]
+  leaveYearLocks            LeaveYearLock[]
   holidays                  Holiday[]
   locationHolidays          LocationHoliday[]
   gradeLeaveEntitlements    GradeLeaveEntitlement[]
@@ -361,10 +462,11 @@ model Company {
   positionApprovalSteps     PositionApprovalStep[]
 
   // Phase 4: Payroll & Compensation
-  salaryComponents SalaryComponent[]
-  salaryStructures SalaryStructure[]
-  payrollRuns      PayrollRun[]
-  payslipTemplates PayslipTemplate[]
+  salaryComponents    SalaryComponent[]
+  salaryStructures    SalaryStructure[]
+  payrollRuns         PayrollRun[]
+  payrollApprovalLogs PayrollApprovalLog[]
+  payslipTemplates    PayslipTemplate[]
 
   // Phase 5: Recruitment & ATS
   jobRequisitions                      JobRequisition[]
@@ -372,39 +474,49 @@ model Company {
   internalComplianceAudits             InternalComplianceAudit[]
 
   // Phase 11: Analytics & AI
-  savedReports         SavedReport[]
-  customDashboards     CustomDashboard[]
-  attritionPredictions AttritionPrediction[]
-  workforceForecasts   WorkforceForecast[]
-  chatbotConversations ChatbotConversation[]
-  liveChatAgents       LiveChatAgent[]
-  recommendations      Recommendation[]
-  analyticsSnapshots   AnalyticsSnapshot[]
+  savedReports                    SavedReport[]
+  scheduledReportRuns             ScheduledReportRun[]
+  scheduledReportDeliveries       ScheduledReportDelivery[]
+  scheduledReportDeliveryAttempts ScheduledReportDeliveryAttempt[]
+  customDashboards                CustomDashboard[]
+  attritionPredictions            AttritionPrediction[]
+  workforceForecasts              WorkforceForecast[]
+  chatbotConversations            ChatbotConversation[]
+  liveChatAgents                  LiveChatAgent[]
+  recommendations                 Recommendation[]
+  analyticsSnapshots              AnalyticsSnapshot[]
 
   // Phase 12: Enterprise
-  parentCompanyId    String?
-  parentCompany      Company?            @relation("CompanyHierarchy", fields: [parentCompanyId], references: [id])
-  childCompanies     Company[]           @relation("CompanyHierarchy")
-  integrationConfigs IntegrationConfig[]
-  webhookEndpoints   WebhookEndpoint[]
-  apiKeys            ApiKey[]
-  entityTransfers    EntityTransfer[]    @relation("TransferFromCompany")
-  entityTransfersTo  EntityTransfer[]    @relation("TransferToCompany")
-  statutoryRates     StatutoryRate[]
-  calendarFeedTokens CalendarFeedToken[]
+  parentCompanyId        String?
+  parentCompany          Company?                @relation("CompanyHierarchy", fields: [parentCompanyId], references: [id])
+  childCompanies         Company[]               @relation("CompanyHierarchy")
+  integrationConfigs     IntegrationConfig[]
+  calendarConnections    CalendarConnection[]
+  interviewCalendarSyncs InterviewCalendarSync[]
+  calendarSyncJobs       CalendarSyncJob[]
+  calendarOAuthStates    CalendarOAuthState[]
+  jobPortalPostings      JobPortalPosting[]
+  jobPortalPostingEvents JobPortalPostingEvent[]
+  jobPortalFeedToken     JobPortalFeedToken?
+  webhookEndpoints       WebhookEndpoint[]
+  apiKeys                ApiKey[]
+  entityTransfers        EntityTransfer[]        @relation("TransferFromCompany")
+  entityTransfersTo      EntityTransfer[]        @relation("TransferToCompany")
+  statutoryRates         StatutoryRate[]
+  calendarFeedTokens     CalendarFeedToken[]
 
   // F226: confidential performance/feedback models brought under DB-level tenant
   // scoping (backfilled, nullable companyId; auto-scoped by the Prisma tenant
   // middleware + Postgres RLS).
-  goals                       Goal[]                        @relation("CompanyGoals")
-  feedback                    Feedback[]                    @relation("CompanyFeedback")
-  oneOnOneMeetings            OneOnOneMeeting[]             @relation("CompanyOneOnOneMeetings")
-  pips                        PIP[]                         @relation("CompanyPips")
-  threeSixtyFeedbackCycles    ThreeSixtyFeedbackCycle[]     @relation("CompanyThreeSixtyFeedbackCycles")
-  threeSixtyFeedbackRequests  ThreeSixtyFeedbackRequest[]   @relation("CompanyThreeSixtyFeedbackRequests")
-  threeSixtyFeedbackResponses ThreeSixtyFeedbackResponse[]  @relation("CompanyThreeSixtyFeedbackResponses")
-  talentMatrixEntries         TalentMatrixEntry[]           @relation("CompanyTalentMatrixEntries")
-  talentCalibrationSessions   TalentCalibrationSession[]    @relation("CompanyTalentCalibrationSessions")
+  goals                       Goal[]                       @relation("CompanyGoals")
+  feedback                    Feedback[]                   @relation("CompanyFeedback")
+  oneOnOneMeetings            OneOnOneMeeting[]            @relation("CompanyOneOnOneMeetings")
+  pips                        PIP[]                        @relation("CompanyPips")
+  threeSixtyFeedbackCycles    ThreeSixtyFeedbackCycle[]    @relation("CompanyThreeSixtyFeedbackCycles")
+  threeSixtyFeedbackRequests  ThreeSixtyFeedbackRequest[]  @relation("CompanyThreeSixtyFeedbackRequests")
+  threeSixtyFeedbackResponses ThreeSixtyFeedbackResponse[] @relation("CompanyThreeSixtyFeedbackResponses")
+  talentMatrixEntries         TalentMatrixEntry[]          @relation("CompanyTalentMatrixEntries")
+  talentCalibrationSessions   TalentCalibrationSession[]   @relation("CompanyTalentCalibrationSessions")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -444,7 +556,8 @@ model Department {
   isActive Boolean @default(true)
 
   // Relations
-  employees Employee[]
+  employees              Employee[]
+  leaveSchemeAssignments LeaveSchemeAssignment[]
 
   // Phase 5: Recruitment
   jobRequisitions JobRequisition[]
@@ -468,7 +581,6 @@ model Department {
   @@index([companyId, deletedAt])
   @@map("departments")
 }
-
 
 model Designation {
   id          String  @id @default(uuid())
@@ -533,6 +645,7 @@ model Grade {
   designations            Designation[]
   employees               Employee[]
   leaveEntitlementRules   GradeLeaveEntitlement[]
+  leaveSchemeAssignments  LeaveSchemeAssignment[]
   approvalLimitRules      GradeApprovalLimit[]
   benefitEligibilityRules GradeBenefitEligibility[]
   careerProgressionFrom   CareerProgressionPath[]   @relation("CareerProgressionFromGrade")
@@ -690,6 +803,7 @@ model Location {
   latitude           Decimal? @db.Decimal(10, 8)
   longitude          Decimal? @db.Decimal(11, 8)
   radiusMeters       Int      @default(100) // Geo-fence radius
+  geoFenceEnabled    Boolean  @default(true) // explicit off is the only silent skip
   polygonGeoJson     Json? // Polygon coordinates for advanced geofencing
   floorZones         Json? // [{name, center:{lat,lng}, radiusMeters}]
   locationGroup      String?
@@ -783,9 +897,6 @@ model Division {
   @@index([companyId, deletedAt])
   @@map("divisions")
 }
-
-
-
 
 enum OrganizationUnitType {
   DEPARTMENT
@@ -1192,8 +1303,8 @@ model Employee {
   profileVerificationNotes  String?
 
   // ---- EMPLOYMENT INFORMATION ----
-  employmentType    EmploymentType   @default(FULL_TIME)
-  employmentStatus  EmploymentStatus @default(PROBATION)
+  employmentType    EmploymentType    @default(FULL_TIME)
+  employmentStatus  EmploymentStatus  @default(PROBATION)
   subDepartment     String?
   businessUnit      String?
   businessUnitId    String?
@@ -1308,7 +1419,14 @@ model Employee {
 
   // Phase 2: Time & Attendance relations
   shifts                            EmployeeShift[]
+  shiftDayOverrides                 ShiftDayOverride[]
   attendances                       Attendance[]
+  deviceBindings                    EmployeeDeviceBinding[]
+  attendanceDeviceUnlockedAt        DateTime?
+  trackingSessions                  TrackingSession[]
+  trackingConsents                  TrackingConsent[]
+  onDutyRequests                    OnDutyRequest[]
+  payrollLopInputs                  PayrollLopInput[]
   wfhLocationVerificationChallenges WfhLocationVerificationChallenge[]
   wfhActivitySamples                WfhActivitySample[]
   lateRequests                      LateArrivalRequest[]
@@ -1338,6 +1456,8 @@ model Employee {
   leaveRequestsCovering       LeaveRequest[]             @relation("LeaveCovering")
   leaveRequestsRaisedOnBehalf LeaveRequest[]             @relation("LeaveRequestedBy")
   leaveBalances               LeaveBalance[]
+  leaveSchemeAssignments      LeaveSchemeAssignment[]
+  leaveYearLocks              LeaveYearLock[]            @relation("LeaveYearLockActor")
   leaveApprovalSteps          LeaveApprovalStep[]        @relation("LeaveApprovalApprover")
   leaveApprovalDelegations    LeaveApprovalStep[]        @relation("LeaveApprovalDelegatedFrom")
   leaveEncashments            LeaveEncashment[]
@@ -1361,7 +1481,9 @@ model Employee {
   requisitionsRequested         JobRequisition[]       @relation("RequisitionRequester")
   requisitionsApproved          JobRequisition[]       @relation("RequisitionApprover")
   interviewsConducted           Interview[]            @relation("InterviewInterviewer")
+  calendarConnections           CalendarConnection[]
   offersApproved                Offer[]                @relation("OfferApprover")
+  hiredFromOffer                Offer?                 @relation("OfferHiredEmployee")
   referralsMade                 EmployeeReferral[]     @relation("ReferralReferrer")
   candidateSavedSearches        CandidateSavedSearch[]
   candidateAssessmentsEvaluated CandidateAssessment[]  @relation("CandidateAssessmentEvaluator")
@@ -1376,6 +1498,7 @@ model Employee {
 
   // Phase 7: Performance Management relations
   goals               Goal[]
+  goalsVerified       Goal[]              @relation("GoalCompletionVerifier")
   oneOnOneMeetings    OneOnOneMeeting[]
   performanceReviews  PerformanceReview[]
   pips                PIP[]
@@ -1937,7 +2060,8 @@ model Shift {
   rotationPattern  Json?
 
   // Working hours
-  minimumWorkingHours Decimal @default(8) @db.Decimal(4, 2)
+  minimumWorkingHours Decimal  @default(8) @db.Decimal(4, 2)
+  halfDayMinimumHours Decimal? @db.Decimal(4, 2)
 
   // Overtime
   isOvertimeEligible     Boolean @default(true)
@@ -1959,6 +2083,7 @@ model Shift {
 
   // Relations
   employeeShifts   EmployeeShift[]
+  dayOverrides     ShiftDayOverride[]
   attendances      Attendance[]
   swapRequestsFrom ShiftSwapRequest[] @relation("ShiftSwapFromShift")
   swapRequestsTo   ShiftSwapRequest[] @relation("ShiftSwapToShift")
@@ -2005,6 +2130,32 @@ model EmployeeShift {
   @@map("employee_shifts")
 }
 
+model ShiftDayOverride {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  date DateTime @db.Date
+
+  shiftId String?
+  shift   Shift?  @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  weeklyOff           Boolean   @default(false)
+  reason              String?
+  createdByEmployeeId String?
+  deletedAt           DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([companyId, date])
+  @@map("shift_day_overrides")
+}
+
 // --- ATTENDANCE ---
 
 enum AttendanceStatus {
@@ -2016,6 +2167,8 @@ enum AttendanceStatus {
   WEEKEND
   WFH
   CLIENT_VISIT
+  ON_DUTY
+  MISSING_PUNCH
 }
 
 enum CheckInMethod {
@@ -2025,6 +2178,7 @@ enum CheckInMethod {
   MANUAL
   NFC
   WIFI
+  GEOMARK
 }
 
 model Attendance {
@@ -2095,10 +2249,15 @@ model Attendance {
   regularizationId String?
 
   // Anti-fraud flags
-  isMockLocation Boolean @default(false)
-  isVpnDetected  Boolean @default(false)
+  isMockLocation         Boolean   @default(false)
+  isVpnDetected          Boolean   @default(false)
+  reverseGeocodedAddress String?
+  spoofFlags             Json?
+  clientClockAt          DateTime?
 
   remarks String?
+
+  selfieReview AttendanceSelfieReview?
 
   deletedAt DateTime?
   createdAt DateTime  @default(now())
@@ -2122,6 +2281,199 @@ model Attendance {
   @@index([employeeId, deletedAt])
   @@index([date, isRegularized])
   @@map("attendances")
+}
+
+model CompanyFeatureEntitlement {
+  id              String   @id @default(uuid())
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  featureKey      String
+  enabled         Boolean  @default(false)
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, featureKey])
+  @@index([companyId])
+  @@map("company_feature_entitlements")
+}
+
+model AttendanceScheme {
+  id             String    @id @default(uuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name           String
+  isActive       Boolean   @default(true)
+  webSignIn      Boolean   @default(true)
+  manualMobile   Boolean   @default(false)
+  geofence       Boolean   @default(true)
+  geoMark        Boolean   @default(false)
+  selfie         Boolean   @default(false)
+  gpsTracking    Boolean   @default(false)
+  employeeFilter Json?
+  effectiveFrom  DateTime? @db.Date
+  effectiveTo    DateTime? @db.Date
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([companyId, isActive])
+  @@map("attendance_schemes")
+}
+
+model AttendanceMonthLock {
+  id                 String    @id @default(uuid())
+  companyId          String
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  year               Int
+  month              Int
+  lockedAt           DateTime  @default(now())
+  lockedByEmployeeId String?
+  unlockedAt         DateTime?
+  unlockReason       String?
+
+  @@unique([companyId, year, month])
+  @@index([companyId])
+  @@map("attendance_month_locks")
+}
+
+model PayrollLopInput {
+  id         String   @id @default(uuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  year       Int
+  month      Int
+  lopDays    Decimal  @db.Decimal(6, 2)
+  source     String   @default("ATTENDANCE")
+  computedAt DateTime @default(now())
+
+  @@unique([employeeId, year, month, source])
+  @@index([companyId, year, month])
+  @@map("payroll_lop_inputs")
+}
+
+model EmployeeDeviceBinding {
+  id         String    @id @default(uuid())
+  companyId  String
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  deviceId   String
+  boundAt    DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@unique([employeeId, deviceId])
+  @@index([companyId])
+  @@map("employee_device_bindings")
+}
+
+model TrackingConsent {
+  id            String    @id @default(uuid())
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId    String
+  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  policyVersion String
+  acceptedAt    DateTime  @default(now())
+  revokedAt     DateTime?
+
+  @@index([companyId, employeeId])
+  @@map("tracking_consents")
+}
+
+model TrackingSession {
+  id         String          @id @default(uuid())
+  companyId  String
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  startedAt  DateTime
+  endedAt    DateTime?
+  source     String          @default("DUTY")
+  points     TrackingPoint[]
+
+  @@index([companyId, employeeId, startedAt])
+  @@map("tracking_sessions")
+}
+
+model TrackingPoint {
+  id             String          @id @default(uuid())
+  sessionId      String
+  session        TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  companyId      String
+  employeeId     String
+  recordedAt     DateTime
+  latitude       Decimal         @db.Decimal(10, 8)
+  longitude      Decimal         @db.Decimal(11, 8)
+  accuracyMeters Decimal?        @db.Decimal(8, 2)
+  batteryPercent Int?
+  source         String?
+  dedupeKey      String
+
+  @@unique([sessionId, dedupeKey])
+  @@index([companyId, employeeId, recordedAt])
+  @@map("tracking_points")
+}
+
+model TrackingAccessAudit {
+  id          String   @id @default(uuid())
+  companyId   String
+  actorUserId String
+  employeeId  String
+  sessionId   String?
+  viewedAt    DateTime @default(now())
+  purpose     String
+
+  @@index([companyId, employeeId, viewedAt])
+  @@map("tracking_access_audits")
+}
+
+model AttendanceKiosk {
+  id         String    @id @default(uuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  locationId String?
+  name       String
+  tokenHash  String
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([companyId])
+  @@map("attendance_kiosks")
+}
+
+model AttendanceSelfieReview {
+  id                   String     @id @default(uuid())
+  companyId            String
+  attendanceId         String     @unique
+  attendance           Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  status               String
+  note                 String?
+  reviewedByEmployeeId String?
+  createdAt            DateTime   @default(now())
+
+  @@index([companyId])
+  @@map("attendance_selfie_reviews")
+}
+
+model OnDutyRequest {
+  id         String        @id @default(uuid())
+  companyId  String
+  employeeId String
+  employee   Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  fromDate   DateTime      @db.Date
+  toDate     DateTime      @db.Date
+  reason     String
+  status     RequestStatus @default(PENDING)
+  approverId String?
+  decidedAt  DateTime?
+  comments   String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([companyId, status])
+  @@index([employeeId, fromDate])
+  @@map("on_duty_requests")
 }
 
 // --- LATE ARRIVAL REQUESTS ---
@@ -2571,6 +2923,12 @@ enum AttendanceAlertType {
   BIOMETRIC_DEVICE_OFFLINE
   BIOMETRIC_FALLBACK_USED
   CLIENT_VISIT_ANOMALY
+  GEO_FENCE_UNCONFIGURED
+  OUT_OF_FENCE
+  LOW_ACCURACY
+  MOCK_LOCATION
+  IMPOSSIBLE_TRAVEL
+  DEVICE_NOT_BOUND
 }
 
 enum AlertSeverity {
@@ -2608,6 +2966,9 @@ model AttendancePolicy {
   overtimeMaxHoursPerWeek        Decimal? @db.Decimal(5, 2)
   overtimeMaxHoursPerMonth       Decimal? @db.Decimal(6, 2)
   overtimeApprovalThresholdHours Decimal? @db.Decimal(4, 2)
+
+  requireSelfieOnPunch       Boolean @default(false)
+  outsidePunchRequiresRemark Boolean @default(false)
 
   autoEscalationRules Json?
 
@@ -2971,6 +3332,8 @@ model LeaveType {
   restrictedDepartmentIds    Json? // Array of departmentIds
   minTeamAvailabilityPercent Int?
   blockHolidayAdjacency      Boolean @default(false)
+  sandwichRule               Boolean @default(false)
+  excludeWeeklyOff           Boolean @default(true)
 
   // Workflow settings
   approvalMode            LeaveApprovalMode @default(SINGLE_LEVEL)
@@ -3002,6 +3365,7 @@ model LeaveType {
   leaveBalances     LeaveBalance[]
   leaveEncashments  LeaveEncashment[]
   gradeEntitlements GradeLeaveEntitlement[]
+  schemeTypes       LeaveSchemeType[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3014,6 +3378,71 @@ model LeaveType {
   @@index([isPaid])
   @@index([companyId, isActive])
   @@map("leave_types")
+}
+
+model LeaveScheme {
+  id          String                  @id @default(uuid())
+  companyId   String
+  company     Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String
+  code        String
+  description String?
+  isActive    Boolean                 @default(true)
+  types       LeaveSchemeType[]
+  assignments LeaveSchemeAssignment[]
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("leave_schemes")
+}
+
+model LeaveSchemeType {
+  id          String      @id @default(uuid())
+  companyId   String
+  schemeId    String
+  scheme      LeaveScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  leaveTypeId String
+  leaveType   LeaveType   @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+
+  @@unique([schemeId, leaveTypeId])
+  @@index([companyId])
+  @@map("leave_scheme_types")
+}
+
+model LeaveSchemeAssignment {
+  id           String      @id @default(uuid())
+  companyId    String
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  schemeId     String
+  scheme       LeaveScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  gradeId      String?
+  grade        Grade?      @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  employeeId   String?
+  employee     Employee?   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdAt    DateTime    @default(now())
+
+  @@index([companyId])
+  @@index([schemeId])
+  @@map("leave_scheme_assignments")
+}
+
+model LeaveYearLock {
+  id                 String    @id @default(uuid())
+  companyId          String
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  year               Int
+  lockedAt           DateTime  @default(now())
+  lockedByEmployeeId String?
+  lockedBy           Employee? @relation("LeaveYearLockActor", fields: [lockedByEmployeeId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, year])
+  @@index([companyId])
+  @@map("leave_year_locks")
 }
 
 // --- LEAVE REQUESTS ---
@@ -3519,6 +3948,7 @@ model SalaryStructure {
   // Relations
   components       SalaryStructureComponent[]
   employeeSalaries EmployeeSalary[]
+  offers           Offer[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3582,7 +4012,9 @@ model EmployeeSalary {
   // Reason for change
   revisionReason String?
 
-  isCurrent Boolean @default(true)
+  isCurrent      Boolean              @default(true)
+  /// Payroll reads only APPROVED rows. Pending revisions do not change a run.
+  approvalStatus SalaryRevisionStatus @default(APPROVED)
 
   // Relations
   components EmployeeSalaryComponent[]
@@ -3620,9 +4052,19 @@ enum PayrollStatus {
   DRAFT
   PROCESSING
   PROCESSED
+  SUBMITTED
+  HR_ADMIN_APPROVED
   APPROVED
   PAID
   CANCELLED
+}
+
+enum SalaryRevisionStatus {
+  DRAFT
+  PENDING_HR
+  PENDING_SUPER
+  APPROVED
+  REJECTED
 }
 
 enum PayrollProcessingJobStatus {
@@ -3726,16 +4168,30 @@ model PayrollRun {
   lockedAt                      DateTime?
   releasedAt                    DateTime?
   paymentConfirmationImportedAt DateTime?
+  paidById                      String?
+
+  // Unlock needs a reason from one user and approval from a different user.
+  unlockRequestedById String?
+  unlockRequestedAt   DateTime?
+  unlockReason        String?
+
+  submittedById    String?
+  hrApprovedById   String?
+  inputCutoffAt    DateTime?
+  inputsFrozenAt   DateTime?
+  varianceSnapshot Json?
 
   // Relations
   payslips          Payslip[]
+  approvalLogs      PayrollApprovalLog[]
   statutoryFilings  PayrollStatutoryFiling[]
   processingJobs    PayrollProcessingJob[]
   advanceRecoveries PayrollAdvanceRecovery[]
   loanRecoveries    PayrollLoanRecovery[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  bankFileGeneratedAt DateTime?
 
   @@unique([companyId, cycleType, payPeriodStart, payPeriodEnd])
   @@index([companyId])
@@ -3746,6 +4202,27 @@ model PayrollRun {
   @@index([companyId, status])
   @@index([companyId, year, month])
   @@map("payroll_runs")
+}
+
+model PayrollApprovalLog {
+  id            String        @id @default(uuid())
+  companyId     String
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payrollRunId  String
+  payrollRun    PayrollRun    @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  fromStatus    PayrollStatus
+  toStatus      PayrollStatus
+  actorId       String?
+  actorUsername String?
+  role          String
+  action        String
+  isOverride    Boolean       @default(false)
+  remarks       String?
+  createdAt     DateTime      @default(now())
+
+  @@index([companyId, payrollRunId, createdAt])
+  @@index([payrollRunId])
+  @@map("payroll_approval_logs")
 }
 
 model PayrollProcessingJob {
@@ -3910,6 +4387,11 @@ model Payslip {
   paymentConfirmedAt        DateTime?
   emailDeliveredAt          DateTime?
 
+  // Set when a PAID run is reversed; the payslip is kept as history.
+  reversedAt     DateTime?
+  reversedById   String?
+  reversalReason String?
+
   // Relations
   items             PayslipItem[]
   advanceRecoveries PayrollAdvanceRecovery[]
@@ -3993,8 +4475,9 @@ model PayslipItem {
   componentId String
   component   SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
 
-  componentType ComponentType
-  componentName String // Snapshot of component name
+  componentType     ComponentType
+  componentName     String // Snapshot of component name
+  arrearsSettledKey String? // `YYYY-MM:prev:revised` when this row settles automatic arrears
 
   amount Decimal @db.Decimal(12, 2)
 
@@ -4600,6 +5083,7 @@ enum JobPostingStatus {
   PUBLISHED
   UNPUBLISHED
   ARCHIVED
+  CLOSED
 }
 
 model JobRequisition {
@@ -4607,10 +5091,11 @@ model JobRequisition {
   requisitionCode String @unique
 
   // Job Details
-  title        String
-  description  String  @db.Text
-  hiringReason String?
-  recruiterId  String?
+  title                 String
+  description           String  @db.Text
+  hiringReason          String?
+  recruiterId           String?
+  replacementEmployeeId String?
 
   // Organization
   companyId    String
@@ -4870,14 +5355,17 @@ model Interview {
   application   JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   // Schedule
-  round           String
-  scheduledAt     DateTime
-  durationMinutes Int      @default(60)
-  location        String?
-  meetingLink     String?
-  videoProvider   String?
-  calendarEventId String?
-  recordingUrl    String?
+  round              String
+  scheduledAt        DateTime
+  durationMinutes    Int      @default(60)
+  location           String?
+  meetingLink        String?
+  videoProvider      String?
+  calendarEventId    String?
+  recordingUrl       String?
+  calendarSyncStatus String?
+  calendarHtmlLink   String?
+  timeZone           String?
 
   // Interviewers
   interviewerId String
@@ -4904,12 +5392,183 @@ model Interview {
 
   completedAt DateTime?
 
+  calendarSyncs    InterviewCalendarSync[]
+  calendarSyncJobs CalendarSyncJob[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([applicationId])
   @@index([interviewerId])
   @@map("interviews")
+}
+
+enum CalendarProvider {
+  GOOGLE
+  MICROSOFT
+}
+
+enum CalendarOwnerType {
+  COMPANY_MAILBOX
+  EMPLOYEE
+}
+
+enum CalendarConnectionStatus {
+  ACTIVE
+  REVOKED
+  ERROR
+  PENDING
+}
+
+enum CalendarSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+  CANCELLED
+}
+
+enum CalendarSyncOperation {
+  CREATE
+  UPDATE
+  CANCEL
+}
+
+enum CalendarSyncJobStatus {
+  PENDING
+  PROCESSING
+  RETRY
+  COMPLETED
+  FAILED
+}
+
+/// Company recruitment mailbox, or a later per-employee grant. Tokens are ciphertext.
+model CalendarConnection {
+  id        String            @id @default(uuid())
+  companyId String
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider  CalendarProvider
+  ownerType CalendarOwnerType @default(COMPANY_MAILBOX)
+
+  employeeId String?
+  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  accountEmail      String
+  externalAccountId String?
+  calendarId        String?
+  scopes            String
+
+  accessTokenCipher  String?
+  refreshTokenCipher String?
+  tokenExpiresAt     DateTime?
+
+  status            CalendarConnectionStatus @default(PENDING)
+  connectedByUserId String?
+  lastError         String?
+  lastRefreshedAt   DateTime?
+
+  syncs InterviewCalendarSync[]
+  jobs  CalendarSyncJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, provider, accountEmail])
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([employeeId])
+  @@map("calendar_connections")
+}
+
+/// One external event per interview. Interview.calendarEventId stays for existing readers.
+model InterviewCalendarSync {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  interviewId String
+  interview   Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  connectionId String
+  connection   CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+
+  provider             CalendarProvider
+  externalCalendarId   String?
+  externalEventId      String?
+  externalConferenceId String?
+  meetingUrl           String?
+  htmlLink             String?
+  etag                 String?
+  syncStatus           CalendarSyncStatus @default(PENDING)
+  lastError            String?
+  lastSyncedAt         DateTime?
+  idempotencyKey       String             @unique
+  attendeeSnapshot     Json?
+  /// Last Meet createRequest id sent to Google. Retries of the same attempt reuse it.
+  meetRequestId        String?
+  /// ISSUED, FAILED, or SUCCESS. FAILED is the only state that may allocate the next id.
+  meetRequestStatus    String?
+  /// Short claim so two workers cannot insert the same interview event. Not held during the HTTP call.
+  eventClaimedAt       DateTime?
+  eventClaimedBy       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([interviewId])
+  @@index([companyId, syncStatus])
+  @@index([connectionId])
+  @@map("interview_calendar_syncs")
+}
+
+/// Retry queue drained later by the existing scheduler. No external call in this phase.
+model CalendarSyncJob {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  interviewId String
+  interview   Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  connectionId String?
+  connection   CalendarConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  operation      CalendarSyncOperation
+  idempotencyKey String                @unique
+  status         CalendarSyncJobStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  maxAttempts    Int                   @default(5)
+  nextAttemptAt  DateTime              @default(now())
+  lockedAt       DateTime?
+  lockedBy       String?
+  lastError      String?
+  payload        Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId, status, nextAttemptAt])
+  @@index([interviewId])
+  @@map("calendar_sync_jobs")
+}
+
+/// Single-use OAuth state. The code verifier is stored only as ciphertext.
+model CalendarOAuthState {
+  id                 String           @id @default(uuid())
+  companyId          String
+  company            Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId             String
+  provider           CalendarProvider
+  state              String           @unique
+  codeVerifierCipher String
+  redirectUri        String
+  scopes             String
+  expiresAt          DateTime
+  consumedAt         DateTime?
+  createdAt          DateTime         @default(now())
+
+  @@index([companyId])
+  @@index([expiresAt])
+  @@map("calendar_oauth_states")
 }
 
 model Offer {
@@ -4929,6 +5588,15 @@ model Offer {
   basicSalary Decimal  @db.Decimal(12, 2)
   variables   Decimal? @db.Decimal(12, 2)
   bonus       Decimal? @db.Decimal(12, 2)
+
+  salaryStructureId String?
+  salaryStructure   SalaryStructure? @relation(fields: [salaryStructureId], references: [id], onDelete: SetNull)
+
+  hiredEmployeeId String?   @unique
+  hiredEmployee   Employee? @relation("OfferHiredEmployee", fields: [hiredEmployeeId], references: [id], onDelete: SetNull)
+
+  joiningStatus JoiningStatus?
+  salaryDraft   Json?
 
   // Status
   status     OfferStatus @default(DRAFT)
@@ -5104,20 +5772,162 @@ model JobPosting {
   applicationFormSchema Json?
   branding              Json?
   sourceChannels        Json?
+  /// Optional portal intent from the wizard. Publishing to the career site does not send these.
+  portalSelections      Json?
+  /// Public-display copy taken once from the requisition. The requisition stays the source of truth.
+  jobType               String?
+  hiringType            String?
+  jobLevel              String?
+  category              String?
+  numberOfOpenings      Int?
+  isConfidential        Boolean          @default(false)
+  dueDate               DateTime?        @db.Date
+  locationLabel         String?
+  skills                Json?
+  minExperience         Int?
+  maxExperience         Int?
+  salaryMin             Decimal?         @db.Decimal(12, 2)
+  salaryMax             Decimal?         @db.Decimal(12, 2)
+  salaryCurrency        String?
+  salaryFrequency       String?
+  showSalary            Boolean          @default(false)
   boardSyncStatus       Json?
   publishedAt           DateTime?
   unpublishedAt         DateTime?
   archivedAt            DateTime?
+  closedAt              DateTime?
+  deletedAt             DateTime?
   createdByEmployeeId   String?
 
   careerPortalApplicationVerifications CareerPortalApplicationVerification[]
+  jobPortalPostings                    JobPortalPosting[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([requisitionId])
   @@index([companyId, status])
+  @@index([companyId, dueDate])
+  @@index([deletedAt])
   @@map("job_postings")
+}
+
+/// Board codes used when one integration fans out to more than one job board.
+/// NONE is the LinkedIn feed and any single-board portal.
+enum JobPortalBoardCode {
+  NAUKRI
+  HIRIST
+  IIMJOBS
+  NONE
+}
+
+/// FAILED is terminal for the worker: retryable errors stay PENDING and move
+/// nextAttemptAt forward. Allowed transitions include CLOSED -> PENDING
+/// (republish) and FAILED -> PENDING (manual retry). No transition logic yet.
+enum JobPortalPostingStatus {
+  PENDING
+  SUBMITTED
+  LIVE
+  FAILED
+  CLOSED
+}
+
+enum JobPortalOperation {
+  PUBLISH
+  UPDATE
+  CLOSE
+}
+
+model JobPortalPosting {
+  id String @id @default(uuid())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  jobPostingId String
+  jobPosting   JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+
+  integrationConfigId String
+  integrationConfig   IntegrationConfig @relation(fields: [integrationConfigId], references: [id], onDelete: Cascade)
+
+  portalCode String
+  boardCode  JobPortalBoardCode @default(NONE)
+
+  status    JobPortalPostingStatus @default(PENDING)
+  operation JobPortalOperation
+
+  remotePostingId  String?
+  remotePostingUrl String?
+  portalOptions    Json?
+
+  contentHash String
+
+  attemptCount  Int       @default(0)
+  maxAttempts   Int       @default(3)
+  nextAttemptAt DateTime  @default(now())
+  lastAttemptAt DateTime?
+  submittedAt   DateTime?
+  liveAt        DateTime?
+  closedAt      DateTime?
+  lockedAt      DateTime?
+  lockedBy      String?
+  lastError     String?   @db.Text
+
+  lastProviderCode    String?
+  lastProviderPayload Json?
+
+  idempotencyKey String
+  requestedAt    DateTime @default(now())
+
+  events JobPortalPostingEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([jobPostingId, integrationConfigId, boardCode], map: "job_portal_postings_posting_integration_board_key")
+  @@unique([companyId, idempotencyKey], map: "job_portal_postings_company_idempotency_key")
+  @@index([companyId])
+  @@index([companyId, status, nextAttemptAt])
+  @@index([integrationConfigId, status])
+  @@index([jobPostingId])
+  @@map("job_portal_postings")
+}
+
+model JobPortalPostingEvent {
+  id String @id @default(uuid())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  jobPortalPostingId String
+  jobPortalPosting   JobPortalPosting @relation(fields: [jobPortalPostingId], references: [id], onDelete: Cascade)
+
+  operation  JobPortalOperation
+  fromStatus JobPortalPostingStatus?
+  toStatus   JobPortalPostingStatus
+  message    String?                 @db.Text
+
+  createdAt DateTime @default(now())
+
+  @@index([companyId])
+  @@index([jobPortalPostingId])
+  @@map("job_portal_posting_events")
+}
+
+model JobPortalFeedToken {
+  id String @id @default(uuid())
+
+  companyId String  @unique
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  tokenHash   String    @unique
+  tokenPrefix String
+  createdAt   DateTime  @default(now())
+  rotatedAt   DateTime?
+  revokedAt   DateTime?
+
+  @@index([companyId])
+  @@map("job_portal_feed_tokens")
 }
 
 model CareerPortalApplicationVerification {
@@ -5206,6 +6016,16 @@ model RecruitmentMetricSnapshot {
 // ============================================
 // PHASE 6: ONBOARDING & OFFBOARDING
 // ============================================
+
+enum JoiningStatus {
+  OFFER_ACCEPTED
+  PRE_JOINING
+  DOCUMENTS_PENDING
+  READY_TO_JOIN
+  JOINED
+  NO_SHOW
+  CANCELLED
+}
 
 enum OnboardingStatus {
   NOT_STARTED
@@ -5482,7 +6302,8 @@ model Onboarding {
   template   OnboardingTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
   // Status
-  status OnboardingStatus @default(NOT_STARTED)
+  status        OnboardingStatus @default(NOT_STARTED)
+  joiningStatus JoiningStatus?
 
   // Dates
   startDate       DateTime  @db.Date
@@ -6349,6 +7170,13 @@ enum GoalRevisionStatus {
   APPLIED
 }
 
+enum GoalCompletionStatus {
+  NOT_SUBMITTED
+  PENDING_VERIFICATION
+  CHANGES_REQUESTED
+  VERIFIED
+}
+
 enum OneOnOneTalkingPointSource {
   MANUAL
   TEMPLATE
@@ -6441,6 +7269,17 @@ model Goal {
   approvedById String?
   approvedAt   DateTime?
 
+  // Completion is separate from the plan approval above. Existing rows stay NOT_SUBMITTED.
+  completionStatus       GoalCompletionStatus @default(NOT_SUBMITTED)
+  completionSubmittedAt  DateTime?
+  completionVerifiedAt   DateTime?
+  completionVerifiedById String?
+  completionVerifiedBy   Employee?            @relation("GoalCompletionVerifier", fields: [completionVerifiedById], references: [id], onDelete: SetNull)
+  completionNotes        String?              @db.Text
+
+  reviewCycleId String?
+  reviewCycle   ReviewCycle? @relation(fields: [reviewCycleId], references: [id], onDelete: SetNull)
+
   // Rating
   selfRating    Float?
   managerRating Float?
@@ -6457,6 +7296,8 @@ model Goal {
   @@index([status])
   @@index([alignedCompanyGoalId])
   @@index([companyId])
+  @@index([reviewCycleId])
+  @@index([completionVerifiedById])
   @@map("goals")
 }
 
@@ -6767,8 +7608,12 @@ model ReviewCycle {
   managerAssessmentEnd   DateTime?
   calibrationStart       DateTime?
   calibrationEnd         DateTime?
+  goalSubmissionDeadline DateTime?
+  resultsPublicationDate DateTime?
+  resultsPublishedAt     DateTime?
+  activatedAt            DateTime?
 
-  // Status
+  // Status. New cycles are created inactive. Existing rows keep their stored value.
   isActive    Boolean @default(true)
   isCompleted Boolean @default(false)
 
@@ -6793,6 +7638,7 @@ model ReviewCycle {
   // Relations
   reviews             PerformanceReview[]
   calibrationSessions TalentCalibrationSession[]
+  goals               Goal[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -6852,7 +7698,7 @@ model PerformanceReview {
   strengths        Json? // Array of strengths
 
   // Recommendations
-  promotionRecommendation Boolean @default(false)
+  promotionRecommendation      Boolean  @default(false)
   // Absolute monetary recommended salary increase (same currency as compensation
   // records). Stored as Decimal to match the codebase's money standard and avoid
   // binary rounding error from Float. (F345)
@@ -7842,7 +8688,7 @@ model TrainingSession {
   trainer      TrainingTrainer? @relation(fields: [trainerId], references: [id], onDelete: SetNull)
   trainerName  String?
   trainerEmail String?
-  trainerBio   String? @db.Text
+  trainerBio   String?          @db.Text
 
   // Capacity
   maxCapacity Int @default(30)
@@ -11032,7 +11878,8 @@ model SavedReport {
   createdById String
   createdBy   Employee @relation("ReportCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
-  schedules ScheduledReport[]
+  schedules     ScheduledReport[]
+  scheduledRuns ScheduledReportRun[]
 
   lastRunAt DateTime?
   runCount  Int       @default(0)
@@ -11071,6 +11918,8 @@ model ScheduledReport {
   createdById String
   createdBy   Employee @relation("ScheduleCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
+  runs ScheduledReportRun[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -11078,6 +11927,224 @@ model ScheduledReport {
   @@index([isActive])
   @@index([nextRunAt])
   @@map("scheduled_reports")
+}
+
+// ============================================
+// SCHEDULED REPORT DELIVERY LEDGER (Phase 2 email reliability)
+// ============================================
+//
+// One run per schedule and period, one delivery per recipient, one attempt row per SMTP try.
+// The unique (scheduleId, periodKey) insert is the run claim. Database triggers reject any
+// status change that is not listed below (migration 20261130120000).
+//
+// Run:      PREPARING -> DELIVERING | COMPLETED | FAILED | CANCELLED
+//           DELIVERING -> COMPLETED | COMPLETED_WITH_FAILURES | FAILED | CANCELLED
+//           COMPLETED_WITH_FAILURES | FAILED -> DELIVERING (manual resend only)
+// Delivery: PENDING | RETRYABLE -> SENDING | FAILED | CANCELLED
+//           SENDING -> SENT | RETRYABLE | FAILED | UNCERTAIN | CANCELLED | PENDING (never attempted)
+//           FAILED | UNCERTAIN -> PENDING (manual resend only)
+//           UNCERTAIN -> SENT | FAILED (provider reconciliation)
+//           SENT and CANCELLED are terminal. UNCERTAIN is never retried automatically.
+
+enum ScheduledReportRunStatus {
+  PREPARING
+  DELIVERING
+  COMPLETED
+  COMPLETED_WITH_FAILURES
+  FAILED
+  CANCELLED
+}
+
+enum ScheduledReportDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  RETRYABLE
+  FAILED
+  UNCERTAIN
+  CANCELLED
+}
+
+enum ScheduledReportDeliveryMode {
+  ATTACHMENT
+  DOWNLOAD_LINK
+}
+
+enum ScheduledReportAttemptOutcome {
+  IN_FLIGHT
+  SENT
+  RETRYABLE
+  THROTTLED
+  PROVIDER_UNAVAILABLE
+  FAILED
+  UNCERTAIN
+  NOT_ATTEMPTED
+  CANCELLED
+}
+
+enum ScheduledReportAttemptTrigger {
+  AUTOMATIC
+  MANUAL_RESEND
+}
+
+model ScheduledReportRun {
+  id String @id @default(uuid())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  scheduleId String?
+  schedule   ScheduledReport? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  reportId   String?
+  report     SavedReport?     @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  /// Period start in the schedule's time zone, e.g. DAILY:2026-11-30 or WEEKLY:2026-W49.
+  periodKey String
+  status    ScheduledReportRunStatus @default(PREPARING)
+
+  exportFormat    ReportExportFormat
+  deliveryMode    ScheduledReportDeliveryMode?
+  /// Private storage locator of the export generated once for this run.
+  exportPath      String?
+  exportFileName  String?
+  exportMimeType  String?
+  exportSizeBytes Int?
+  exportChecksum  String?
+  exportExpiresAt DateTime?
+  exportDeletedAt DateTime?
+  generatedAt     DateTime?
+  totalRecords    Int?
+
+  recipientCount Int @default(0)
+  sentCount      Int @default(0)
+  failedCount    Int @default(0)
+  uncertainCount Int @default(0)
+  cancelledCount Int @default(0)
+
+  prepareAttempts       Int       @default(0)
+  prepareLeaseToken     String?
+  prepareLeaseExpiresAt DateTime?
+
+  /// Provider throttling or outage pause. Paused deliveries do not use up retry attempts.
+  pausedUntil       DateTime?
+  pauseReason       String?
+  consecutivePauses Int       @default(0)
+
+  /// Deadline for preparing the run; each delivery has its own retry deadline.
+  expiresAt DateTime
+  lastError String?
+
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  deliveries ScheduledReportDelivery[]
+
+  @@unique([scheduleId, periodKey])
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([status, prepareLeaseExpiresAt])
+  @@index([exportExpiresAt])
+  @@index([createdAt])
+  @@map("scheduled_report_runs")
+}
+
+model ScheduledReportDelivery {
+  id String @id @default(uuid())
+
+  companyId String
+  company   Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  runId     String
+  run       ScheduledReportRun @relation(fields: [runId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  /// Lower-cased address. Full addresses stay here and in the audit log; application logs mask them.
+  recipientEmail String
+  status         ScheduledReportDeliveryStatus @default(PENDING)
+
+  /// Every claim, including throttled and never-attempted ones. Used to fence stale workers.
+  attemptCount    Int      @default(0)
+  /// Attempts that count against maxAttempts (definite temporary failures only).
+  countedAttempts Int      @default(0)
+  maxAttempts     Int      @default(6)
+  nextAttemptAt   DateTime @default(now())
+  /// Retry deadline (24 hours from the run, or from a manual resend).
+  expiresAt       DateTime
+
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  lockedBy       String?
+  lastAttemptAt  DateTime?
+
+  sentAt               DateTime?
+  providerMessageId    String?
+  lastErrorClass       String?
+  lastErrorCode        String?
+  lastSmtpResponseCode Int?
+  lastError            String?
+  cancelReason         String?
+
+  manualResendPending    Boolean   @default(false)
+  manualResendCount      Int       @default(0)
+  lastManualResendAt     DateTime?
+  lastManualResendById   String?
+  lastManualResendReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attempts ScheduledReportDeliveryAttempt[]
+
+  @@unique([runId, recipientEmail])
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
+  @@index([runId, status])
+  @@map("scheduled_report_deliveries")
+}
+
+model ScheduledReportDeliveryAttempt {
+  id String @id @default(uuid())
+
+  companyId  String
+  company    Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  deliveryId String
+  delivery   ScheduledReportDelivery @relation(fields: [deliveryId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  attemptNumber     Int
+  leaseToken        String                        @unique
+  trigger           ScheduledReportAttemptTrigger @default(AUTOMATIC)
+  claimedFromStatus ScheduledReportDeliveryStatus
+  outcome           ScheduledReportAttemptOutcome @default(IN_FLIGHT)
+  workerId          String?
+
+  claimedAt     DateTime  @default(now())
+  /// Set immediately before the SMTP call. Null after a crash means the message was never sent.
+  smtpStartedAt DateTime?
+  finishedAt    DateTime?
+
+  providerMessageId String?
+  messageIdHeader   String?
+  providerResponse  String?
+  errorClass        String?
+  errorCode         String?
+  smtpResponseCode  Int?
+  errorMessage      String?
+  retryAfterMs      Int?
+
+  /// Manual resend only: the administrator (user id) and the mandatory reason.
+  requestedById String?
+  requestReason String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([deliveryId, attemptNumber])
+  @@index([companyId])
+  @@index([deliveryId])
+  @@map("scheduled_report_delivery_attempts")
 }
 
 model CustomDashboard {
@@ -11425,6 +12492,8 @@ enum IntegrationProvider {
   SBI_BANK
   AXIS_BANK
   CUSTOM_BANK
+  LINKEDIN
+  ZWAYAM_AMPLIFY
   NEFT_RTGS_IMPS
   SWIFT
   EPFO
@@ -11449,6 +12518,7 @@ enum IntegrationCategory {
   PAYROLL
   STORAGE
   CUSTOM
+  JOB_PORTAL
 }
 
 enum ApiKeyUsageMethod {
@@ -11559,8 +12629,9 @@ model IntegrationConfig {
   updatedAt DateTime @updatedAt
 
   // Relations
-  webhookEndpoints WebhookEndpoint[]
-  syncLogs         IntegrationSyncLog[]
+  webhookEndpoints  WebhookEndpoint[]
+  syncLogs          IntegrationSyncLog[]
+  jobPortalPostings JobPortalPosting[]
 
   @@unique([companyId, provider, name])
   @@index([companyId])
@@ -13734,7 +14805,7 @@ model ThreadMessage {
 
   companyId        String
   senderEmployeeId String
-  senderEmployee   Employee @relation("ThreadMessageSender", fields: [senderEmployeeId], references: [id], onDelete: Restrict)
+  senderEmployee   Employee  @relation("ThreadMessageSender", fields: [senderEmployeeId], references: [id], onDelete: Restrict)
   content          String?   @db.Text
   attachments      Json?
   isEdited         Boolean   @default(false)
@@ -13785,6 +14856,37 @@ model EmailOutboxJob {
   @@index([createdAt])
   @@index([companyId])
   @@map("email_outbox_jobs")
+}
+
+/// Successful scheduled lifecycle emails. A row exists only after the provider accepts the message.
+model ScheduledEmailDelivery {
+  id           String   @id @default(uuid())
+  companyId    String
+  eventKey     String
+  subjectId    String
+  businessDate DateTime @db.Date
+  sentAt       DateTime
+  createdAt    DateTime @default(now())
+
+  @@unique([companyId, eventKey, subjectId, businessDate])
+  @@index([companyId, businessDate])
+  @@map("scheduled_email_deliveries")
+}
+
+/// Global Handlebars catalog for EmailService. Company notification JSON stays separate.
+model EmailContentTemplate {
+  id           String   @id @default(uuid())
+  templateKey  String   @unique
+  templateName String
+  subject      String
+  htmlContent  String
+  description  String?
+  variables    Json     @default("[]")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("email_content_templates")
 }
 
 enum IdempotencyRecordState {
@@ -13851,4 +14953,136 @@ model CalendarFeedToken {
   @@index([feedType])
   @@index([employeeId, feedType])
   @@map("calendar_feed_tokens")
+}
+
+enum NotificationOutboxStatus {
+  PENDING
+  PROCESSING
+  RETRY
+  COMPLETED
+  FAILED
+}
+
+enum NotificationChannelKind {
+  IN_APP
+  EMAIL
+  PUSH
+}
+
+model NotificationTemplate {
+  id        String   @id @default(uuid())
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  eventKey String
+  channel  NotificationChannelKind
+  language String                  @default("en")
+  subject  String
+  body     String
+  isActive Boolean                 @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([eventKey, channel, language])
+  @@index([companyId])
+  @@map("notification_templates")
+}
+
+model InboxNotification {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  recipientUserId String
+  recipient       User   @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  eventKey    String
+  title       String
+  body        String
+  link        String?
+  entityType  String    @default("")
+  entityId    String    @default("")
+  actorUserId String?
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  deliveries NotificationDelivery[]
+
+  @@unique([recipientUserId, eventKey, entityType, entityId])
+  @@index([recipientUserId, readAt, createdAt])
+  @@index([companyId, createdAt])
+  @@index([eventKey])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  eventKey String
+  inApp    Boolean @default(true)
+  email    Boolean @default(true)
+  push     Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, companyId, eventKey])
+  @@index([companyId])
+  @@map("notification_preferences")
+}
+
+model NotificationOutbox {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  eventKey       String
+  idempotencyKey String                   @unique
+  payload        Json
+  status         NotificationOutboxStatus @default(PENDING)
+  attempts       Int                      @default(0)
+  maxAttempts    Int                      @default(5)
+  lastError      String?
+  nextAttemptAt  DateTime                 @default(now())
+  processedAt    DateTime?
+  lockedAt       DateTime?
+  lockedBy       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries NotificationDelivery[]
+
+  @@index([status, nextAttemptAt])
+  @@index([companyId, eventKey])
+  @@index([createdAt])
+  @@map("notification_outbox")
+}
+
+model NotificationDelivery {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  outboxId String
+  outbox   NotificationOutbox @relation(fields: [outboxId], references: [id], onDelete: Cascade)
+
+  inboxNotificationId String?
+  inboxNotification   InboxNotification? @relation(fields: [inboxNotificationId], references: [id], onDelete: SetNull)
+
+  channel   NotificationChannelKind
+  status    String
+  attempts  Int                     @default(0)
+  error     String?
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+
+  @@index([outboxId])
+  @@index([companyId])
+  @@map("notification_deliveries")
 }

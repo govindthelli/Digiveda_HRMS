@@ -382,7 +382,7 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'User profile retrieved' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getProfile(@CurrentUser('id') userId: string, @Req() request: Request) {
-    const profile = await this.authService.getProfile(userId);
+    const profile = await this.authService.getProfile(userId, this.readSignedActiveCompanyId(request));
     if (!profile.employee) {
       return profile;
     }

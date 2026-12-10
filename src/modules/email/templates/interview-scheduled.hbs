@@ -1,0 +1,16 @@
+<p>Hello {{candidateName}},</p>
+<p>Your interview for <strong>{{jobTitle}}</strong> is scheduled.</p>
+<ul>
+  <li>Date: {{interviewDate}}</li>
+  <li>Time: {{interviewTime}}</li>
+  <li>Interviewer: {{interviewerName}}</li>
+</ul>
+{{#if meetingLink}}
+<p>Meeting link: <a href="{{meetingLink}}">{{meetingLink}}</a></p>
+{{/if}}
+{{#if location}}
+<p>Location: {{location}}</p>
+{{/if}}
+{{#if selfScheduleUrl}}
+<p>Choose your interview time: <a href="{{selfScheduleUrl}}">{{selfScheduleUrl}}</a></p>
+{{/if}}

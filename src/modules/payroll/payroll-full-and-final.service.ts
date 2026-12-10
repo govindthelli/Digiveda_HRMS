@@ -46,11 +46,28 @@ import {
 import PDFDocument from 'pdfkit';
 import { EmailService } from '../email/email.service';
 import { ResignationsService } from '../resignations/resignations.service';
+import type { ResignationActor } from '../resignations/resignations.service';
 import { ExitClearancesService } from '../exit-clearances/exit-clearances.service';
 import { ExitDocumentsService } from '../exit-documents/exit-documents.service';
+import type { ExitDocumentActorContext } from '../exit-documents/exit-documents.service';
 import { ProcessResignationDto, SubmitResignationDto } from '../resignations/dto';
 import { UpdateClearanceDto } from '../exit-clearances/dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
+
+/**
+ * Caller context for the payroll F&F offboarding wrappers, built by
+ * `PayrollController.toFnfOffboardingAccess(req)` and passed through to the
+ * owning offboarding services:
+ *  - `actor`: resignation actor (identity, role, company) for `ResignationsService`.
+ *  - `companyId`: fail-closed tenant scope for clearances and exit documents;
+ *    `null` only for a platform super-admin.
+ *  - `ctx`: signed-URL context (`userId`, `companyId`, `sessionId`) for exit documents.
+ */
+export type FnfOffboardingAccess = {
+  actor: ResignationActor;
+  companyId: string | null;
+  ctx: ExitDocumentActorContext;
+};
 
 type SalaryComponentSnapshot = {
   componentId: string;
@@ -139,13 +156,25 @@ export abstract class PayrollFullAndFinalService extends PayrollStatutoryService
     return partYear >= 0.5 ? completedYears + 1 : completedYears;
   }
 
-  async getFnfOffboardingWorkspace(employeeId: string) {
+  /**
+   * Payroll F&F offboarding workspace for one employee. The resignation view comes first:
+   * `ResignationsService.getFnfWorkspaceView` does the company-scope and view check (full,
+   * owner or finance view; 403 for anyone else). The clearance summary and the exit
+   * documents are then read in the caller's company, with stored files signed for the
+   * caller's user and session. A NotFoundException (no resignation, or another company's
+   * row) returns the null shape; a ForbiddenException propagates.
+   */
+  async getFnfOffboardingWorkspace(employeeId: string, access: FnfOffboardingAccess) {
     try {
-      const resignation = await this.resignationsService.findByEmployee(employeeId);
-      const [noticeCalculation, clearanceSummary, exitDocuments] = await Promise.all([
-        this.resignationsService.getNoticeCalculation(resignation.id),
-        this.exitClearancesService.getClearanceSummary(resignation.id),
-        this.exitDocumentsService.findByResignation(resignation.id),
+      const { resignation, noticeCalculation } =
+        await this.resignationsService.getFnfWorkspaceView(employeeId, access.actor);
+      const [clearanceSummary, exitDocuments] = await Promise.all([
+        this.exitClearancesService.getClearanceSummary(resignation.id, access.companyId),
+        this.exitDocumentsService.findByResignation(
+          resignation.id,
+          access.companyId,
+          access.ctx
+        ),
       ]);
 
       return {
@@ -169,35 +198,127 @@ export abstract class PayrollFullAndFinalService extends PayrollStatutoryService
     }
   }
 
-  async submitFnfResignation(employeeId: string, dto: Omit<SubmitResignationDto, 'employeeId'>) {
-    return this.resignationsService.submit({
-      ...dto,
-      employeeId,
-    });
+  /**
+   * Submit a resignation from the payroll F&F workspace on behalf of `actor`.
+   * `ResignationsService.submit` then applies its own access rule: HR and
+   * SUPER_ADMIN may submit for an employee of their company, a platform
+   * super-admin for anyone, and every other role only for their own employee
+   * record (403 otherwise). The controller has already rejected a caller with no
+   * resolved company (403) and a target in another company (404).
+   */
+  async submitFnfResignation(
+    employeeId: string,
+    dto: Omit<SubmitResignationDto, 'employeeId'>,
+    actor: ResignationActor
+  ) {
+    return this.resignationsService.submit(
+      {
+        ...dto,
+        employeeId,
+      },
+      actor
+    );
   }
 
+  /**
+   * Approve or reject a resignation from the payroll F&F workspace on behalf of `actor`.
+   * The company-scope check runs first, so another company's resignation answers 404
+   * before the manage check, and a tenant-bound caller with no resolved company gets 403,
+   * both before any write. `ResignationsService.process` then applies its manage rule:
+   * only HR and SUPER_ADMIN may process (403 for FINANCE_ADMIN), and the approval rules,
+   * artifacts and the guarded 409 stay as on `POST /resignations/:id/process`.
+   */
   async processFnfResignation(
     resignationId: string,
     dto: ProcessResignationDto,
-    approvedById: string
+    approvedById: string,
+    actor: ResignationActor
   ) {
-    return this.resignationsService.process(resignationId, dto, approvedById);
+    await this.resignationsService.assertResignationInScope(resignationId, actor);
+    return this.resignationsService.process(resignationId, dto, approvedById, actor);
   }
 
-  async updateFnfClearance(clearanceId: string, dto: UpdateClearanceDto, clearedById: string) {
-    return this.exitClearancesService.updateStatus(clearanceId, dto, clearedById);
+  /**
+   * Update an exit clearance from the payroll F&F workspace on behalf of the caller.
+   * `ExitClearancesService.updateStatus` checks, in order: the clearance exists in
+   * `companyId` (404 for another company's clearance; `null` only for a platform
+   * super-admin, unscoped), the caller's role may act on the clearance department
+   * (HR and SUPER_ADMIN any department, FINANCE_ADMIN the FINANCE clearance only;
+   * 403 otherwise), and the status transition (400). A move to CLEARED records
+   * `clearedById` as the clearer.
+   */
+  async updateFnfClearance(
+    clearanceId: string,
+    dto: UpdateClearanceDto,
+    clearedById: string,
+    companyId: string | null,
+    roleCode: string
+  ) {
+    return this.exitClearancesService.updateStatus(
+      clearanceId,
+      dto,
+      clearedById,
+      companyId,
+      roleCode
+    );
   }
 
-  async initializeFnfExitDocuments(resignationId: string) {
-    return this.exitDocumentsService.initializeDocumentsForResignation(resignationId);
+  /**
+   * Create the missing exit-document rows for a resignation from the payroll F&F
+   * workspace. The signed-URL context is checked first (400 with no `userId`), then
+   * `ExitDocumentsService` checks the resignation is in `access.companyId` (404 for
+   * another company) before `createMany`. Stored files come back signed for the caller.
+   */
+  async initializeFnfExitDocuments(resignationId: string, access: FnfOffboardingAccess) {
+    this.exitDocumentsService.assertActorContext(access.ctx);
+    return this.exitDocumentsService.initializeDocumentsForResignation(
+      resignationId,
+      access.companyId,
+      access.ctx
+    );
   }
 
-  async markFnfExitDocumentGenerated(id: string, fileUrl?: string, fileName?: string) {
-    return this.exitDocumentsService.markAsGenerated(id, fileUrl, fileName);
+  /**
+   * Mark an exit document as generated from the payroll F&F workspace. The signed-URL
+   * context is checked first (400 with no `userId`), so a bad context fails before
+   * `findOne`, the PDF upload and the row write. `ExitDocumentsService.markAsGenerated`
+   * then answers 404 for another company's document and keeps its existing rules
+   * (ACCEPTED resignation, internal storage path only).
+   */
+  async markFnfExitDocumentGenerated(
+    id: string,
+    fileUrl: string | undefined,
+    fileName: string | undefined,
+    access: FnfOffboardingAccess
+  ) {
+    this.exitDocumentsService.assertActorContext(access.ctx);
+    return this.exitDocumentsService.markAsGenerated(
+      id,
+      fileUrl,
+      fileName,
+      access.companyId,
+      access.ctx
+    );
   }
 
-  async markFnfExitDocumentDelivered(id: string, deliveryMode?: string) {
-    return this.exitDocumentsService.markAsDelivered(id, deliveryMode);
+  /**
+   * Mark an exit document as delivered from the payroll F&F workspace. The signed-URL
+   * context is checked first (400 with no `userId`), then
+   * `ExitDocumentsService.markAsDelivered` answers 404 for another company's document
+   * and 400 when no file is stored, before the row write.
+   */
+  async markFnfExitDocumentDelivered(
+    id: string,
+    deliveryMode: string | undefined,
+    access: FnfOffboardingAccess
+  ) {
+    this.exitDocumentsService.assertActorContext(access.ctx);
+    return this.exitDocumentsService.markAsDelivered(
+      id,
+      deliveryMode,
+      access.companyId,
+      access.ctx
+    );
   }
 
   // ============================================

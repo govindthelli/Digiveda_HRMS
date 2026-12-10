@@ -4,6 +4,10 @@ set -eu
 postgres_pid=""
 sync_log="/tmp/postgres-password-sync.log"
 max_attempts="${POSTGRES_PASSWORD_SYNC_MAX_ATTEMPTS:-90}"
+# Role that actually exists in the data directory (hrms_user). POSTGRES_USER may be wrong if
+# compose was started with backend/.env exporting POSTGRES_USER=HRMS.
+password_sync_role="${POSTGRES_PASSWORD_SYNC_ROLE:-${POSTGRES_USER:-hrms_user}}"
+password_sync_db="${POSTGRES_DB:-hrms_db}"
 postgres_listen_addresses="${POSTGRES_LISTEN_ADDRESSES:-localhost,postgres}"
 postgres_ssl_mode="${POSTGRES_SSL_MODE:-self-signed}"
 postgres_ssl_common_name="${POSTGRES_SSL_COMMON_NAME:-postgres}"
@@ -74,17 +78,17 @@ postgres_pid=$!
 attempt=0
 while [ "$attempt" -lt "$max_attempts" ]; do
   if psql \
-    --username="$POSTGRES_USER" \
-    --dbname="$POSTGRES_DB" \
+    --username="$password_sync_role" \
+    --dbname="$password_sync_db" \
     --set=ON_ERROR_STOP=1 \
-    --set=role_name="$POSTGRES_USER" \
+    --set=role_name="$password_sync_role" \
     --set=role_password="$POSTGRES_PASSWORD" \
     >"$sync_log" 2>&1 <<'SQL'
 SELECT format('ALTER ROLE %I WITH PASSWORD %L', :'role_name', :'role_password') \gexec
 SQL
   then
     cat "$sync_log"
-    echo "Synchronized password for role '$POSTGRES_USER'."
+    echo "Synchronized password for role '$password_sync_role'."
     wait "$postgres_pid"
     exit 0
   fi
@@ -94,5 +98,5 @@ SQL
 done
 
 cat "$sync_log" >&2 || true
-echo "Failed to synchronize password for role '$POSTGRES_USER' after $max_attempts attempts." >&2
+echo "Failed to synchronize password for role '$password_sync_role' after $max_attempts attempts." >&2
 exit 1

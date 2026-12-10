@@ -15,8 +15,18 @@ import { LeavesService } from '../leaves/leaves.service';
 import { CertificationsService } from '../certifications/certifications.service';
 import { RecognitionService } from '../recognition/recognition.service';
 import { ShiftsService } from '../shifts/shifts.service';
+import { InterviewsService } from '../interviews/interviews.service';
 import { OffersService } from '../offers/offers.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { addCivilDays, companyCivilDate } from './scheduled-email-calendar';
+
+function companyTodayIso(timeZone = 'Asia/Kolkata'): string {
+  return companyCivilDate(timeZone);
+}
+
+function utcCivilDate(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
 
 describe('SchedulerService', () => {
   let service: SchedulerService;
@@ -61,6 +71,14 @@ describe('SchedulerService', () => {
     performanceReview: {
       createMany: jest.fn(),
     },
+    scheduledEmailDelivery: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'delivery-1' }),
+    },
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    $transaction: jest.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback(mockPrismaService)
+    ),
   };
   const mockEmailService = {
     sendTemplateEmail: jest.fn(),
@@ -131,6 +149,7 @@ describe('SchedulerService', () => {
   };
   const mockOffersService = {
     processExpiredOffers: jest.fn().mockResolvedValue({ expiredCount: 0 }),
+    rebuildOfferLetterAttachment: jest.fn().mockResolvedValue(null),
   };
   const mockIntegrationsService = {
     runScheduledSyncs: jest.fn().mockResolvedValue({ due: 0, triggered: 0 }),
@@ -207,6 +226,10 @@ describe('SchedulerService', () => {
           useValue: mockOffersService,
         },
         {
+          provide: InterviewsService,
+          useValue: { dispatchDueReminders: jest.fn().mockResolvedValue({ considered: 0, sent: 0 }) },
+        },
+        {
           provide: IntegrationsService,
           useValue: mockIntegrationsService,
         },
@@ -220,6 +243,12 @@ describe('SchedulerService', () => {
     process.env.BACKGROUND_JOBS_ENABLED = originalBackgroundJobsEnabled;
     jest.useRealTimers();
     jest.clearAllMocks();
+    mockPrismaService.scheduledEmailDelivery.findUnique.mockResolvedValue(null);
+    mockPrismaService.scheduledEmailDelivery.create.mockResolvedValue({ id: 'delivery-1' });
+    mockPrismaService.$executeRaw.mockResolvedValue(0);
+    mockPrismaService.$transaction.mockImplementation(
+      async (callback: (tx: unknown) => Promise<unknown>) => callback(mockPrismaService)
+    );
     mockNotificationsService.sendSystemNotification.mockResolvedValue({
       emailSent: 0,
       smsSent: 0,
@@ -399,14 +428,16 @@ describe('SchedulerService', () => {
 
   describe('handleBirthdayNotifications', () => {
     it('should find and log birthday employees', async () => {
-      const today = new Date();
+      const today = companyTodayIso();
       const mockEmployees = [
         {
           id: 'emp1',
           firstName: 'John',
           lastName: 'Doe',
           status: 'ACTIVE',
-          dateOfBirth: new Date(1990, today.getMonth(), today.getDate()),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          dateOfBirth: utcCivilDate(`1990-${today.slice(5)}`),
         },
       ];
 
@@ -424,14 +455,27 @@ describe('SchedulerService', () => {
     });
 
     it('should send birthday email when recipient exists and continue on send failures', async () => {
-      const today = new Date();
+      const today = companyTodayIso();
       const withEmail = {
         id: 'emp-with-email',
         firstName: 'Ann',
         lastName: 'Lee',
         status: 'ACTIVE',
-        dateOfBirth: new Date(1992, today.getMonth(), today.getDate()),
+        companyId: 'company-1',
+        company: { timezone: 'Asia/Kolkata' },
+        dateOfBirth: utcCivilDate(`1992-${today.slice(5)}`),
         workEmail: 'ann@example.com',
+        personalEmail: null,
+      };
+      const second = {
+        id: 'emp-second',
+        firstName: 'Ben',
+        lastName: 'Lee',
+        status: 'ACTIVE',
+        companyId: 'company-1',
+        company: { timezone: 'Asia/Kolkata' },
+        dateOfBirth: utcCivilDate(`1993-${today.slice(5)}`),
+        workEmail: 'ben@example.com',
         personalEmail: null,
       };
       const noEmail = {
@@ -439,7 +483,9 @@ describe('SchedulerService', () => {
         firstName: 'No',
         lastName: 'Mail',
         status: 'ACTIVE',
-        dateOfBirth: new Date(1991, today.getMonth(), today.getDate()),
+        companyId: 'company-1',
+        company: { timezone: 'Asia/Kolkata' },
+        dateOfBirth: utcCivilDate(`1991-${today.slice(5)}`),
         workEmail: null,
         personalEmail: null,
       };
@@ -448,15 +494,17 @@ describe('SchedulerService', () => {
         firstName: 'Null',
         lastName: 'Dob',
         status: 'ACTIVE',
+        companyId: 'company-1',
+        company: { timezone: 'Asia/Kolkata' },
         dateOfBirth: null,
         workEmail: 'null@example.com',
         personalEmail: null,
       };
 
-      mockPrismaService.employee.findMany.mockResolvedValue([withEmail, noEmail, nullDob]);
+      mockPrismaService.employee.findMany.mockResolvedValue([withEmail, second, noEmail, nullDob]);
       mockEmailService.sendTemplateEmail
         .mockRejectedValueOnce(new Error('smtp-down'))
-        .mockResolvedValueOnce(undefined);
+        .mockResolvedValueOnce({ success: true, messageId: 'ok' });
 
       await expect(service.handleBirthdayNotifications()).resolves.not.toThrow();
       expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledWith(
@@ -464,7 +512,77 @@ describe('SchedulerService', () => {
         'ann@example.com',
         expect.any(Object)
       );
+      expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledWith(
+        expect.any(String),
+        'ben@example.com',
+        expect.any(Object)
+      );
+      expect(mockPrismaService.scheduledEmailDelivery.create).toHaveBeenCalledTimes(1);
       expect(mockRecognitionService.createAutomatedCelebrationRecognitions).toHaveBeenCalled();
+    });
+
+    it('does not record a birthday when the provider returns success false', async () => {
+      const today = companyTodayIso();
+      mockPrismaService.employee.findMany.mockResolvedValue([
+        {
+          id: 'emp-fail',
+          firstName: 'Ann',
+          lastName: 'Lee',
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          dateOfBirth: utcCivilDate(`1992-${today.slice(5)}`),
+          workEmail: 'ann@example.com',
+        },
+      ]);
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: false, error: 'rejected' });
+
+      await service.handleBirthdayNotifications();
+
+      expect(mockPrismaService.scheduledEmailDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('skips a birthday that was already accepted for the company business date', async () => {
+      const today = companyTodayIso();
+      mockPrismaService.employee.findMany.mockResolvedValue([
+        {
+          id: 'emp-done',
+          firstName: 'Ann',
+          lastName: 'Lee',
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          dateOfBirth: utcCivilDate(`1992-${today.slice(5)}`),
+          workEmail: 'ann@example.com',
+        },
+      ]);
+      mockPrismaService.scheduledEmailDelivery.findUnique.mockResolvedValue({ id: 'already' });
+
+      await service.handleBirthdayNotifications();
+
+      expect(mockEmailService.sendTemplateEmail).not.toHaveBeenCalled();
+    });
+
+    it('matches a birthday on the company calendar date, not the host date', async () => {
+      const companyToday = companyTodayIso('Pacific/Kiritimati');
+      mockPrismaService.employee.findMany.mockResolvedValue([
+        {
+          id: 'emp-line',
+          firstName: 'Line',
+          lastName: 'Date',
+          companyId: 'company-line',
+          company: { timezone: 'Pacific/Kiritimati' },
+          dateOfBirth: utcCivilDate(`1988-${companyToday.slice(5)}`),
+          workEmail: 'line@example.com',
+        },
+      ]);
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: true });
+
+      await service.handleBirthdayNotifications();
+
+      expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledWith(
+        expect.any(String),
+        'line@example.com',
+        expect.any(Object)
+      );
     });
   });
 
@@ -499,7 +617,9 @@ describe('SchedulerService', () => {
           firstName: 'Jane',
           lastName: 'Smith',
           status: 'PROBATION',
-          probationEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          probationEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 7)),
         },
       ];
 
@@ -524,7 +644,9 @@ describe('SchedulerService', () => {
           lastName: 'Smith',
           employeeCode: 'E001',
           status: 'PROBATION',
-          probationEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          probationEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 7)),
         },
       ]);
       mockPrismaService.user.findMany.mockResolvedValueOnce([
@@ -546,7 +668,9 @@ describe('SchedulerService', () => {
           lastName: 'Doe',
           employeeCode: 'E002',
           status: 'PROBATION',
-          probationEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          probationEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 7)),
         },
       ]);
       mockPrismaService.user.findMany.mockResolvedValueOnce([]);
@@ -559,7 +683,9 @@ describe('SchedulerService', () => {
           lastName: 'D',
           employeeCode: 'E003',
           status: 'PROBATION',
-          probationEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          probationEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 7)),
         },
       ]);
       mockPrismaService.user.findMany.mockResolvedValueOnce([
@@ -567,6 +693,50 @@ describe('SchedulerService', () => {
       ]);
       mockEmailService.sendTemplateEmail.mockRejectedValueOnce(new Error('mail-down'));
       await expect(service.handleProbationEndReminders()).resolves.not.toThrow();
+      expect(mockPrismaService.scheduledEmailDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('sends one probation digest per company and retries only a failed company', async () => {
+      const employees = [
+        {
+          id: 'emp-a',
+          firstName: 'Jane',
+          lastName: 'Smith',
+          employeeCode: 'E001',
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          probationEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 7)),
+        },
+        {
+          id: 'emp-b',
+          firstName: 'Jon',
+          lastName: 'Smith',
+          employeeCode: 'E002',
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          probationEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 7)),
+        },
+      ];
+      mockPrismaService.employee.findMany.mockResolvedValue(employees);
+      mockPrismaService.user.findMany.mockResolvedValue([{ email: 'hr@example.com', employee: null }]);
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: false, error: 'rejected' });
+
+      await service.handleProbationEndReminders();
+      expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledTimes(1);
+      expect(mockPrismaService.scheduledEmailDelivery.create).not.toHaveBeenCalled();
+
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: true });
+      await service.handleProbationEndReminders();
+      expect(mockPrismaService.scheduledEmailDelivery.create).toHaveBeenCalledTimes(1);
+      expect(mockPrismaService.scheduledEmailDelivery.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            eventKey: 'probation-ending',
+            subjectId: 'company-1',
+            companyId: 'company-1',
+          }),
+        })
+      );
     });
   });
 
@@ -579,7 +749,9 @@ describe('SchedulerService', () => {
           lastName: 'Johnson',
           employmentType: 'CONTRACT',
           status: 'ACTIVE',
-          contractEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          contractEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 30)),
         },
       ];
 
@@ -605,7 +777,9 @@ describe('SchedulerService', () => {
           employeeCode: 'C001',
           employmentType: 'CONTRACT',
           status: 'ACTIVE',
-          contractEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          contractEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 30)),
         },
       ]);
       mockPrismaService.user.findMany.mockResolvedValueOnce([
@@ -623,7 +797,9 @@ describe('SchedulerService', () => {
           employeeCode: 'C002',
           employmentType: 'CONTRACT',
           status: 'ACTIVE',
-          contractEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          contractEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 30)),
         },
       ]);
       mockPrismaService.user.findMany.mockResolvedValueOnce([]);
@@ -637,7 +813,9 @@ describe('SchedulerService', () => {
           employeeCode: 'C003',
           employmentType: 'CONTRACT',
           status: 'ACTIVE',
-          contractEndDate: new Date(),
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          contractEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 30)),
         },
       ]);
       mockPrismaService.user.findMany.mockResolvedValueOnce([
@@ -645,6 +823,46 @@ describe('SchedulerService', () => {
       ]);
       mockEmailService.sendTemplateEmail.mockRejectedValueOnce(new Error('smtp-failure'));
       await expect(service.handleContractExpiryAlerts()).resolves.not.toThrow();
+      expect(mockPrismaService.scheduledEmailDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('sends one contract digest per company after the provider accepts it', async () => {
+      mockPrismaService.employee.findMany.mockResolvedValue([
+        {
+          id: 'contract-a',
+          firstName: 'Bob',
+          lastName: 'Johnson',
+          employeeCode: 'C001',
+          companyId: 'company-9',
+          company: { timezone: 'Asia/Kolkata' },
+          contractEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 30)),
+        },
+        {
+          id: 'contract-b',
+          firstName: 'Bea',
+          lastName: 'Johnson',
+          employeeCode: 'C002',
+          companyId: 'company-9',
+          company: { timezone: 'Asia/Kolkata' },
+          contractEndDate: utcCivilDate(addCivilDays(companyTodayIso(), 30)),
+        },
+      ]);
+      mockPrismaService.user.findMany.mockResolvedValue([
+        { email: 'hr-contract@example.com', employee: null },
+      ]);
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: true });
+
+      await service.handleContractExpiryAlerts();
+
+      expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledTimes(1);
+      expect(mockPrismaService.scheduledEmailDelivery.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            eventKey: 'contract-expiry',
+            subjectId: 'company-9',
+          }),
+        })
+      );
     });
   });
 
@@ -749,6 +967,8 @@ describe('SchedulerService', () => {
             id: 'emp2',
             firstName: 'Alice',
             lastName: 'Brown',
+            companyId: 'company-1',
+            company: { timezone: 'Asia/Kolkata' },
             workEmail: null,
             personalEmail: 'alice.personal@example.com',
             reportingManagerId: 'mgr-1',
@@ -784,6 +1004,8 @@ describe('SchedulerService', () => {
             id: 'emp3',
             firstName: 'No',
             lastName: 'Recipient',
+            companyId: 'company-1',
+            company: { timezone: 'Asia/Kolkata' },
             workEmail: null,
             personalEmail: null,
             reportingManagerId: null,
@@ -802,6 +1024,8 @@ describe('SchedulerService', () => {
             id: 'emp4',
             firstName: 'Err',
             lastName: 'Send',
+            companyId: 'company-1',
+            company: { timezone: 'Asia/Kolkata' },
             workEmail: 'err@example.com',
             personalEmail: null,
             reportingManagerId: null,
@@ -810,6 +1034,116 @@ describe('SchedulerService', () => {
       ]);
       mockEmailService.sendTemplateEmail.mockRejectedValueOnce(new Error('send-failed'));
       await expect(service.handleAttendanceRegularizationReminders()).resolves.not.toThrow();
+      expect(mockPrismaService.scheduledEmailDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('takes the advisory lock before the delivery check and records success only after acceptance', async () => {
+      const order: string[] = [];
+      const today = companyTodayIso();
+      mockPrismaService.employee.findMany.mockResolvedValue([
+        {
+          id: 'emp-order',
+          firstName: 'Ann',
+          lastName: 'Lee',
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          dateOfBirth: utcCivilDate(`1992-${today.slice(5)}`),
+          workEmail: 'ann@example.com',
+        },
+      ]);
+      mockPrismaService.$executeRaw.mockImplementation(async () => {
+        order.push('setup');
+        return 0;
+      });
+      mockPrismaService.scheduledEmailDelivery.findUnique.mockImplementation(async () => {
+        order.push('check');
+        return null;
+      });
+      mockEmailService.sendTemplateEmail.mockImplementation(async () => {
+        order.push('send');
+        return { success: true };
+      });
+      mockPrismaService.scheduledEmailDelivery.create.mockImplementation(async () => {
+        order.push('create');
+        return { id: 'delivery-1' };
+      });
+
+      await service.handleBirthdayNotifications();
+
+      expect(order).toEqual(['setup', 'setup', 'check', 'send', 'create']);
+    });
+
+    it('lets a failed birthday retry once and then blocks a second success the same business date', async () => {
+      const today = companyTodayIso();
+      const employee = {
+        id: 'emp-retry',
+        firstName: 'Ann',
+        lastName: 'Lee',
+        companyId: 'company-1',
+        company: { timezone: 'Asia/Kolkata' },
+        dateOfBirth: utcCivilDate(`1992-${today.slice(5)}`),
+        workEmail: 'ann@example.com',
+      };
+      mockPrismaService.employee.findMany.mockResolvedValue([employee]);
+      const sent = new Set<string>();
+      mockPrismaService.scheduledEmailDelivery.findUnique.mockImplementation(async ({ where }) => {
+        const key = where.companyId_eventKey_subjectId_businessDate.subjectId;
+        return sent.has(key) ? { id: key } : null;
+      });
+      mockPrismaService.scheduledEmailDelivery.create.mockImplementation(async ({ data }) => {
+        sent.add(data.subjectId);
+        return { id: data.subjectId };
+      });
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: false, error: 'rejected' });
+      await service.handleBirthdayNotifications();
+      mockEmailService.sendTemplateEmail.mockResolvedValueOnce({ success: true });
+      await service.handleBirthdayNotifications();
+      await service.handleBirthdayNotifications();
+
+      expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledTimes(2);
+      expect(mockPrismaService.scheduledEmailDelivery.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('serializes overlapping workers so only one sends the same birthday', async () => {
+      const today = companyTodayIso();
+      mockPrismaService.employee.findMany.mockResolvedValue([
+        {
+          id: 'emp-race',
+          firstName: 'Ann',
+          lastName: 'Lee',
+          companyId: 'company-1',
+          company: { timezone: 'Asia/Kolkata' },
+          dateOfBirth: utcCivilDate(`1992-${today.slice(5)}`),
+          workEmail: 'ann@example.com',
+        },
+      ]);
+      const sent = new Set<string>();
+      let queue: Promise<void> = Promise.resolve();
+      mockPrismaService.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const run = queue.then(() => callback(mockPrismaService));
+        queue = run.then(
+          () => undefined,
+          () => undefined
+        );
+        return run;
+      });
+      mockPrismaService.scheduledEmailDelivery.findUnique.mockImplementation(async ({ where }) => {
+        const key = where.companyId_eventKey_subjectId_businessDate.subjectId;
+        return sent.has(key) ? { id: key } : null;
+      });
+      mockPrismaService.scheduledEmailDelivery.create.mockImplementation(async ({ data }) => {
+        sent.add(data.subjectId);
+        return { id: data.subjectId };
+      });
+      mockEmailService.sendTemplateEmail.mockResolvedValue({ success: true });
+
+      await Promise.all([
+        service.handleBirthdayNotifications(),
+        service.handleBirthdayNotifications(),
+      ]);
+
+      expect(mockEmailService.sendTemplateEmail).toHaveBeenCalledTimes(1);
+      expect(mockPrismaService.scheduledEmailDelivery.create).toHaveBeenCalledTimes(1);
     });
   });
 

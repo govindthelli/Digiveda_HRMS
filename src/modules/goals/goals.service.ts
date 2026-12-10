@@ -3,9 +3,23 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma';
-import { GoalStatus, GoalType, GoalPriority, GoalRevisionStatus, Prisma } from '@prisma/client';
+import {
+  GoalStatus,
+  GoalType,
+  GoalPriority,
+  GoalRevisionStatus,
+  GoalCompletionStatus,
+  Prisma,
+} from '@prisma/client';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
+import {
+  applyEmployeeIdScope,
+  AuthorizationService,
+} from '../../common/authorization/authorization.service';
+import { DomainEventsService } from '../notifications/domain-events.service';
 import {
   CreateGoalDto,
   UpdateGoalDto,
@@ -13,15 +27,25 @@ import {
   RateGoalDto,
   RequestGoalRevisionDto,
   DecideGoalRevisionDto,
+  VerifyGoalCompletionDto,
 } from './dto';
 
 type NumericLike = Prisma.Decimal | number | string | null | undefined;
-type GoalActorContext = { roleCodes?: string[]; employeeId?: string | null };
+type GoalActorContext = {
+  roleCodes?: string[];
+  employeeId?: string | null;
+  userId?: string | null;
+  companyId?: string | null;
+};
 type GoalRevisionChanges = Omit<RequestGoalRevisionDto, 'reason'>;
 
 @Injectable()
 export class GoalsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly domainEvents?: DomainEventsService,
+    @Optional() private readonly authorization?: AuthorizationService
+  ) {}
 
   private toNumber(value: NumericLike): number {
     if (value === null || value === undefined) return 0;
@@ -87,6 +111,57 @@ export class GoalsService {
     }
   }
 
+  private roundWeight(value: number) {
+    return Math.round(value * 10) / 10;
+  }
+
+  /** Other goals for this person whose dates overlap the period, excluding cancelled ones. */
+  private async overlappingWeight(input: {
+    employeeId: string;
+    startDate: Date;
+    endDate: Date;
+    excludeGoalId?: string;
+  }) {
+    const goals = await this.prisma.goal.findMany({
+      where: {
+        employeeId: input.employeeId,
+        status: { not: GoalStatus.CANCELLED },
+        ...(input.excludeGoalId ? { id: { not: input.excludeGoalId } } : {}),
+        startDate: { lt: input.endDate },
+        endDate: { gt: input.startDate },
+      },
+      select: { weight: true },
+    });
+    return goals.reduce((sum, goal) => sum + Number(goal.weight || 0), 0);
+  }
+
+  private async assertWeightFits(input: {
+    employeeId: string;
+    startDate: Date;
+    endDate: Date;
+    weight: number;
+    excludeGoalId?: string;
+    /** Approval and an active plan must land on exactly 100. A draft may stay under 100. */
+    exact?: boolean;
+  }) {
+    if (input.weight < 0.1 || input.weight > 100) {
+      throw new BadRequestException('Enter a weight between 0.1 and 100.');
+    }
+    const others = await this.overlappingWeight(input);
+    const total = this.roundWeight(others + input.weight);
+    const open = this.roundWeight(Math.max(0, 100 - others));
+    if (total > 100) {
+      throw new BadRequestException(
+        `This weight puts the period over 100%. ${open}% is still open.`
+      );
+    }
+    if (input.exact && Math.abs(total - 100) > 0.05) {
+      throw new BadRequestException(
+        `Goals for this period add up to ${total}%. They must add up to 100% before approval.`
+      );
+    }
+  }
+
   private validateSmartGoal(dto: CreateGoalDto) {
     if (!dto.description || dto.description.trim().length < 10) {
       throw new BadRequestException(
@@ -111,11 +186,12 @@ export class GoalsService {
   private async ensureEmployeeExists(employeeId: string) {
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
-      select: { id: true },
+      select: { id: true, companyId: true },
     });
     if (!employee) {
       throw new NotFoundException('Employee not found');
     }
+    return employee;
   }
 
   private async ensureGoalExists(goalId: string, fieldName: string) {
@@ -305,6 +381,10 @@ export class GoalsService {
       parentGoalId: dto.parentGoalId,
       alignedCompanyGoalId: dto.alignedCompanyGoalId,
     });
+    if (dto.weight === undefined || dto.weight === null) {
+      throw new BadRequestException('Enter how much of the 100% this goal should count for.');
+    }
+    await this.assertWeightFits({ employeeId, startDate, endDate, weight: dto.weight });
 
     const createdGoal = await this.prisma.goal.create({
       data: {
@@ -316,11 +396,12 @@ export class GoalsService {
         metricType: dto.metricType,
         targetValue: this.toDecimal(dto.targetValue),
         unit: dto.unit,
-        weight: dto.weight || 1.0,
+        weight: dto.weight,
         startDate,
         endDate,
         parentGoalId: dto.parentGoalId,
         alignedCompanyGoalId: dto.alignedCompanyGoalId,
+        reviewCycleId: dto.reviewCycleId,
         status: GoalStatus.DRAFT,
       },
       include: {
@@ -330,6 +411,30 @@ export class GoalsService {
         parentGoal: true,
       },
     });
+
+    const ownerCompanyId = (await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { companyId: true },
+    }))?.companyId;
+    const assignedByOther = Boolean(actor?.employeeId && actor.employeeId !== employeeId);
+    if (assignedByOther && this.domainEvents && ownerCompanyId) {
+      await this.domainEvents.enqueue(this.prisma, {
+        companyId: ownerCompanyId,
+        eventKey: 'goal.assigned',
+        idempotencyKey: `goal.assigned:${createdGoal.id}`,
+        actorUserId: actor?.userId,
+        payload: {
+          recipientEmployeeIds: [employeeId],
+          actorUserId: actor?.userId,
+          actorEmployeeId: actor?.employeeId,
+          entityType: 'goal',
+          entityId: createdGoal.id,
+          link: '/performance/my-goals',
+          variables: { title: createdGoal.title },
+        },
+      });
+      this.domainEvents.kick();
+    }
 
     return this.normalizeGoal(createdGoal);
   }
@@ -342,13 +447,20 @@ export class GoalsService {
     type?: GoalType;
     year?: number;
     companyId?: string | null;
+    actor?: AuthenticatedUser | null;
   }) {
-    const { skip, take, employeeId, status, type, year, companyId } = params;
+    const { skip, take, employeeId, status, type, year, companyId, actor } = params;
 
     const where: Prisma.GoalWhereInput = {};
-    if (employeeId) where.employeeId = employeeId;
     if (status) where.status = status;
     if (type) where.type = type;
+    if (actor && this.authorization) {
+      const scope = await this.authorization.scopeWhere(actor, 'performance.goal.read');
+      const scoped = applyEmployeeIdScope(employeeId, scope);
+      if (scoped) where.employeeId = scoped;
+    } else if (employeeId) {
+      where.employeeId = employeeId;
+    }
     // Goal has no companyId column; scope through the tenant-isolated employee relation.
     if (companyId) where.employee = { companyId };
     if (year) {
@@ -437,6 +549,18 @@ export class GoalsService {
       currentGoalId: id,
     });
 
+    const nextStatus = dto.status ?? existingGoal.status;
+    if (nextStatus !== GoalStatus.CANCELLED) {
+      await this.assertWeightFits({
+        employeeId: existingGoal.employeeId,
+        startDate: resolvedStartDate,
+        endDate: resolvedEndDate,
+        weight: dto.weight ?? Number(existingGoal.weight ?? 0),
+        excludeGoalId: id,
+        exact: nextStatus !== GoalStatus.DRAFT,
+      });
+    }
+
     const updatedGoal = await this.prisma.goal.update({
       where: { id },
       data: {
@@ -519,7 +643,7 @@ export class GoalsService {
     }
 
     // Enforce tenant scope on the parent goal before touching its revision.
-    await this.findOne(goalId, companyId);
+    const parentGoal = await this.findOne(goalId, companyId);
 
     const revision = await this.prisma.goalRevision.findFirst({
       where: { id: revisionId, goalId },
@@ -548,6 +672,16 @@ export class GoalsService {
       parentGoalId: changes.parentGoalId,
       alignedCompanyGoalId: changes.alignedCompanyGoalId,
       currentGoalId: goalId,
+    });
+    const nextStart = changes.startDate ? new Date(changes.startDate) : parentGoal.startDate;
+    const nextEnd = changes.endDate ? new Date(changes.endDate) : parentGoal.endDate;
+    await this.assertWeightFits({
+      employeeId: parentGoal.employeeId,
+      startDate: nextStart,
+      endDate: nextEnd,
+      weight: changes.weight ?? Number(parentGoal.weight ?? 0),
+      excludeGoalId: goalId,
+      exact: true,
     });
 
     const goal = await this.prisma.goal.update({
@@ -595,17 +729,51 @@ export class GoalsService {
     if (goal.status !== GoalStatus.PENDING_APPROVAL && goal.status !== GoalStatus.DRAFT) {
       throw new BadRequestException('Only goals in DRAFT or PENDING_APPROVAL can be approved');
     }
-
-    const approvedGoal = await this.prisma.goal.update({
-      where: { id },
-      data: {
-        status: GoalStatus.ACTIVE,
-        approvedById: approverId,
-        approvedAt: new Date(),
-      },
+    await this.assertWeightFits({
+      employeeId: goal.employeeId,
+      startDate: goal.startDate,
+      endDate: goal.endDate,
+      weight: Number(goal.weight ?? 0),
+      excludeGoalId: goal.id,
+      exact: true,
     });
 
-    return this.normalizeGoal(approvedGoal);
+    const write = async (tx: Prisma.TransactionClient | PrismaService) => {
+      const approvedGoal = await tx.goal.update({
+        where: { id },
+        data: {
+          status: GoalStatus.ACTIVE,
+          approvedById: approverId,
+          approvedAt: new Date(),
+        },
+      });
+      const ownerCompanyId =
+        (goal as { employee?: { companyId?: string | null } }).employee?.companyId ||
+        actor?.companyId;
+      if (this.domainEvents && ownerCompanyId) {
+        await this.domainEvents.enqueue(tx, {
+          companyId: ownerCompanyId,
+          eventKey: 'goal.approved',
+          idempotencyKey: `goal.approved:${approvedGoal.id}`,
+          actorUserId: actor?.userId,
+          payload: {
+            recipientEmployeeIds: [goal.employeeId],
+            actorUserId: actor?.userId,
+            actorEmployeeId: actor?.employeeId,
+            entityType: 'goal',
+            entityId: approvedGoal.id,
+            link: '/performance/my-goals',
+            variables: { title: approvedGoal.title },
+          },
+        });
+      }
+      return this.normalizeGoal(approvedGoal);
+    };
+
+    if (this.domainEvents) {
+      return this.domainEvents.runInTransaction(this.prisma, tx => write(tx));
+    }
+    return write(this.prisma);
   }
 
   async submitForApproval(id: string, employeeId: string, companyId?: string | null) {
@@ -618,6 +786,14 @@ export class GoalsService {
     if (goal.status !== GoalStatus.DRAFT) {
       throw new BadRequestException('Only goals in DRAFT can be submitted for approval');
     }
+    await this.assertWeightFits({
+      employeeId: goal.employeeId,
+      startDate: goal.startDate,
+      endDate: goal.endDate,
+      weight: Number(goal.weight ?? 0),
+      excludeGoalId: goal.id,
+      exact: true,
+    });
 
     const submittedGoal = await this.prisma.goal.update({
       where: { id },
@@ -675,12 +851,21 @@ export class GoalsService {
     });
 
     // Update goal's current value
+    const alreadyClosed = goal.status === GoalStatus.COMPLETED;
     const updatedGoal = await this.prisma.goal.update({
       where: { id },
       data: {
         currentValue: new Prisma.Decimal(dto.newValue),
-        status: isComplete ? GoalStatus.COMPLETED : GoalStatus.IN_PROGRESS,
-        completedAt: isComplete ? new Date() : null,
+        status: alreadyClosed ? GoalStatus.COMPLETED : GoalStatus.IN_PROGRESS,
+        completedAt: alreadyClosed ? goal.completedAt : null,
+        ...(alreadyClosed
+          ? {}
+          : {
+              completionStatus: isComplete
+                ? GoalCompletionStatus.PENDING_VERIFICATION
+                : GoalCompletionStatus.NOT_SUBMITTED,
+              completionSubmittedAt: isComplete ? new Date() : null,
+            }),
       },
       include: {
         progressUpdates: {
@@ -691,6 +876,102 @@ export class GoalsService {
     });
 
     return this.normalizeGoal(updatedGoal);
+  }
+
+  async submitCompletion(id: string, employeeId: string, companyId?: string | null) {
+    const goal = await this.findOne(id, companyId);
+    if (goal.employeeId !== employeeId) {
+      throw new ForbiddenException('Only the goal owner can submit it for verification');
+    }
+    if (goal.status !== GoalStatus.ACTIVE && goal.status !== GoalStatus.IN_PROGRESS) {
+      throw new BadRequestException('Only an active goal can be submitted for verification');
+    }
+    const updated = await this.prisma.goal.update({
+      where: { id },
+      data: {
+        status: GoalStatus.IN_PROGRESS,
+        completionStatus: GoalCompletionStatus.PENDING_VERIFICATION,
+        completionSubmittedAt: new Date(),
+        completedAt: null,
+      },
+    });
+    const owner = await this.prisma.employee.findUnique({
+      where: { id: goal.employeeId },
+      select: { companyId: true, reportingManagerId: true },
+    });
+    if (this.domainEvents && owner?.companyId && owner.reportingManagerId) {
+      await this.domainEvents.enqueue(this.prisma, {
+        companyId: owner.companyId,
+        eventKey: 'goal.completion.submitted',
+        idempotencyKey: `goal.completion.submitted:${id}:${updated.completionSubmittedAt?.toISOString()}`,
+        payload: {
+          recipientEmployeeIds: [owner.reportingManagerId],
+          entityType: 'goal',
+          entityId: id,
+          link: '/performance/goals',
+          variables: { title: goal.title },
+        },
+      });
+      this.domainEvents.kick();
+    }
+    return this.normalizeGoal(updated);
+  }
+
+  async verifyCompletion(
+    id: string,
+    actor: GoalActorContext,
+    dto: VerifyGoalCompletionDto,
+    companyId?: string | null
+  ) {
+    const goal = await this.findOne(id, companyId);
+    await this.assertActorCanManageEmployeeGoal(goal.employeeId, actor);
+    if (actor.employeeId && goal.employeeId === String(actor.employeeId).trim()) {
+      throw new ForbiddenException('Cannot approve your own request');
+    }
+    if (goal.completionStatus !== GoalCompletionStatus.PENDING_VERIFICATION) {
+      throw new BadRequestException('This goal is not waiting for verification');
+    }
+    const approved = dto.decision === 'approve';
+    const updated = await this.prisma.goal.update({
+      where: { id },
+      data: approved
+        ? {
+            status: GoalStatus.COMPLETED,
+            completionStatus: GoalCompletionStatus.VERIFIED,
+            completedAt: new Date(),
+            completionVerifiedAt: new Date(),
+            completionVerifiedById: actor.employeeId,
+            completionNotes: dto.notes,
+          }
+        : {
+            status: GoalStatus.IN_PROGRESS,
+            completionStatus: GoalCompletionStatus.CHANGES_REQUESTED,
+            completionNotes: dto.notes,
+          },
+    });
+    const owner = await this.prisma.employee.findUnique({
+      where: { id: goal.employeeId },
+      select: { companyId: true, userId: true },
+    });
+    if (this.domainEvents && owner?.companyId) {
+      await this.domainEvents.enqueue(this.prisma, {
+        companyId: owner.companyId,
+        eventKey: 'goal.completion.verified',
+        idempotencyKey: `goal.completion.verified:${id}:${dto.decision}:${updated.updatedAt?.toISOString?.() ?? ''}`,
+        actorUserId: actor.userId,
+        payload: {
+          recipientEmployeeIds: [goal.employeeId],
+          actorUserId: actor.userId,
+          actorEmployeeId: actor.employeeId,
+          entityType: 'goal',
+          entityId: id,
+          link: '/performance/my-goals',
+          variables: { title: goal.title, decision: dto.decision },
+        },
+      });
+      this.domainEvents.kick();
+    }
+    return this.normalizeGoal(updated);
   }
 
   async rateGoal(
@@ -732,6 +1013,10 @@ export class GoalsService {
       include: {
         parentGoal: {
           select: { id: true, title: true },
+        },
+        progressUpdates: {
+          orderBy: { createdAt: 'desc' },
+          take: 8,
         },
         _count: {
           select: { progressUpdates: true },

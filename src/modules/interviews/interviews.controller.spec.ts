@@ -1,4 +1,7 @@
+import 'reflect-metadata';
 import { InterviewStatus } from '@prisma/client';
+import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
+import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { InterviewsController } from './interviews.controller';
 
 describe('InterviewsController', () => {
@@ -22,6 +25,8 @@ describe('InterviewsController', () => {
       reschedule: jest.fn(),
       sendReminder: jest.fn(),
       selfSchedule: jest.fn(),
+      getPublicSelfSchedule: jest.fn(),
+      getPublicSelfScheduleAvailability: jest.fn(),
       getInterviewerAvailability: jest.fn(),
       getPanelStatistics: jest.fn(),
       setInterviewerTrainingVerified: jest.fn(),
@@ -89,5 +94,27 @@ describe('InterviewsController', () => {
       user
     );
     expect(service.getPanelStatistics).toHaveBeenCalledWith('company-1', user);
+  });
+
+  it('exposes self-schedule reads without HR auth and keeps interview detail protected', async () => {
+    await controller.getPublicSelfSchedule('token-1');
+    await controller.getPublicSelfScheduleAvailability('token-1');
+
+    expect(service.getPublicSelfSchedule).toHaveBeenCalledWith('token-1');
+    expect(service.getPublicSelfScheduleAvailability).toHaveBeenCalledWith('token-1');
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, InterviewsController.prototype.getPublicSelfSchedule)).toBe(
+      true
+    );
+    expect(
+      Reflect.getMetadata(IS_PUBLIC_KEY, InterviewsController.prototype.getPublicSelfScheduleAvailability)
+    ).toBe(true);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, InterviewsController.prototype.selfSchedule)).toBe(true);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, InterviewsController.prototype.findOne)).toBeUndefined();
+    expect(Reflect.getMetadata(ROLES_KEY, InterviewsController.prototype.findOne)).toEqual(
+      expect.arrayContaining(['HR_ADMIN', 'EMPLOYEE'])
+    );
+    expect(
+      Reflect.getMetadata(ROLES_KEY, InterviewsController.prototype.getInterviewerAvailability)
+    ).toEqual(expect.arrayContaining(['HR_ADMIN']));
   });
 });

@@ -17,6 +17,13 @@ import {
 } from '../../common/utils/locale.util';
 import { StatutoryRatesService } from './statutory-rates.service';
 import {
+  approvedSalariesForPeriod,
+  arrearsForBackdatedRevision,
+  blendSalaryForPeriod,
+  formatArrearsPeriodLabel,
+  payrollEmployeeSalaryWhere,
+} from './payroll-salary-period';
+import {
   CreatePayrollRunDto,
   ProcessPayrollDto,
   InitiateFullAndFinalDto,
@@ -79,6 +86,7 @@ type PayslipItemSnapshot = {
   componentType: 'EARNING' | 'DEDUCTION' | 'REIMBURSEMENT';
   componentName: string;
   amount: number;
+  arrearsSettledKey?: string | null;
 };
 
 type BenefitPayrollComponentCode =
@@ -214,8 +222,17 @@ type PayrollComputationEntry = {
   taxBreakdown: PayrollTaxBreakdown | null;
 };
 
+type PayrollComputationException = {
+  employeeId: string;
+  employeeCode: string;
+  severity: 'HIGH' | 'MEDIUM';
+  code: string;
+  message: string;
+};
+
 type PayrollComputationResult = {
   entries: PayrollComputationEntry[];
+  computationExceptions: PayrollComputationException[];
   totals: {
     totalGross: number;
     totalDeductions: number;
@@ -267,8 +284,8 @@ export abstract class PayrollSharedService {
       },
       include: {
         salaries: {
-          where: { isCurrent: true },
-          take: 1,
+          where: payrollEmployeeSalaryWhere,
+          orderBy: { effectiveFrom: 'asc' },
           include: {
             components: {
               include: {
@@ -288,8 +305,13 @@ export abstract class PayrollSharedService {
       },
     })) as Array<{
       id: string;
+      employeeCode: string;
       salaries: Array<{
         monthlyGross: Prisma.Decimal | number;
+        effectiveFrom?: Date | null;
+        effectiveTo?: Date | null;
+        approvalStatus?: string | null;
+        isCurrent?: boolean | null;
         components: SalaryComponentSnapshot[];
       }>;
       location: { state: string | null } | null;
@@ -315,6 +337,7 @@ export abstract class PayrollSharedService {
     );
 
     const entries: PayrollComputationEntry[] = [];
+    const computationExceptions: PayrollComputationException[] = [];
     const totals = {
       totalGross: 0,
       totalDeductions: 0,
@@ -350,23 +373,34 @@ export abstract class PayrollSharedService {
           );
 
     for (const employee of employees) {
-      const currentSalary = employee.salaries[0];
+      const currentSalary = this.blendedApprovedSalary(
+        employee.salaries,
+        run.payPeriodStart,
+        run.payPeriodEnd
+      );
       if (!currentSalary) {
+        computationExceptions.push({
+          employeeId: employee.id,
+          employeeCode: employee.employeeCode,
+          severity: 'HIGH',
+          code: 'MISSING_SALARY',
+          message: 'No approved salary covers this pay period',
+        });
         continue;
       }
 
-      let presentDays = totalDays;
-      if (dto.includeAttendance !== false) {
-        const attendance = await this.getAttendanceSummary(
-          employee.id,
-          run.payPeriodStart,
-          run.payPeriodEnd
-        );
-        presentDays = Math.min(totalDays, Math.max(0, attendance.presentDays));
-      }
+      try {
+      const automaticArrears = await this.automaticBackdatedArrears(
+        employee.id,
+        employee.salaries,
+        run
+      );
 
+      let presentDays = totalDays;
       let paidLeaveDays = 0;
       let unpaidLeaveDays = 0;
+      let lopDays = 0;
+
       if (dto.includeLeaveData !== false) {
         const leaveSummary = await this.getLeaveSummary(
           employee.id,
@@ -377,13 +411,35 @@ export abstract class PayrollSharedService {
         unpaidLeaveDays = leaveSummary.unpaidLeaveDays;
       }
 
-      const importedLop = this.readMapAmount(dto.leaveWithoutPayDaysByEmployeeId, employee.id);
-      // calculatedLop already captures unpaid leave: getAttendanceSummary counts only
-      // PRESENT/WFH/CLIENT_VISIT (ON_LEAVE/HALF_DAY are excluded), so days taken as
-      // unpaid leave are part of (totalDays - presentDays - paidLeaveDays). Adding
-      // unpaidLeaveDays on top would double-count it and over-deduct the employee.
-      const calculatedLop = Math.max(0, totalDays - presentDays - paidLeaveDays);
-      const lopDays = Math.min(totalDays, importedLop > 0 ? importedLop : calculatedLop);
+      if (!isOffCycle) {
+        if (dto.includeAttendance !== false) {
+          const paidSummary = await this.getPaidDaysSummary(
+            employee.id,
+            run.companyId,
+            run.payPeriodStart,
+            run.payPeriodEnd,
+            paidLeaveDays
+          );
+          presentDays = Math.min(totalDays, paidSummary.paidDays);
+        }
+
+        const lopResolution = await this.resolveEmployeeLopDays(
+          employee.id,
+          employee.employeeCode,
+          run,
+          dto,
+          totalDays,
+          dto.includeLeaveData !== false
+        );
+        lopDays = lopResolution.lopDays;
+        if (lopResolution.warning) {
+          computationExceptions.push({
+            ...lopResolution.warning,
+            employeeCode: lopResolution.warning.employeeCode ?? '',
+          });
+        }
+      }
+
       const leaveDays = Math.min(totalDays, paidLeaveDays + unpaidLeaveDays);
       // Off-cycle runs pay no regular salary, so the payout ratio (used to prorate
       // basic and all regular salary components) is 0.
@@ -398,7 +454,8 @@ export abstract class PayrollSharedService {
         : this.roundCurrency((totalDays - lopDays) * perDayGross);
 
       const variablePay = this.readMapAmount(dto.variablePayByEmployeeId, employee.id);
-      const arrearsPay = this.readMapAmount(dto.arrearsByEmployeeId, employee.id);
+      const manualArrearsPay = this.readMapAmount(dto.arrearsByEmployeeId, employee.id);
+      const arrearsPay = this.roundCurrency(manualArrearsPay + automaticArrears.total);
 
       // Shift allowances & holiday/weekend/night-shift premiums (regular runs only).
       const shiftEarnings = isOffCycle
@@ -448,7 +505,7 @@ export abstract class PayrollSharedService {
       let basicSalary = this.roundCurrency(monthlyGross * 0.4 * payoutRatio);
       if (currentSalary.components?.length) {
         const basicComponent = currentSalary.components.find(
-          component => component.component.code === 'BASIC'
+          component => component.component?.code === 'BASIC'
         );
         if (basicComponent) {
           basicSalary = this.roundCurrency(Number(basicComponent.monthlyAmount) * payoutRatio);
@@ -470,13 +527,24 @@ export abstract class PayrollSharedService {
       // Professional tax & LWF are Indian monthly statutory items, already levied
       // in the regular run; never on an off-cycle payout and never for a CUSTOM
       // (multi-country) regime, which carries its own tax rules.
-      const professionalTax =
-        isOffCycle || isCustomRegime
-          ? 0
-          : await this.calculateProfessionalTax(
-              grossEarnings,
-              employee.location?.state ?? 'DEFAULT'
-            );
+      let professionalTax = 0;
+      if (!isOffCycle && !isCustomRegime) {
+        const ptResolution = await this.resolveProfessionalTax(
+          grossEarnings,
+          employee.location?.state ?? 'DEFAULT'
+        );
+        if (ptResolution.slabMissing) {
+          computationExceptions.push({
+            employeeId: employee.id,
+            employeeCode: employee.employeeCode,
+            severity: 'HIGH',
+            code: 'PT_SLAB_MISSING',
+            message: `Professional tax slab missing for state ${employee.location?.state ?? 'DEFAULT'}`,
+          });
+          continue;
+        }
+        professionalTax = ptResolution.tax;
+      }
       const lwf =
         isOffCycle || isCustomRegime
           ? { employee: 0, employer: 0 }
@@ -548,7 +616,7 @@ export abstract class PayrollSharedService {
       const items = [
         ...this.buildPayslipItems(currentSalary.components, payoutRatio, {
           variablePay,
-          arrearsPay,
+          arrearsPay: manualArrearsPay,
           overtimePay,
           reimbursementPayout,
           advanceRecovery,
@@ -556,6 +624,22 @@ export abstract class PayrollSharedService {
         }),
         ...benefitAdjustments.items,
       ];
+      if (automaticArrears.lines.length) {
+        const arrearTemplate =
+          currentSalary.components.find(component => component.component?.code === 'ARREARS') ||
+          currentSalary.components[0];
+        if (arrearTemplate?.componentId) {
+          for (const line of automaticArrears.lines) {
+            items.push({
+              componentId: arrearTemplate.componentId,
+              componentType: 'EARNING',
+              componentName: line.displayName,
+              amount: line.amount,
+              arrearsSettledKey: line.settledKey,
+            });
+          }
+        }
+      }
 
       entries.push({
         employeeId: employee.id,
@@ -594,9 +678,20 @@ export abstract class PayrollSharedService {
       totals.totalESI = this.roundCurrency(totals.totalESI + esiEmployee);
       totals.totalPT = this.roundCurrency(totals.totalPT + professionalTax);
       totals.totalTDS = this.roundCurrency(totals.totalTDS + tds);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Payroll computation failed for this employee';
+        computationExceptions.push({
+          employeeId: employee.id,
+          employeeCode: employee.employeeCode,
+          severity: 'HIGH',
+          code: 'COMPUTATION_FAILED',
+          message,
+        });
+      }
     }
 
-    return { entries, totals };
+    return { entries, computationExceptions, totals };
   }
 
   protected validateCyclePeriod(
@@ -759,28 +854,7 @@ export abstract class PayrollSharedService {
       });
     }
 
-    await this.revertAdvanceRecoveriesInTransaction(tx, payrollRunId);
-
-    await tx.reimbursement.updateMany({
-      where: {
-        paidInPayrollId: payrollRunId,
-      },
-      data: {
-        status: ReimbursementStatus.APPROVED,
-        paidAt: null,
-        paidInPayrollId: null,
-      },
-    });
-
-    await tx.overtimeRequest.updateMany({
-      where: {
-        payoutReference: payrollRunId,
-      },
-      data: {
-        payoutProcessed: false,
-        payoutReference: null,
-      },
-    });
+    await this.revertRunSideEffectsInTransaction(tx, payrollRunId);
 
     await tx.payslip.deleteMany({
       where: { payrollRunId },
@@ -808,10 +882,161 @@ export abstract class PayrollSharedService {
         releasedAt: null,
         approvedAt: null,
         approvedById: null,
+        paidById: null,
+        unlockRequestedById: null,
+        unlockRequestedAt: null,
+        unlockReason: null,
         exceptionSummary: options.exceptionSummary ?? Prisma.JsonNull,
         notes: options.appendNote
           ? [currentRun.notes, options.appendNote].filter(Boolean).join('\n')
           : currentRun.notes,
+      },
+    });
+  }
+
+  /**
+   * Undo everything a processed run wrote outside its own payslips. Must run before the
+   * payslips are deleted: payroll_loan_recoveries cascade-delete with them.
+   */
+  protected async revertRunSideEffectsInTransaction(
+    tx: Prisma.TransactionClient,
+    payrollRunId: string
+  ) {
+    await this.revertAdvanceRecoveriesInTransaction(tx, payrollRunId);
+    await this.revertLoanRecoveriesInTransaction(tx, payrollRunId);
+
+    await tx.reimbursement.updateMany({
+      where: {
+        paidInPayrollId: payrollRunId,
+      },
+      data: {
+        status: ReimbursementStatus.APPROVED,
+        paidAt: null,
+        paidInPayrollId: null,
+      },
+    });
+
+    await tx.overtimeRequest.updateMany({
+      where: {
+        payoutReference: payrollRunId,
+      },
+      data: {
+        payoutProcessed: false,
+        payoutReference: null,
+      },
+    });
+  }
+
+  protected async revertLoanRecoveriesInTransaction(
+    tx: Prisma.TransactionClient,
+    payrollRunId: string
+  ) {
+    const recoveries = await tx.payrollLoanRecovery.findMany({
+      where: { payrollRunId },
+      select: { loanId: true, amount: true },
+    });
+
+    const amountByLoanId = new Map<string, number>();
+    for (const recovery of recoveries) {
+      amountByLoanId.set(
+        recovery.loanId,
+        (amountByLoanId.get(recovery.loanId) ?? 0) + Number(recovery.amount)
+      );
+    }
+
+    for (const [loanId, amount] of amountByLoanId) {
+      const loan = await tx.loan.findUnique({
+        where: { id: loanId },
+        select: { id: true, totalRepaid: true, remainingAmount: true, status: true },
+      });
+      if (!loan) {
+        continue;
+      }
+
+      const nextTotalRepaid = this.roundCurrency(Math.max(0, Number(loan.totalRepaid) - amount));
+      const nextRemaining = this.roundCurrency(Number(loan.remainingAmount) + amount);
+      const repaymentStatuses: LoanStatus[] = [LoanStatus.REPAYING, LoanStatus.CLOSED];
+      const nextStatus = !repaymentStatuses.includes(loan.status)
+        ? loan.status
+        : nextTotalRepaid <= 0
+          ? LoanStatus.DISBURSED
+          : nextRemaining > 0
+            ? LoanStatus.REPAYING
+            : LoanStatus.CLOSED;
+
+      await tx.loan.update({
+        where: { id: loan.id },
+        data: {
+          totalRepaid: nextTotalRepaid,
+          remainingAmount: nextRemaining,
+          status: nextStatus,
+        },
+      });
+    }
+
+    await tx.payrollLoanRecovery.deleteMany({
+      where: { payrollRunId },
+    });
+  }
+
+  protected async writePayrollAudit(
+    client: Prisma.TransactionClient | PrismaService,
+    entry: {
+      companyId: string | null;
+      userId?: string | null;
+      action: string;
+      entityId: string;
+      entityType?: string;
+      oldValue?: Record<string, unknown> | null;
+      newValue?: Record<string, unknown> | null;
+    }
+  ) {
+    await client.auditLog.create({
+      data: {
+        companyId: entry.companyId,
+        userId: entry.userId?.trim() || null,
+        action: entry.action,
+        module: 'PAYROLL',
+        entityId: entry.entityId,
+        entityType: entry.entityType ?? 'PAYROLL_RUN',
+        oldValue: (entry.oldValue ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+        newValue: {
+          ...(entry.newValue ?? {}),
+          at: new Date().toISOString(),
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  protected async writePayrollApprovalLog(
+    client: Prisma.TransactionClient | PrismaService,
+    entry: {
+      companyId: string;
+      payrollRunId: string;
+      fromStatus: PayrollStatus;
+      toStatus: PayrollStatus;
+      actorId?: string | null;
+      role: string;
+      action: string;
+      remarks?: string | null;
+      isOverride?: boolean;
+    }
+  ) {
+    const approvalLog = (client as Prisma.TransactionClient).payrollApprovalLog;
+    if (!approvalLog?.create) {
+      return;
+    }
+    await approvalLog.create({
+      data: {
+        companyId: entry.companyId,
+        payrollRunId: entry.payrollRunId,
+        fromStatus: entry.fromStatus,
+        toStatus: entry.toStatus,
+        actorId: entry.actorId?.trim() || null,
+        role: entry.role,
+        action: entry.action,
+        remarks: entry.remarks?.trim() || null,
+        isOverride: entry.isOverride ?? false,
       },
     });
   }
@@ -887,6 +1112,30 @@ export abstract class PayrollSharedService {
     }
 
     return AdvanceStatus.DISBURSED;
+  }
+
+  protected mergePayrollExceptionLists<
+    T extends {
+      employeeId: string;
+      employeeCode: string;
+      severity: 'HIGH' | 'MEDIUM';
+      code: string;
+      message: string;
+    },
+  >(primary: T[], ...additional: T[][]): T[] {
+    const seen = new Set<string>();
+    const merged: T[] = [];
+    for (const list of [primary, ...additional]) {
+      for (const item of list) {
+        const key = `${item.employeeId}:${item.code}`;
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
   }
 
   protected summarizePayrollExceptions(
@@ -2430,6 +2679,151 @@ export abstract class PayrollSharedService {
     return this.roundCurrency(amount);
   }
 
+  protected hasExplicitLopOverride(
+    map: Record<string, number> | undefined,
+    employeeId: string
+  ): boolean {
+    return Boolean(map && Object.prototype.hasOwnProperty.call(map, employeeId));
+  }
+
+  /**
+   * LOP precedence: manual map (0 is explicit) → payroll_lop_inputs for the run month →
+   * ABSENT attendance rows + approved unpaid leave. Never infer LOP from calendar gaps.
+   */
+  protected async resolveEmployeeLopDays(
+    employeeId: string,
+    employeeCode: string | null | undefined,
+    run: { companyId: string; year: number; month: number; payPeriodStart: Date; payPeriodEnd: Date },
+    dto: ProcessPayrollDto,
+    totalDays: number,
+    includeLeaveData: boolean
+  ): Promise<{
+    lopDays: number;
+    warning?: {
+      employeeId: string;
+      employeeCode?: string;
+      severity: 'HIGH' | 'MEDIUM';
+      code: string;
+      message: string;
+    };
+  }> {
+    if (this.hasExplicitLopOverride(dto.leaveWithoutPayDaysByEmployeeId, employeeId)) {
+      return {
+        lopDays: Math.min(
+          totalDays,
+          Math.max(0, this.readMapAmount(dto.leaveWithoutPayDaysByEmployeeId, employeeId))
+        ),
+      };
+    }
+
+    const storedLop = await this.sumPayrollLopInputs(
+      employeeId,
+      run.companyId,
+      run.year,
+      run.month
+    );
+    if (storedLop !== null) {
+      return { lopDays: Math.min(totalDays, Math.max(0, storedLop)) };
+    }
+
+    const absentDays = await this.countAbsentAttendanceDays(
+      employeeId,
+      run.payPeriodStart,
+      run.payPeriodEnd
+    );
+    let unpaidLeaveDays = 0;
+    if (includeLeaveData) {
+      const leaveSummary = await this.getLeaveSummary(
+        employeeId,
+        run.payPeriodStart,
+        run.payPeriodEnd
+      );
+      unpaidLeaveDays = leaveSummary.unpaidLeaveDays;
+    }
+
+    const lopDays = Math.min(totalDays, Math.max(0, absentDays + unpaidLeaveDays));
+    const hasAttendance = await this.hasAttendanceRows(
+      employeeId,
+      run.payPeriodStart,
+      run.payPeriodEnd
+    );
+    const hasLopInputRow = await this.hasPayrollLopInputRow(
+      employeeId,
+      run.companyId,
+      run.year,
+      run.month
+    );
+
+    if (!hasAttendance && !hasLopInputRow && absentDays === 0 && unpaidLeaveDays === 0) {
+      return {
+        lopDays,
+        warning: {
+          employeeId,
+          employeeCode: employeeCode ?? '',
+          severity: 'MEDIUM',
+          code: 'NO_ATTENDANCE_DATA',
+          message: 'No attendance records or LOP inputs for this pay period',
+        },
+      };
+    }
+
+    return { lopDays };
+  }
+
+  protected async sumPayrollLopInputs(
+    employeeId: string,
+    companyId: string,
+    year: number,
+    month: number
+  ): Promise<number | null> {
+    const rows = await this.prisma.payrollLopInput.findMany({
+      where: { employeeId, companyId, year, month },
+      select: { lopDays: true },
+    });
+    if (rows.length === 0) {
+      return null;
+    }
+    return rows.reduce((sum, row) => sum + Number(row.lopDays), 0);
+  }
+
+  protected async hasPayrollLopInputRow(
+    employeeId: string,
+    companyId: string,
+    year: number,
+    month: number
+  ): Promise<boolean> {
+    const row = await this.prisma.payrollLopInput.findFirst({
+      where: { employeeId, companyId, year, month },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
+  protected async countAbsentAttendanceDays(
+    employeeId: string,
+    start: Date,
+    end: Date
+  ): Promise<number> {
+    return this.prisma.attendance.count({
+      where: {
+        employeeId,
+        date: { gte: start, lte: end },
+        status: AttendanceStatus.ABSENT,
+      },
+    });
+  }
+
+  protected async hasAttendanceRows(employeeId: string, start: Date, end: Date): Promise<boolean> {
+    const row = await this.prisma.attendance.findFirst({
+      where: {
+        employeeId,
+        date: { gte: start, lte: end },
+      },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   protected csvSafe(value: string): string {
     if (!value) {
       return '';
@@ -2562,9 +2956,8 @@ export abstract class PayrollSharedService {
     return null;
   }
 
-  protected async calculateProfessionalTax(monthlyGross: number, state: string): Promise<number> {
-    // Fetch PT slab from database based on state and salary
-    const ptSlab = await this.prisma.professionalTax.findFirst({
+  protected async findProfessionalTaxSlab(monthlyGross: number, state: string) {
+    return this.prisma.professionalTax.findFirst({
       where: {
         state,
         isActive: true,
@@ -2577,14 +2970,164 @@ export abstract class PayrollSharedService {
         effectiveFrom: 'desc',
       },
     });
+  }
 
-    if (ptSlab) {
-      return Number(ptSlab.monthlyTax);
+  protected async resolveProfessionalTax(
+    monthlyGross: number,
+    state: string
+  ): Promise<{ tax: number; slabMissing: boolean }> {
+    if (monthlyGross <= 0) {
+      return { tax: 0, slabMissing: false };
     }
 
-    throw new BadRequestException(
-      `Professional tax slab is not configured for state ${state} and salary ${monthlyGross}`
+    const ptSlab = await this.findProfessionalTaxSlab(monthlyGross, state);
+    if (!ptSlab) {
+      return { tax: 0, slabMissing: true };
+    }
+
+    return { tax: Number(ptSlab.monthlyTax), slabMissing: false };
+  }
+
+  protected async calculateProfessionalTax(monthlyGross: number, state: string): Promise<number> {
+    const resolved = await this.resolveProfessionalTax(monthlyGross, state);
+    if (resolved.slabMissing) {
+      throw new BadRequestException(
+        `Professional tax slab is not configured for state ${state} and salary ${monthlyGross}`
+      );
+    }
+    return resolved.tax;
+  }
+
+  protected blendedApprovedSalary(
+    salaries: Array<{
+      monthlyGross: Prisma.Decimal | number;
+      effectiveFrom?: Date | null;
+      effectiveTo?: Date | null;
+      approvalStatus?: string | null;
+      isCurrent?: boolean | null;
+      components: SalaryComponentSnapshot[];
+    }>,
+    periodStart: Date,
+    periodEnd: Date
+  ): { monthlyGross: number; components: SalaryComponentSnapshot[] } | null {
+    const blended = blendSalaryForPeriod(salaries, periodStart, periodEnd);
+    if (!blended) {
+      return null;
+    }
+    const templates = new Map<string, SalaryComponentSnapshot>();
+    for (const salary of approvedSalariesForPeriod(salaries, periodStart, periodEnd)) {
+      for (const component of salary.components ?? []) {
+        const code = component.component?.code;
+        if (code && !templates.has(code)) {
+          templates.set(code, component);
+        }
+      }
+    }
+    const components: SalaryComponentSnapshot[] = [];
+    for (const blendedComponent of blended.components) {
+      const code = blendedComponent.component?.code;
+      if (!code) {
+        continue;
+      }
+      const template = templates.get(code);
+      if (!template) {
+        continue;
+      }
+      components.push({
+        ...template,
+        monthlyAmount: Number(blendedComponent.monthlyAmount),
+      });
+    }
+    if (!components.length) {
+      const covering = approvedSalariesForPeriod(salaries, periodStart, periodEnd);
+      const latest = covering[covering.length - 1];
+      return {
+        monthlyGross: blended.monthlyGross,
+        components: latest?.components ?? [],
+      };
+    }
+    return { monthlyGross: blended.monthlyGross, components };
+  }
+
+  protected async automaticBackdatedArrears(
+    employeeId: string,
+    salaries: Array<{
+      monthlyGross: Prisma.Decimal | number;
+      effectiveFrom?: Date | null;
+      approvalStatus?: string | null;
+    }>,
+    run: { id: string }
+  ) {
+    const approved = salaries.filter(
+      salary => !salary.approvalStatus || salary.approvalStatus === 'APPROVED'
     );
+    if (approved.length < 2 || !this.prisma.payslip?.findMany) {
+      return { total: 0, lines: [] as Array<{ displayName: string; settledKey: string; amount: number }> };
+    }
+    const revised = approved[approved.length - 1];
+    const previous = approved[approved.length - 2];
+    if (!revised.effectiveFrom) {
+      return { total: 0, lines: [] as Array<{ displayName: string; settledKey: string; amount: number }> };
+    }
+    const paid = await this.prisma.payslip.findMany({
+      where: {
+        employeeId,
+        deletedAt: null,
+        payrollRunId: { not: run.id },
+        payrollRun: { status: { in: [PayrollStatus.APPROVED, PayrollStatus.PAID] } },
+      },
+      select: {
+        payrollRun: { select: { year: true, month: true, payPeriodStart: true, payPeriodEnd: true } },
+      },
+    });
+    type SettledArrearsItemRow = { arrearsSettledKey?: string | null; componentName: string };
+    const settled = this.prisma.payslipItem?.findMany
+      ? await (this.prisma.payslipItem.findMany as (args: unknown) => Promise<SettledArrearsItemRow[]>)({
+          where: {
+            payslip: { employeeId, deletedAt: null },
+            OR: [
+              { arrearsSettledKey: { not: null } },
+              { componentName: { startsWith: 'Arrears ' } },
+            ],
+          },
+          select: { arrearsSettledKey: true, componentName: true },
+        })
+      : [];
+    const result = arrearsForBackdatedRevision({
+      previousMonthly: Number(previous.monthlyGross),
+      revisedMonthly: Number(revised.monthlyGross),
+      effectiveFrom: revised.effectiveFrom,
+      paidPeriods: paid
+        .filter(row => row.payrollRun)
+        .map(row => ({
+          key: `${row.payrollRun.year}-${String(row.payrollRun.month).padStart(2, '0')}`,
+          start: row.payrollRun.payPeriodStart,
+          end: row.payrollRun.payPeriodEnd,
+        })),
+      settledKeys: settled.flatMap(item => {
+        if (item.arrearsSettledKey) {
+          return [String(item.arrearsSettledKey)];
+        }
+        const legacy = String(item.componentName)
+          .replace(/^Arrears\s+/i, '')
+          .split(',')
+          .map(key => key.trim())
+          .filter(Boolean);
+        return legacy.filter(key => key.includes(':'));
+      }),
+    });
+    const lines = result.lines.map(line => {
+      const periodKey = line.key.split(':')[0];
+      return {
+        displayName: formatArrearsPeriodLabel(periodKey),
+        settledKey: line.key,
+        amount: line.amount,
+      };
+    });
+    return {
+      total: result.total,
+      lines,
+    };
   }
 
   protected calculateTotalDays(start: Date, end: Date): number {
@@ -2597,19 +3140,119 @@ export abstract class PayrollSharedService {
     start: Date,
     end: Date
   ): Promise<{ presentDays: number }> {
-    // Count only days actually worked. Leave (ON_LEAVE/HALF_DAY) is accounted for separately via
-    // getLeaveSummary, so it must NOT be double-counted here as "present".
-    const attendances = await this.prisma.attendance.count({
+    const summary = await this.getPaidDaysSummary(employeeId, '', start, end, 0);
+    return { presentDays: summary.paidDays };
+  }
+
+  /**
+   * Paid-day weights for payslip presentation and earnings proration context.
+   * Does not infer LOP from missing rows.
+   */
+  protected async getPaidDaysSummary(
+    employeeId: string,
+    companyId: string,
+    start: Date,
+    end: Date,
+    paidLeaveDaysFromSummary: number
+  ): Promise<{ paidDays: number }> {
+    const records = await this.prisma.attendance.findMany({
       where: {
         employeeId,
         date: { gte: start, lte: end },
-        status: {
-          in: [AttendanceStatus.PRESENT, AttendanceStatus.WFH, AttendanceStatus.CLIENT_VISIT],
-        },
       },
+      select: { status: true, date: true },
     });
 
-    return { presentDays: attendances };
+    let paidFromAttendance = 0;
+    for (const record of records) {
+      paidFromAttendance += this.paidDayWeightForAttendanceStatus(record.status);
+    }
+
+    const onDutyDays =
+      companyId.trim().length > 0
+        ? await this.countApprovedOnDutyDays(employeeId, start, end)
+        : 0;
+
+    const holidayDays =
+      companyId.trim().length > 0
+        ? await this.countCompanyHolidayPaidDays(companyId, start, end, records)
+        : 0;
+
+    const paidDays = this.roundCurrency(
+      paidFromAttendance + paidLeaveDaysFromSummary + onDutyDays + holidayDays
+    );
+
+    return { paidDays };
+  }
+
+  protected paidDayWeightForAttendanceStatus(status: AttendanceStatus): number {
+    switch (status) {
+      case AttendanceStatus.PRESENT:
+      case AttendanceStatus.WFH:
+      case AttendanceStatus.CLIENT_VISIT:
+      case AttendanceStatus.ON_DUTY:
+      case AttendanceStatus.HOLIDAY:
+      case AttendanceStatus.WEEKEND:
+        return 1;
+      case AttendanceStatus.HALF_DAY:
+        return 0.5;
+      default:
+        return 0;
+    }
+  }
+
+  protected async countApprovedOnDutyDays(
+    employeeId: string,
+    start: Date,
+    end: Date
+  ): Promise<number> {
+    const requests = await this.prisma.onDutyRequest.findMany({
+      where: {
+        employeeId,
+        status: RequestStatus.APPROVED,
+        fromDate: { lte: end },
+        toDate: { gte: start },
+      },
+      select: { fromDate: true, toDate: true },
+    });
+
+    let days = 0;
+    for (const request of requests) {
+      const overlapStart = request.fromDate > start ? request.fromDate : start;
+      const overlapEnd = request.toDate < end ? request.toDate : end;
+      if (overlapStart <= overlapEnd) {
+        days += this.calculateTotalDays(overlapStart, overlapEnd);
+      }
+    }
+    return days;
+  }
+
+  /** Public holidays on the company calendar count as paid when the employee has no attendance row that day. */
+  protected async countCompanyHolidayPaidDays(
+    companyId: string,
+    start: Date,
+    end: Date,
+    attendanceRecords: Array<{ status: AttendanceStatus; date?: Date }>
+  ): Promise<number> {
+    const holidays = await this.prisma.holiday.findMany({
+      where: {
+        companyId,
+        date: { gte: start, lte: end },
+        isActive: true,
+      },
+      select: { date: true },
+    });
+    if (holidays.length === 0) {
+      return 0;
+    }
+
+    const attendedDateKeys = new Set(
+      attendanceRecords
+        .filter((record): record is { status: AttendanceStatus; date: Date } => Boolean(record.date))
+        .map(record => this.toDateKey(record.date))
+    );
+
+    return holidays.filter(holiday => !attendedDateKeys.has(this.toDateKey(holiday.date))).length;
   }
 
   private toDateKey(date: Date): string {

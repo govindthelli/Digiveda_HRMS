@@ -22,6 +22,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     ]);
 
     if (isPublic) {
+      await this.tryAttachUser(context);
       return true;
     }
 
@@ -80,6 +81,38 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return lastValueFrom(delegated as Observable<boolean>);
     }
     return Boolean(delegated);
+  }
+
+  /**
+   * A public route stays anonymous when no session is present or the token is
+   * rejected. A valid session is attached so a confidential career page can
+   * check recruitment.job_posting.read_confidential. An invalid token does not
+   * turn the public route into a 401.
+   */
+  private async tryAttachUser(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest();
+    const cookieToken = request?.cookies?.accessToken;
+    const bearer = this.extractBearerToken(request?.headers?.authorization);
+    const token =
+      typeof cookieToken === 'string' && cookieToken.trim().length > 0 ? cookieToken.trim() : bearer;
+    if (!token || this.isApiClientBearerToken(token)) {
+      return;
+    }
+    try {
+      const delegated = super.canActivate(context) as boolean | Promise<boolean> | Observable<boolean>;
+      if (typeof delegated === 'boolean') {
+        return;
+      }
+      if (delegated instanceof Promise) {
+        await delegated;
+        return;
+      }
+      if (delegated && typeof (delegated as Observable<boolean>).subscribe === 'function') {
+        await lastValueFrom(delegated as Observable<boolean>);
+      }
+    } catch {
+      request.user = undefined;
+    }
   }
 
   private extractBearerToken(rawHeader?: string): string | null {

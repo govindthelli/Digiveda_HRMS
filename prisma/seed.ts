@@ -231,6 +231,61 @@ async function main() {
       permissions.push({ id: permission.id, code: permission.code });
     }
   }
+
+  // Canonical recruitment permissions are also upserted here so a fresh seed
+  // assigns them to the shared system roles without relying on a prior data
+  // snapshot. Existing legacy recruitment.job permissions remain unchanged.
+  const canonicalJobPortalPermissions = [
+    ['Manage job portal connections', 'recruitment.job_portal.manage', 'manage'],
+    ['Read job portal status', 'recruitment.job_portal.read', 'read'],
+    ['Publish jobs to portals', 'recruitment.job_portal.publish', 'publish'],
+    ['Retry portal publishing', 'recruitment.job_portal.retry', 'retry'],
+    ['Close portal postings', 'recruitment.job_portal.close', 'close'],
+    ['Read confidential job postings', 'recruitment.job_posting.read_confidential', 'read'],
+    ['Delete job postings', 'recruitment.job_posting.delete', 'delete'],
+  ] as const;
+  for (const [name, code, action] of canonicalJobPortalPermissions) {
+    const permission = await prisma.permission.upsert({
+      where: { code },
+      update: {},
+      create: {
+        name,
+        code,
+        module: 'recruitment',
+        action,
+        description: name,
+        resource: code.startsWith('recruitment.job_posting.') ? 'job_posting' : 'job_portal',
+        canonicalKey: code,
+        defaultScope: 'COMPANY',
+      },
+    });
+    permissions.push({ id: permission.id, code: permission.code });
+  }
+
+  // Scheduled report delivery ledger (migration 20261130121000). SUPER_ADMIN and ADMIN
+  // receive every permission below; HR_ADMIN receives read only.
+  const canonicalScheduledDeliveryPermissions = [
+    ['Read scheduled report deliveries', 'reports.scheduled_delivery.read', 'read'],
+    ['Resend scheduled report deliveries', 'reports.scheduled_delivery.resend', 'resend'],
+    ['Manage scheduled report delivery ledger', 'reports.scheduled_delivery.manage', 'manage'],
+  ] as const;
+  for (const [name, code, action] of canonicalScheduledDeliveryPermissions) {
+    const permission = await prisma.permission.upsert({
+      where: { code },
+      update: {},
+      create: {
+        name,
+        code,
+        module: 'reports',
+        action,
+        description: name,
+        resource: 'scheduled_delivery',
+        canonicalKey: code,
+        defaultScope: 'COMPANY',
+      },
+    });
+    permissions.push({ id: permission.id, code: permission.code });
+  }
   seedLogger.info(`✅ Created ${permissions.length} permissions`);
 
   // Create roles
@@ -376,17 +431,38 @@ async function main() {
       'users',
       'roles',
       'admin-config',
-    ].some(m => p.code.startsWith(m))
+    ].some(m => p.code.startsWith(m)) || p.code.startsWith('recruitment.job_portal.')
   );
 
   await seedRolePermissions('HR_ADMIN', hrAdminRole, hrPermissions);
+  await seedRolePermissions(
+    'HR_ADMIN',
+    hrAdminRole,
+    permissions.filter(
+      p =>
+        p.code === 'recruitment.job_posting.read_confidential' ||
+        p.code === 'recruitment.job_posting.delete'
+    )
+  );
+
+  await seedRolePermissions(
+    'HR_ADMIN',
+    hrAdminRole,
+    permissions.filter(p => p.code === 'reports.scheduled_delivery.read')
+  );
 
   // Assign HR-related permissions to HR Manager
-  await seedRolePermissions('HR_MANAGER', hrManagerRole, hrPermissions);
+  const hrManagerPermissions = hrPermissions.filter(
+    p => p.code !== 'recruitment.job_portal.manage'
+  );
+  await seedRolePermissions('HR_MANAGER', hrManagerRole, hrManagerPermissions);
 
   // Assign HR read permissions to Manager
   const hrReadPermissions = hrPermissions.filter(p => p.code.endsWith(':read'));
   await seedRolePermissions('MANAGER', managerRole, hrReadPermissions);
+
+  const managerPortalRead = permissions.filter(p => p.code === 'recruitment.job_portal.read');
+  await seedRolePermissions('MANAGER', managerRole, managerPortalRead);
 
   // Assign Finance permissions to Finance roles
   const financePermissions = permissions.filter(p =>

@@ -183,6 +183,26 @@ describe('DistributedRateLimitGuard', () => {
     );
   });
 
+  it('uses a strict linkedin-feed policy for the public XML feed', async () => {
+    distributedRateLimitService.increment.mockResolvedValue({
+      count: 1,
+      resetAt: Date.now() + 60000,
+    });
+    const { context, response } = createContext({
+      originalUrl: '/api/v1/job-portals/linkedin/feed/feed-token.xml',
+    });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+
+    expect(distributedRateLimitService.increment).toHaveBeenCalledWith(
+      'linkedin-feed',
+      'ip:127.0.0.1',
+      60000,
+      { consistency: 'hard' }
+    );
+    expect(response.setHeader).toHaveBeenCalledWith('X-RateLimit-Limit', '20');
+  });
+
   it('uses a strict calendar-feed policy for the public iCalendar feed', async () => {
     distributedRateLimitService.increment.mockResolvedValue({
       count: 1,

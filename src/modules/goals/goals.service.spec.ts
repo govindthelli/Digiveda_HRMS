@@ -160,6 +160,8 @@ describe('GoalsService', () => {
       parentGoal: null,
     });
 
+    prisma.goal.findMany.mockResolvedValue([]);
+
     const result = await service.create('emp-1', {
       title: 'Ship KPI',
       description: 'Increase release quality beyond current baseline',
@@ -167,6 +169,7 @@ describe('GoalsService', () => {
       metricType: 'PERCENTAGE',
       targetValue: 12.5,
       unit: '%',
+      weight: 40,
       startDate: '2026-01-01T00:00:00.000Z',
       endDate: '2026-12-31T00:00:00.000Z',
     } as any);
@@ -178,6 +181,70 @@ describe('GoalsService', () => {
         targetValue: 12.5,
         currentValue: 0,
       })
+    );
+    expect(prisma.goal.create.mock.calls[0][0].data.weight).toBe(40);
+  });
+
+  it('rejects a goal when weight is missing', async () => {
+    prisma.employee.findUnique.mockResolvedValue({ id: 'emp-1' });
+
+    await expect(
+      service.create('emp-1', {
+        title: 'Ship KPI',
+        description: 'Increase release quality beyond current baseline',
+        type: 'KPI',
+        metricType: 'PERCENTAGE',
+        targetValue: 12.5,
+        unit: '%',
+        startDate: '2026-01-01T00:00:00.000Z',
+        endDate: '2026-12-31T00:00:00.000Z',
+      } as any)
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a goal that would put overlapping weights over 100', async () => {
+    prisma.employee.findUnique.mockResolvedValue({ id: 'emp-1' });
+    prisma.goal.findMany.mockResolvedValue([{ weight: 70 }]);
+
+    await expect(
+      service.create('emp-1', {
+        title: 'Ship KPI',
+        description: 'Increase release quality beyond current baseline',
+        type: 'KPI',
+        metricType: 'PERCENTAGE',
+        targetValue: 12.5,
+        unit: '%',
+        weight: 40,
+        startDate: '2026-01-01T00:00:00.000Z',
+        endDate: '2026-12-31T00:00:00.000Z',
+      } as any)
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.goal.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects submit until overlapping goals total 100', async () => {
+    prisma.goal.findUnique.mockResolvedValue({
+      id: 'goal-1',
+      employeeId: 'emp-1',
+      status: 'DRAFT',
+      weight: 40,
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      endDate: new Date('2026-12-31T00:00:00.000Z'),
+      employee: { companyId: 'company-a' },
+      progressUpdates: [],
+      childGoals: [],
+      parentGoal: null,
+    });
+    prisma.goal.findMany.mockResolvedValue([{ weight: 40 }]);
+
+    await expect(service.submitForApproval('goal-1', 'emp-1')).rejects.toBeInstanceOf(
+      BadRequestException
+    );
+
+    prisma.goal.findMany.mockResolvedValue([{ weight: 60 }]);
+    prisma.goal.update.mockResolvedValue({ id: 'goal-1', status: 'PENDING_APPROVAL' });
+    await expect(service.submitForApproval('goal-1', 'emp-1')).resolves.toEqual(
+      expect.objectContaining({ status: 'PENDING_APPROVAL' })
     );
   });
 
@@ -310,5 +377,58 @@ describe('GoalsService', () => {
     expect(result.byStatus).toEqual({ ACTIVE: 3, COMPLETED: 5 });
     expect(result.byType).toEqual({ INDIVIDUAL: 6, TEAM: 2 });
     expect(result.avgProgress).toBe(45);
+  });
+
+  it('keeps a goal in progress when the target is met and waits for verification', async () => {
+    prisma.goal.findUnique.mockResolvedValue({
+      id: 'goal-1',
+      employeeId: 'emp-1',
+      status: 'IN_PROGRESS',
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2026-12-31'),
+      targetValue: new Prisma.Decimal('100'),
+      currentValue: new Prisma.Decimal('90'),
+      progressUpdates: [],
+      childGoals: [],
+      parentGoal: null,
+      employee: { companyId: 'company-a' },
+    });
+    prisma.goalProgress.create.mockResolvedValue({ id: 'progress-2' });
+    prisma.goal.update.mockResolvedValue({
+      id: 'goal-1',
+      status: 'IN_PROGRESS',
+      completionStatus: 'PENDING_VERIFICATION',
+      progressUpdates: [],
+    });
+
+    await service.addProgress('goal-1', 'emp-1', { newValue: 100 } as any);
+    expect(prisma.goal.update.mock.calls[0][0].data.status).toBe('IN_PROGRESS');
+    expect(prisma.goal.update.mock.calls[0][0].data.completionStatus).toBe('PENDING_VERIFICATION');
+  });
+
+  it('verifies completion only for a manager who does not own the goal', async () => {
+    prisma.goal.findUnique.mockResolvedValue({
+      id: 'goal-1',
+      employeeId: 'emp-1',
+      title: 'Ship',
+      status: 'IN_PROGRESS',
+      completionStatus: 'PENDING_VERIFICATION',
+      employee: { companyId: 'company-a' },
+    });
+    await expect(
+      service.verifyCompletion('goal-1', { employeeId: 'emp-1', roleCodes: ['MANAGER'] }, {
+        decision: 'approve',
+      })
+    ).rejects.toThrow('own request');
+
+    prisma.goal.update.mockResolvedValue({ id: 'goal-1', status: 'COMPLETED' });
+    prisma.employee.findUnique.mockResolvedValue({ companyId: 'company-a', userId: 'user-1' });
+    await service.verifyCompletion(
+      'goal-1',
+      { employeeId: 'manager-1', roleCodes: ['HR_ADMIN'], companyId: 'company-a' },
+      { decision: 'approve' }
+    );
+    expect(prisma.goal.update.mock.calls[0][0].data.status).toBe('COMPLETED');
+    expect(prisma.goal.update.mock.calls[0][0].data.completionStatus).toBe('VERIFIED');
   });
 });

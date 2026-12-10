@@ -1436,6 +1436,146 @@ export class AdminConfigService {
     return company;
   }
 
+  async getAutoCloseJobPostings(companyId: string) {
+    const company = await this.requireCompany(companyId);
+    const recruitment = this.asRecord(this.getSettings(company).recruitment);
+    return {
+      autoCloseOnDueDate: recruitment.autoCloseOnDueDate === true,
+      lastRun: this.readAutoCloseRun(recruitment.lastAutoCloseRun),
+    };
+  }
+
+  async setAutoCloseJobPostings(companyId: string, enabled: boolean) {
+    const company = await this.requireCompany(companyId);
+    const settings = this.getSettings(company);
+    const recruitment = this.asRecord(settings.recruitment);
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: {
+        settings: {
+          ...settings,
+          recruitment: { ...recruitment, autoCloseOnDueDate: enabled },
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return { autoCloseOnDueDate: enabled };
+  }
+
+  /**
+   * Per-company switch for the scheduled report delivery ledger (Phase 2, D6), stored at
+   * settings.reports.scheduledDeliveryLedger. changedAt lets the reports module wait out a
+   * settle window after a change. The global kill switch is enforced by the reports module.
+   */
+  async getScheduledReportDeliveryLedger(companyId: string) {
+    const company = await this.requireCompany(companyId);
+    return this.readScheduledReportDeliveryLedger(this.asRecord(this.getSettings(company).reports));
+  }
+
+  async setScheduledReportDeliveryLedger(companyId: string, enabled: boolean, changedById: string | null) {
+    const company = await this.requireCompany(companyId);
+    const settings = this.getSettings(company);
+    const reports = this.asRecord(settings.reports);
+    const next = {
+      enabled,
+      changedAt: new Date().toISOString(),
+      changedById: changedById ?? null,
+    };
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: {
+        settings: {
+          ...settings,
+          reports: { ...reports, scheduledDeliveryLedger: next },
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return this.readScheduledReportDeliveryLedger({ scheduledDeliveryLedger: next });
+  }
+
+  /** Active companies whose ledger flag is on, with the time it last changed. */
+  async listCompaniesWithScheduledReportDeliveryLedger(): Promise<
+    Array<{ companyId: string; changedAt: Date | null }>
+  > {
+    const companies = await this.prisma.company.findMany({
+      where: {
+        isActive: true,
+        settings: { path: ['reports', 'scheduledDeliveryLedger', 'enabled'], equals: true },
+      },
+      select: { id: true, settings: true },
+    });
+    return companies.map(company => ({
+      companyId: company.id,
+      changedAt: this.readScheduledReportDeliveryLedger(
+        this.asRecord(this.getSettings(company).reports)
+      ).changedAt,
+    }));
+  }
+
+  private readScheduledReportDeliveryLedger(reports: Record<string, unknown>) {
+    const raw = this.asRecord(reports.scheduledDeliveryLedger);
+    const changedAt = typeof raw.changedAt === 'string' ? new Date(raw.changedAt) : null;
+    return {
+      enabled: raw.enabled === true,
+      changedAt: changedAt && !Number.isNaN(changedAt.getTime()) ? changedAt : null,
+      changedById: typeof raw.changedById === 'string' ? raw.changedById : null,
+    };
+  }
+
+  async listCompanyIdsWithAutoCloseJobPostings(): Promise<string[]> {
+    const companies = await this.prisma.company.findMany({
+      where: {
+        isActive: true,
+        settings: {
+          path: ['recruitment', 'autoCloseOnDueDate'],
+          equals: true,
+        },
+      },
+      select: { id: true },
+    });
+    return companies.map(company => company.id);
+  }
+
+  async recordAutoCloseRun(
+    companyId: string,
+    record: {
+      ranAt: string;
+      asOf: string;
+      closed: number;
+      postingIds: string[];
+      lock: string;
+      message?: string;
+    }
+  ) {
+    const company = await this.requireCompany(companyId);
+    const settings = this.getSettings(company);
+    const recruitment = this.asRecord(settings.recruitment);
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: {
+        settings: {
+          ...settings,
+          recruitment: { ...recruitment, lastAutoCloseRun: record },
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return record;
+  }
+
+  private readAutoCloseRun(value: unknown) {
+    const raw = this.asRecord(value);
+    if (typeof raw.ranAt !== 'string') return null;
+    return {
+      ranAt: raw.ranAt,
+      asOf: typeof raw.asOf === 'string' ? raw.asOf : raw.ranAt,
+      closed: typeof raw.closed === 'number' ? raw.closed : 0,
+      postingIds: Array.isArray(raw.postingIds)
+        ? raw.postingIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      lock: typeof raw.lock === 'string' ? raw.lock : 'redis',
+      message: typeof raw.message === 'string' ? raw.message : undefined,
+    };
+  }
+
   private getSettings(company: { settings: Prisma.JsonValue | null }) {
     return this.asRecord(company.settings);
   }

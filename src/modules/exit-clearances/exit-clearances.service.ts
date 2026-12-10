@@ -22,9 +22,13 @@ const ALL_DEPARTMENT_CLEARANCE_ROLES = new Set(['SUPER_ADMIN', 'HR_ADMIN', 'HR_M
 
 // Roles that are only authorized for a specific clearance department. A plain
 // line MANAGER may sign off the MANAGER (reporting-manager) clearance only — not
-// IT/FINANCE/HR/ADMIN clearances they have no responsibility for.
+// IT/FINANCE/HR/ADMIN clearances they have no responsibility for. FINANCE_ADMIN
+// may sign off the FINANCE clearance only (offboarding-security-fixes Q2); it
+// reaches this check through `PUT /payroll/fnf/clearances/:id`. The
+// `/exit-clearances` controller @Roles still exclude FINANCE_ADMIN.
 const ROLE_CLEARANCE_DEPARTMENTS: Record<string, ClearanceDepartment> = {
   MANAGER: ClearanceDepartment.MANAGER,
+  FINANCE_ADMIN: ClearanceDepartment.FINANCE,
 };
 
 // Allowed clearance status transitions. CLEARED / NOT_APPLICABLE are terminal so

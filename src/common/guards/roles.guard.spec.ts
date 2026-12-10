@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RolesGuard } from './roles.guard';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { EXACT_ROLES_KEY } from '../decorators/exact-roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 describe('RolesGuard', () => {
@@ -142,6 +143,36 @@ describe('RolesGuard', () => {
     ).resolves.toBe(true);
   });
 
+  it('skips hierarchy when @ExactRoles is set on the handler', async () => {
+    const exactReflector = {
+      getAllAndOverride: jest.fn((key: string, _targets: unknown[]) => {
+        if (key === IS_PUBLIC_KEY) return false;
+        if (key === ROLES_KEY) return ['HR_MANAGER'];
+        if (key === EXACT_ROLES_KEY) return true;
+        return undefined;
+      }),
+    };
+    const exactGuard = new RolesGuard(exactReflector as any, prisma as any);
+    prisma.company.findUnique.mockResolvedValue({
+      settings: {
+        module25: {
+          systemAdministration: {
+            roleHierarchy: { HR_ADMIN: ['HR_MANAGER'] },
+          },
+        },
+      },
+    });
+
+    await expect(
+      exactGuard.canActivate(
+        createContext({
+          role: { code: 'HR_ADMIN', name: 'HR Admin' },
+          employee: { companyId: 'company-1' },
+        })
+      )
+    ).rejects.toThrow(new ForbiddenException('Insufficient role permissions'));
+  });
+
   it('allows request via role hierarchy inheritance', async () => {
     reflect(['HR_ADMIN']);
     prisma.company.findUnique.mockResolvedValue({
@@ -165,5 +196,34 @@ describe('RolesGuard', () => {
         })
       )
     ).resolves.toBe(true);
+  });
+
+  it('redacts a feed token in the denial log and keeps another path', async () => {
+    const audit = { create: jest.fn() };
+    guard = new RolesGuard(reflector, prisma as any, audit as any);
+    const warnSpy = jest.spyOn((guard as any).logger, 'warn').mockImplementation(() => undefined);
+    reflect(['ADMIN']);
+    const feed = '/api/v1/job-portals/linkedin/feed/abcDEF1234567890xyz.xml';
+    const contextFor = (originalUrl: string) => ({
+      getHandler: () => 'handler',
+      getClass: () => class TestController {},
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { id: 'user-1', role: { code: 'EMPLOYEE' } },
+          method: 'GET',
+          originalUrl,
+        }),
+      }),
+    }) as any;
+
+    await expect(guard.canActivate(contextFor(feed))).rejects.toThrow(ForbiddenException);
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('abcDEF1234567890xyz');
+    expect(JSON.stringify(audit.create.mock.calls[0][0].requestPath)).toBe('"/api/v1/job-portals/linkedin/feed/[redacted]"');
+
+    warnSpy.mockClear();
+    audit.create.mockClear();
+    await expect(guard.canActivate(contextFor('/api/v1/employees/123'))).rejects.toThrow(ForbiddenException);
+    expect(audit.create.mock.calls[0][0].requestPath).toBe('/api/v1/employees/123');
+    warnSpy.mockRestore();
   });
 });

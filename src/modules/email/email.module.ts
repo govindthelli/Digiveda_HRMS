@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { EmailController } from './email.controller';
 import { EmailService } from './email.service';
+import { TrackedEmailTransportService } from './tracked-email-transport.service';
 import { PrismaModule } from '../../common/prisma/prisma.module';
 
 /**
@@ -15,7 +17,9 @@ import { PrismaModule } from '../../common/prisma/prisma.module';
  */
 @Module({
   imports: [ConfigModule, PrismaModule],
-  providers: [EmailService],
-  exports: [EmailService],
+  // TrackedEmailTransportService is used only by the scheduled report delivery ledger.
+  controllers: [EmailController],
+  providers: [EmailService, TrackedEmailTransportService],
+  exports: [EmailService, TrackedEmailTransportService],
 })
 export class EmailModule {}

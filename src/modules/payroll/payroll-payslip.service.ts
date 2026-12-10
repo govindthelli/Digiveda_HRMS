@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -122,13 +123,26 @@ type PayrollProcessingJobSnapshot = {
 };
 
 import { PayrollRunService } from './payroll-run.service';
+import {
+  PAYSLIP_RELEASED_RUN_STATUSES,
+  PayslipRecipientScope,
+  canGenerateBankFile,
+  isPayslipReleasedRunStatus,
+} from './payroll-governance';
 
 export abstract class PayrollPayslipService extends PayrollRunService {
-  async findEmployeePayslips(employeeId: string, year?: number) {
+  async findEmployeePayslips(
+    employeeId: string,
+    year?: number,
+    options?: { releasedOnly?: boolean }
+  ) {
     return this.prisma.payslip.findMany({
       where: {
         employeeId,
         ...(year && { year }),
+        ...(options?.releasedOnly && {
+          payrollRun: { status: { in: [...PAYSLIP_RELEASED_RUN_STATUSES] } },
+        }),
       },
       include: {
         payrollRun: { select: { payDate: true } },
@@ -496,6 +510,12 @@ export abstract class PayrollPayslipService extends PayrollRunService {
   ) {
     const run = await this.findPayrollRunById(payrollRunId);
 
+    if (!canGenerateBankFile(run.status)) {
+      throw new ForbiddenException(
+        `Bank file can only be generated for an APPROVED payroll run (current status: ${run.status})`
+      );
+    }
+
     if (run.payslips.length === 0) {
       throw new BadRequestException('Cannot generate bank file for payroll run without payslips');
     }
@@ -624,6 +644,11 @@ export abstract class PayrollPayslipService extends PayrollRunService {
       },
     });
 
+    await this.prisma.payrollRun.update({
+      where: { id: payrollRunId },
+      data: { bankFileGeneratedAt: new Date() },
+    });
+
     return {
       payrollRunId: run.id,
       mode,
@@ -742,15 +767,38 @@ export abstract class PayrollPayslipService extends PayrollRunService {
     });
   }
 
+  /**
+   * Email a released payslip to the employee it belongs to.
+   * - The run must be APPROVED or PAID, and the payslip not reversed, for every caller.
+   * - `to` must be one of the employee's addresses on file. WORK_EMAIL (the default, used for
+   *   self-service) allows only the HR-maintained work email, because employees can edit their
+   *   personal email themselves without verification. ON_FILE (payroll admins) also allows the
+   *   personal email.
+   */
   async sendPayslipByEmail(
     payslipId: string,
-    options?: { to?: string; password?: string; templateCode?: string; languageCode?: string }
+    options?: {
+      to?: string;
+      password?: string;
+      templateCode?: string;
+      languageCode?: string;
+      recipientScope?: PayslipRecipientScope;
+    }
   ) {
     const payslip = await this.findPayslipById(payslipId);
-    const recipient = options?.to || payslip.employee.workEmail || payslip.employee.personalEmail;
-    if (!recipient) {
-      throw new BadRequestException('Recipient email not found for employee');
+    if (!isPayslipReleasedRunStatus(payslip.payrollRun?.status)) {
+      throw new BadRequestException(
+        'A payslip can be emailed only after its payroll run is approved or paid'
+      );
     }
+    if (payslip.reversedAt) {
+      throw new BadRequestException('A reversed payslip cannot be emailed');
+    }
+    const recipient = this.resolvePayslipRecipient(
+      payslip.employee,
+      options?.to,
+      options?.recipientScope ?? 'WORK_EMAIL'
+    );
 
     const pdf = await this.generatePayslipPdf(payslipId, {
       password: options?.password,
@@ -787,6 +835,40 @@ export abstract class PayrollPayslipService extends PayrollRunService {
       messageId: result.messageId,
       sentAt: result.timestamp,
     };
+  }
+
+  private resolvePayslipRecipient(
+    employee: { workEmail?: string | null; personalEmail?: string | null },
+    requested: string | undefined,
+    scope: PayslipRecipientScope
+  ): string {
+    const allowed = [employee.workEmail, ...(scope === 'ON_FILE' ? [employee.personalEmail] : [])]
+      .map(address => String(address || '').trim())
+      .filter(Boolean);
+    const requestedAddress = String(requested || '').trim();
+
+    if (requestedAddress) {
+      const match = allowed.find(
+        address => address.toLowerCase() === requestedAddress.toLowerCase()
+      );
+      if (!match) {
+        throw new BadRequestException(
+          scope === 'ON_FILE'
+            ? "Recipient must be the employee's work or personal email on file"
+            : 'Payslips can be emailed only to your work email on file'
+        );
+      }
+      return match;
+    }
+
+    if (!allowed[0]) {
+      throw new BadRequestException(
+        scope === 'ON_FILE'
+          ? 'Recipient email not found for employee'
+          : 'No work email is on file. Ask HR to update it, or download the payslip.'
+      );
+    }
+    return allowed[0];
   }
 
   async listPayslipTemplates(companyId?: string, languageCode?: string) {

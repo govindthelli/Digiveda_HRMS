@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import {
   OnboardingStatus,
+  JoiningStatus,
   TaskStatus,
   MilestoneType,
   MilestoneStatus,
@@ -619,6 +620,23 @@ export class StartOnboardingDto {
   @ValidateNested()
   @Type(() => StartOnboardingDayOneDto)
   dayOne?: StartOnboardingDayOneDto;
+}
+
+export class UpdateJoiningDto {
+  @ApiPropertyOptional({ enum: JoiningStatus })
+  @IsOptional()
+  @IsEnum(JoiningStatus)
+  joiningStatus?: JoiningStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 export class UpdateOnboardingDto {

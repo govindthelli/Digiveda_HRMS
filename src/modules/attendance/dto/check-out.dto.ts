@@ -43,10 +43,22 @@ export class CheckOutDto {
   @IsEnum(CheckInMethodDto)
   method?: CheckInMethodDto;
 
+  @ApiPropertyOptional({
+    enum: ['WEB_SIGN_IN', 'MANUAL_MOBILE', 'GEOFENCE', 'GEOMARK', 'SELFIE'],
+  })
+  @IsOptional()
+  @IsIn(['WEB_SIGN_IN', 'MANUAL_MOBILE', 'GEOFENCE', 'GEOMARK', 'SELFIE'])
+  swipeMethod?: string;
+
   @ApiPropertyOptional({ description: 'Device ID or IMEI' })
   @IsOptional()
   @IsString()
   deviceId?: string;
+
+  @ApiPropertyOptional({ description: 'Tablet kiosk token. Checked when a kiosk punch is used.' })
+  @IsOptional()
+  @IsString()
+  kioskToken?: string;
 
   @ApiPropertyOptional({
     description: 'Biometric device ID/code when another method is used as its offline fallback',

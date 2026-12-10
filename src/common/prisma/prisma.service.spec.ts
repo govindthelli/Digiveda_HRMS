@@ -37,8 +37,8 @@ describe('PrismaService', () => {
 
     expect(connectSpy).toHaveBeenCalledTimes(1);
     expect(tenantMiddleware.createMiddleware).toHaveBeenCalledTimes(1);
-    expect(useSpy).toHaveBeenCalledTimes(7);
-    expect(logSpy).toHaveBeenCalledTimes(7);
+    expect(useSpy).toHaveBeenCalledTimes(8);
+    expect(logSpy).toHaveBeenCalledTimes(8);
   });
 
   it('disconnects on module destroy', async () => {
@@ -422,6 +422,53 @@ describe('PrismaService', () => {
       rows: [{ id: 'row-1' }],
       count: 1,
     });
+  });
+
+  it('reconnects once when an RLS transaction hits a closed connection, then succeeds', async () => {
+    const tenantMiddleware = {
+      createMiddleware: jest.fn(() => jest.fn()),
+      isAnonymousContext: jest.fn(() => false),
+      runWithContext: jest.fn((_context, callback) => callback()),
+    };
+
+    const service = new PrismaService(tenantMiddleware as any, encryptionService as any);
+    const transactionClient = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+    };
+    const closed = Object.assign(new Error('Server has closed the connection.'), { code: 'P1017' });
+    const rootTransactionSpy = jest
+      .spyOn(PrismaClient.prototype as any, '$transaction')
+      .mockRejectedValueOnce(closed)
+      .mockImplementation(async (callback: (tx: typeof transactionClient) => Promise<unknown>) =>
+        callback(transactionClient as any)
+      );
+    const disconnectSpy = jest.spyOn(service, '$disconnect').mockResolvedValue(undefined as never);
+    const connectSpy = jest.spyOn(service, '$connect').mockResolvedValue(undefined as never);
+
+    const result = await service.runInDatabaseRlsScope({ companyId: 'company-1' }, async () => 'ok');
+
+    expect(result).toBe('ok');
+    expect(rootTransactionSpy).toHaveBeenCalledTimes(2);
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(connectSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reconnect unique-constraint failures', async () => {
+    const tenantMiddleware = {
+      createMiddleware: jest.fn(() => jest.fn()),
+      isAnonymousContext: jest.fn(() => false),
+      runWithContext: jest.fn((_context, callback) => callback()),
+    };
+
+    const service = new PrismaService(tenantMiddleware as any, encryptionService as any);
+    const conflict = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+    jest.spyOn(PrismaClient.prototype as any, '$transaction').mockRejectedValue(conflict);
+    const connectSpy = jest.spyOn(service, '$connect').mockResolvedValue(undefined as never);
+
+    await expect(
+      service.runInDatabaseRlsScope({ companyId: 'company-1' }, async () => 'ok')
+    ).rejects.toMatchObject({ code: 'P2002' });
+    expect(connectSpy).not.toHaveBeenCalled();
   });
 
   it('reuses an existing transaction client when a nested scoped callback transaction is requested', async () => {

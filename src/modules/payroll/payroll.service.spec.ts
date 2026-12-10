@@ -13,7 +13,12 @@ describe('PayrollService', () => {
     tx = {
       payslip: { create: jest.fn(), deleteMany: jest.fn(), findMany: jest.fn() },
       payslipItem: { createMany: jest.fn(), deleteMany: jest.fn() },
-      payrollRun: { update: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn() },
+      payrollRun: {
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+        findUnique: jest.fn(),
+      },
       auditLog: { create: jest.fn() },
       payrollStatutoryFiling: { deleteMany: jest.fn() },
       reimbursement: { updateMany: jest.fn() },
@@ -56,6 +61,12 @@ describe('PayrollService', () => {
       employee: {
         findMany: jest.fn(),
       },
+      payslip: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      payslipItem: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       salaryComponent: {
         upsert: jest.fn(),
       },
@@ -83,9 +94,27 @@ describe('PayrollService', () => {
       esopExerciseRequest: {
         findMany: jest.fn(),
       },
-      attendance: {
-        count: jest.fn(),
+      payrollLopInput: {
         findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      onDutyRequest: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      attendance: {
+        count: jest.fn().mockImplementation((args: { where?: { status?: string } }) => {
+          if (args?.where?.status === 'ABSENT') {
+            return Promise.resolve(0);
+          }
+          return Promise.resolve(20);
+        }),
+        findMany: jest.fn().mockResolvedValue(
+          Array.from({ length: 20 }, (_, index) => ({
+            status: 'PRESENT',
+            date: new Date(2026, 0, index + 1),
+          }))
+        ),
+        findFirst: jest.fn().mockResolvedValue({ id: 'att-default' }),
       },
       employeeShift: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -203,7 +232,7 @@ describe('PayrollService', () => {
 
   it('should create payroll run when no duplicate exists', async () => {
     prisma.payrollRun.findFirst.mockResolvedValue(null);
-    prisma.payrollRun.create.mockResolvedValue({ id: 'run-1' });
+    tx.payrollRun.create.mockResolvedValue({ id: 'run-1' });
 
     const dto = {
       companyId: 'company-1',
@@ -218,7 +247,7 @@ describe('PayrollService', () => {
     const result = await service.createPayrollRun(dto);
 
     expect(result.id).toBe('run-1');
-    expect(prisma.payrollRun.create).toHaveBeenCalledWith(
+    expect(tx.payrollRun.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           companyId: 'company-1',
@@ -416,7 +445,7 @@ describe('PayrollService', () => {
     });
     expect(tx.payslip.create).toHaveBeenCalled();
     expect(tx.payslipItem.createMany).toHaveBeenCalled();
-    expect(prisma.payrollRun.update).toHaveBeenCalledWith(
+    expect(tx.payrollRun.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'run-1' },
         data: expect.objectContaining({
@@ -769,10 +798,9 @@ describe('PayrollService', () => {
     );
   });
 
-  it('should not double-count unpaid leave as LOP (regression: present + paidLeave + unpaidLeave === totalDays)', async () => {
-    // 30-day period: 20 present, 5 paid leave, 5 unpaid leave => total accounted = 30.
-    // LOP must be only the 5 unpaid-leave days, NOT 10 (unpaid leave is already inside
-    // calculatedLop = totalDays - presentDays - paidLeaveDays).
+  it('should not double-count unpaid leave as LOP (explicit unpaid leave only)', async () => {
+    // 30-day period: 20 present rows, 5 paid leave, 5 unpaid leave.
+    // LOP must be only the 5 unpaid-leave days (not inferred from calendar gaps).
     prisma.payrollRun.findUnique.mockResolvedValue({
       id: 'run-lop',
       companyId: 'company-1',
@@ -792,8 +820,18 @@ describe('PayrollService', () => {
         location: { state: 'Karnataka' },
       },
     ]);
-    // 20 present days.
-    prisma.attendance.count.mockResolvedValue(20);
+    prisma.attendance.findMany.mockResolvedValue(
+      Array.from({ length: 20 }, (_, index) => ({
+        status: 'PRESENT',
+        date: new Date(2026, 0, index + 1),
+      }))
+    );
+    prisma.attendance.count.mockImplementation((args: { where?: { status?: string } }) => {
+      if (args?.where?.status === 'ABSENT') {
+        return Promise.resolve(0);
+      }
+      return Promise.resolve(20);
+    });
     // 5 paid + 5 unpaid leave days, all inside the period (overlap === request days).
     prisma.leaveRequest.findMany.mockResolvedValue([
       {
@@ -821,7 +859,7 @@ describe('PayrollService', () => {
     expect(tx.payslip.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          presentDays: 20,
+          presentDays: 25,
           lopDays: 5,
           leaveDays: 10,
         }),
@@ -915,21 +953,26 @@ describe('PayrollService', () => {
       lockedAt: null,
       payslips: [],
     });
-    prisma.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.APPROVED });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.APPROVED });
     await expect(service.approvePayroll('run-1', 'approver-1')).rejects.toBeInstanceOf(
       BadRequestException
     );
 
     prisma.payrollRun.findUnique.mockResolvedValue({
       id: 'run-1',
-      status: PayrollStatus.PROCESSED,
+      status: PayrollStatus.HR_ADMIN_APPROVED,
       lockedAt: new Date('2026-01-30'),
+      processedById: 'processor-1',
+      hrApprovedById: 'hr-1',
       payslips: [],
     });
 
-    const result = await service.approvePayroll('run-1', 'approver-1');
+    const result = await service.approvePayroll('run-1', {
+      userId: 'approver-1',
+      roleCode: 'SUPER_ADMIN',
+    });
     expect(result.status).toBe(PayrollStatus.APPROVED);
-    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           action: 'PAYROLL_APPROVED',
@@ -952,12 +995,44 @@ describe('PayrollService', () => {
     prisma.payrollRun.findUnique.mockResolvedValue({
       id: 'run-1',
       status: PayrollStatus.APPROVED,
+      approvedById: 'approver-1',
+      bankFileGeneratedAt: new Date(),
+      totalNet: 50000,
+      exceptionSummary: { bySeverity: { HIGH: 0, MEDIUM: 0 } },
       payslips: [],
     });
-    prisma.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.PAID });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.PAID });
 
-    const result = await service.markAsPaid('run-1');
+    const result = await service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'HR_ADMIN' });
     expect(result.status).toBe(PayrollStatus.PAID);
+  });
+
+  it('refuses mark paid without bank file or zero total net', async () => {
+    prisma.payrollRun.findUnique.mockResolvedValue({
+      id: 'run-1',
+      status: PayrollStatus.APPROVED,
+      approvedById: 'approver-1',
+      bankFileGeneratedAt: null,
+      totalNet: 50000,
+      exceptionSummary: { bySeverity: { HIGH: 0, MEDIUM: 0 } },
+      payslips: [],
+    });
+    await expect(
+      service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'HR_ADMIN' })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prisma.payrollRun.findUnique.mockResolvedValue({
+      id: 'run-1',
+      status: PayrollStatus.APPROVED,
+      approvedById: 'approver-1',
+      bankFileGeneratedAt: new Date(),
+      totalNet: 0,
+      exceptionSummary: { bySeverity: { HIGH: 0, MEDIUM: 0 } },
+      payslips: [],
+    });
+    await expect(
+      service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'HR_ADMIN' })
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('should cancel payroll unless already paid', async () => {
@@ -973,13 +1048,22 @@ describe('PayrollService', () => {
       status: PayrollStatus.PROCESSED,
       payslips: [],
     });
-    prisma.payrollRun.update.mockResolvedValue({
+    tx.payrollRun.update.mockResolvedValue({
       id: 'run-1',
       status: PayrollStatus.CANCELLED,
     });
+    tx.payrollAdvanceRecovery.findMany.mockResolvedValue([]);
+    tx.payrollLoanRecovery = {
+      findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    };
+    tx.payslip.updateMany = jest.fn().mockResolvedValue({ count: 0 });
 
     const result = await service.cancelPayroll('run-1');
     expect(result.status).toBe(PayrollStatus.CANCELLED);
+    expect(tx.payrollLoanRecovery.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { payrollRunId: 'run-1' } })
+    );
   });
 
   it('should return employee payslips and filter by year', async () => {
@@ -1169,6 +1253,160 @@ describe('PayrollService', () => {
       BadRequestException
     );
     expect(tx.fullAndFinal.update).not.toHaveBeenCalled();
+  });
+
+  it('resolveProfessionalTax returns zero PT for zero gross without slab lookup', async () => {
+    const zeroPt = await (service as any).resolveProfessionalTax(0, 'Karnataka');
+    expect(zeroPt).toEqual({ tax: 0, slabMissing: false });
+    expect(prisma.professionalTax.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('computePayroll uses gross earnings for PT and skips employee when slab is missing', async () => {
+    const approvedSalary = {
+      monthlyGross: 50000,
+      approvalStatus: 'APPROVED',
+      effectiveFrom: new Date('2026-01-01'),
+      components: [],
+    };
+    const run = {
+      id: 'run-pt',
+      companyId: 'company-1',
+      payPeriodStart: new Date('2027-01-01'),
+      payPeriodEnd: new Date('2027-01-31'),
+      month: 1,
+      year: 2027,
+      cycleType: 'MONTHLY',
+    };
+
+    prisma.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-lop',
+        employeeCode: 'EMP-0001',
+        salaries: [approvedSalary],
+        location: { state: 'Karnataka' },
+      },
+    ]);
+
+    const lopOnly = await (service as any).computePayroll(run, {
+      includeAttendance: false,
+      includeLeaveData: false,
+      includeLoanEMI: false,
+      includeAdvanceRecovery: false,
+      includeOvertime: false,
+      includeApprovedReimbursements: false,
+      leaveWithoutPayDaysByEmployeeId: { 'emp-lop': 31 },
+    });
+    expect(lopOnly.entries).toHaveLength(1);
+    expect(lopOnly.entries[0].grossEarnings).toBe(0);
+    expect(lopOnly.entries[0].professionalTax).toBe(0);
+    expect(prisma.professionalTax.findFirst).not.toHaveBeenCalled();
+
+    prisma.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-ok',
+        employeeCode: 'EMP-0001',
+        salaries: [approvedSalary],
+        location: { state: 'Karnataka' },
+      },
+      {
+        id: 'emp-pt-missing',
+        employeeCode: 'EMP-0002',
+        salaries: [approvedSalary],
+        location: { state: 'Karnataka' },
+      },
+    ]);
+    prisma.professionalTax.findFirst
+      .mockResolvedValueOnce({ monthlyTax: 200 })
+      .mockResolvedValueOnce(null);
+
+    const mixed = await (service as any).computePayroll(run, {
+      includeAttendance: false,
+      includeLeaveData: false,
+      includeLoanEMI: false,
+      includeAdvanceRecovery: false,
+      includeOvertime: false,
+      includeApprovedReimbursements: false,
+    });
+    expect(mixed.entries).toHaveLength(1);
+    expect(mixed.entries[0].employeeId).toBe('emp-ok');
+    expect(mixed.computationExceptions).toEqual([
+      expect.objectContaining({ code: 'PT_SLAB_MISSING', employeeCode: 'EMP-0002' }),
+    ]);
+  });
+
+  it('processPayroll completes when some employees have PT or salary exceptions', async () => {
+    const approvedSalary = {
+      monthlyGross: 50000,
+      approvalStatus: 'APPROVED',
+      effectiveFrom: new Date('2026-01-01'),
+      components: [],
+    };
+    prisma.payrollRun.findUnique.mockResolvedValue({
+      id: 'run-pt',
+      companyId: 'company-1',
+      month: 1,
+      year: 2027,
+      status: PayrollStatus.DRAFT,
+      payPeriodStart: new Date('2027-01-01'),
+      payPeriodEnd: new Date('2027-01-31'),
+      payslips: [],
+      cycleType: 'MONTHLY',
+      manualCorrections: null,
+    });
+    prisma.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-no-salary',
+        employeeCode: 'EMP-0010',
+        salaries: [],
+        bankAccounts: [{ id: 'bank-1', isPrimary: true }],
+        location: { state: 'Karnataka' },
+      },
+      {
+        id: 'emp-ok',
+        employeeCode: 'EMP-0001',
+        salaries: [approvedSalary],
+        bankAccounts: [{ id: 'bank-2', isPrimary: true }],
+        location: { state: 'Karnataka' },
+      },
+      {
+        id: 'emp-pt-missing',
+        employeeCode: 'EMP-0002',
+        salaries: [approvedSalary],
+        bankAccounts: [{ id: 'bank-3', isPrimary: true }],
+        location: { state: 'Karnataka' },
+      },
+    ]);
+    let ptLookup = 0;
+    prisma.professionalTax.findFirst.mockImplementation(async () => {
+      ptLookup += 1;
+      return ptLookup % 2 === 0 ? null : { monthlyTax: 200 };
+    });
+    tx.payslip.create.mockResolvedValue({ id: 'payslip-pt' });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-pt' });
+
+    await service.processPayroll('run-pt', {
+      includeAttendance: false,
+      includeLeaveData: false,
+      includeLoanEMI: false,
+      includeAdvanceRecovery: false,
+      includeOvertime: false,
+      includeApprovedReimbursements: false,
+    } as any);
+
+    expect(tx.payslip.create).toHaveBeenCalledTimes(1);
+    expect(tx.payrollRun.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: PayrollStatus.PROCESSED,
+          exceptionSummary: expect.objectContaining({
+            byCode: expect.objectContaining({
+              MISSING_SALARY: 1,
+              PT_SLAB_MISSING: 1,
+            }),
+          }),
+        }),
+      })
+    );
   });
 
   it('covers helper methods for PT config, loan EMI reduce and TDS slabs', async () => {

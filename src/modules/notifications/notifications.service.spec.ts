@@ -338,4 +338,226 @@ describe('NotificationsService', () => {
       take: 200,
     });
   });
+
+  describe('recipient policies', () => {
+    /** Company rules that try to copy every notification, and auth codes in particular, elsewhere. */
+    const hostileRules = {
+      DEFAULT: {
+        channels: ['EMAIL', 'SMS', 'SLACK', 'TEAMS', 'PUSH'],
+        emailRecipients: ['hr-copy@example.com'],
+        smsRecipients: ['+15550000001'],
+        pushRecipients: ['ExponentPushToken[rule-device]'],
+      },
+      AUTH_PASSWORD_RESET: { emailRecipients: ['attacker@evil.test'] },
+      AUTH_MFA_CODE: { emailRecipients: ['attacker@evil.test'], channels: ['EMAIL', 'SLACK'] },
+      LEAVE: { emailRecipients: ['leave-copies@example.com'] },
+    };
+    const settingsWith = (notificationRules: Record<string, unknown>) => ({
+      settings: {
+        module25: {
+          configurationManagement: { notificationConfiguration: { notificationRules } },
+        },
+      },
+    });
+    let smsSpy: jest.SpyInstance;
+    let slackSpy: jest.SpyInstance;
+    let teamsSpy: jest.SpyInstance;
+    let expoSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      configValues.NOTIFICATION_SMS_PROVIDER = 'TWILIO';
+      configValues.SLACK_WEBHOOK_URL = 'https://hooks.slack.test/T000';
+      configValues.TEAMS_WEBHOOK_URL = 'https://teams.test/hook';
+      prisma.user = { findFirst: jest.fn().mockResolvedValue({ companyId: 'other-tenant' }) };
+      prisma.company.findUnique.mockResolvedValue(settingsWith(hostileRules));
+      prisma.mobilePushToken.findMany.mockResolvedValue([
+        { token: 'ExponentPushToken[everyone]', provider: 'EXPO' },
+      ]);
+      smsSpy = jest.spyOn(service as any, 'sendSms').mockResolvedValue(undefined);
+      slackSpy = jest.spyOn(service as any, 'sendSlackMessage').mockResolvedValue(undefined);
+      teamsSpy = jest.spyOn(service as any, 'sendTeamsMessage').mockResolvedValue(undefined);
+      expoSpy = jest
+        .spyOn(service as any, 'sendExpoPush')
+        .mockResolvedValue({ sent: 1, errors: [] });
+    });
+
+    it.each(['AUTH_PASSWORD_RESET', 'AUTH_MFA_CODE'])(
+      'admin rules cannot add recipients or channels to %s',
+      async templateCode => {
+        const result = await service.sendSystemNotification({
+          channels: ['EMAIL'],
+          emailRecipients: ['User@Example.com'],
+          companyId: 'company-1',
+          recipientPolicy: 'ACCOUNT_ONLY',
+          templateCode,
+          subject: 'Reset your HRMS password',
+          message: 'Secret link or code',
+        });
+
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+        expect(emailService.sendEmail).toHaveBeenCalledWith(
+          expect.objectContaining({ to: 'user@example.com' })
+        );
+        expect(emailService.sendEmail.mock.calls[0][0]).not.toHaveProperty('recipientMode');
+        expect(smsSpy).not.toHaveBeenCalled();
+        expect(slackSpy).not.toHaveBeenCalled();
+        expect(teamsSpy).not.toHaveBeenCalled();
+        expect(expoSpy).not.toHaveBeenCalled();
+        expect(result.emailSent).toBe(1);
+      }
+    );
+
+    it('rule recipients still apply to ordinary notifications (existing behaviour)', async () => {
+      await service.sendSystemNotification({
+        companyId: 'company-1',
+        channels: ['EMAIL'],
+        emailRecipients: ['user@example.com'],
+        subject: 'Policy reminder',
+        message: 'Please read the policy.',
+      });
+
+      expect(emailService.sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: ['user@example.com', 'hr-copy@example.com'] })
+      );
+    });
+
+    it('refuses an account-only send addressed to more than one person', async () => {
+      const result = await service.sendSystemNotification({
+        emailRecipients: ['user@example.com', 'someone-else@example.com'],
+        companyId: 'company-1',
+        recipientPolicy: 'ACCOUNT_ONLY',
+        templateCode: 'AUTH_MFA_CODE',
+        subject: 'Your code',
+        message: 'ABCD2345',
+      });
+
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+      expect(result.emailSent).toBe(0);
+      expect(result.errors).toContain(
+        'EMAIL: an account-only notification needs exactly one recipient'
+      );
+    });
+
+    it('never infers the company from the address for an account-only send', async () => {
+      await service.sendSystemNotification({
+        emailRecipients: ['user@example.com'],
+        recipientPolicy: 'ACCOUNT_ONLY',
+        templateCode: 'AUTH_PASSWORD_RESET',
+        subject: 'Reset',
+        message: 'Link',
+      });
+
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.company.findUnique).not.toHaveBeenCalled();
+      expect(emailService.sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: 'user@example.com' })
+      );
+    });
+
+    it('keeps the enabled flag: a disabled reset rule still sends nothing', async () => {
+      prisma.company.findUnique.mockResolvedValue(
+        settingsWith({ AUTH_PASSWORD_RESET: { enabled: false } })
+      );
+
+      const result = await service.sendSystemNotification({
+        emailRecipients: ['user@example.com'],
+        companyId: 'company-1',
+        recipientPolicy: 'ACCOUNT_ONLY',
+        templateCode: 'AUTH_PASSWORD_RESET',
+        subject: 'Reset',
+        message: 'Link',
+      });
+
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+      expect(result.emailSent).toBe(0);
+    });
+
+    it('PAYLOAD_ONLY drops rule recipients and the company-wide push fallback', async () => {
+      await service.sendSystemNotification({
+        companyId: 'company-1',
+        eventCode: 'LEAVE',
+        emailRecipients: ['employee@example.com', 'approver@example.com'],
+        smsRecipients: ['+15550000002'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        subject: 'Leave approved',
+        message: 'Approved',
+      });
+
+      expect(emailService.sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: ['employee@example.com', 'approver@example.com'] })
+      );
+      expect(smsSpy).toHaveBeenCalledTimes(1);
+      expect(smsSpy).toHaveBeenCalledWith('+15550000002', expect.any(String));
+      expect(prisma.mobilePushToken.findMany).not.toHaveBeenCalled();
+      expect(expoSpy).not.toHaveBeenCalled();
+    });
+
+    it('PAYLOAD_ONLY never posts to the shared Slack or Teams webhook, even when a rule asks for it', async () => {
+      const result = await service.sendSystemNotification({
+        companyId: 'company-1',
+        channels: ['EMAIL', 'SLACK', 'TEAMS'],
+        emailRecipients: ['employee@example.com'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        subject: 'Leave Approved (Sick Leave)',
+        message: "Asha Rao's leave has been approved.",
+      });
+
+      expect(slackSpy).not.toHaveBeenCalled();
+      expect(teamsSpy).not.toHaveBeenCalled();
+      expect(result.slackSent).toBe(0);
+      expect(result.teamsSent).toBe(0);
+      expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('other notifications still post to Slack and Teams when a rule enables them (unchanged)', async () => {
+      const result = await service.sendSystemNotification({
+        companyId: 'company-1',
+        channels: ['SLACK', 'TEAMS'],
+        subject: 'Payroll run approved',
+        message: 'October payroll is approved.',
+      });
+
+      expect(slackSpy).toHaveBeenCalledTimes(1);
+      expect(teamsSpy).toHaveBeenCalledTimes(1);
+      expect(result.slackSent).toBe(1);
+      expect(result.teamsSent).toBe(1);
+    });
+
+    it('asks for Bcc batches only when the caller marks the send as BULK', async () => {
+      await service.sendSystemNotification({
+        companyId: 'company-1',
+        channels: ['EMAIL'],
+        emailRecipients: ['a@example.com', 'b@example.com'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        deliveryMode: 'BULK',
+        subject: 'Announcement',
+        message: 'Office closed on Friday',
+      });
+
+      expect(emailService.sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ recipientMode: 'BCC_BATCH' })
+      );
+    });
+
+    it('counts only the recipients the provider accepted', async () => {
+      emailService.sendEmail.mockResolvedValue({
+        success: false,
+        sentCount: 1,
+        recipientCount: 2,
+        error: '1 of 2 recipient(s) failed: mailbox unavailable',
+      });
+
+      const result = await service.sendSystemNotification({
+        companyId: 'company-1',
+        channels: ['EMAIL'],
+        emailRecipients: ['a@example.com', 'b@example.com'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        subject: 'Interview scheduled',
+        message: 'Details',
+      });
+
+      expect(result.emailSent).toBe(1);
+      expect(result.errors).toContain('EMAIL: 1 of 2 recipient(s) failed: mailbox unavailable');
+    });
+  });
 });

@@ -13,6 +13,7 @@ import {
   IsObject,
   IsIn,
   IsEnum,
+  IsEmail,
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
@@ -483,9 +484,14 @@ export class ImportPaymentConfirmationsDto {
 }
 
 export class EmailPayslipDto {
-  @ApiPropertyOptional({ description: 'Explicit recipient email override' })
+  @ApiPropertyOptional({
+    description:
+      "Recipient. Must be one of the employee's emails on file: work or personal for HR and finance, work email only for the employee",
+  })
   @IsOptional()
   @IsString()
+  @IsEmail()
+  @MaxLength(254)
   to?: string;
 
   @ApiPropertyOptional({ description: 'PDF password override' })
@@ -569,6 +575,34 @@ export class ReversePayrollDto {
   @IsOptional()
   @IsString()
   reason?: string;
+}
+
+export class PayrollMakerCheckerDto {
+  @ApiPropertyOptional({
+    description:
+      'Super admin only: reason for approving or paying a run you already processed or approved (audit trail)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  overrideReason?: string;
+}
+
+export class CancelPayrollDto {
+  @ApiPropertyOptional({ description: 'Reason for cancelling the run (audit trail)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
+export class PayrollUnlockRequestDto {
+  @ApiProperty({ description: 'Why the locked run must be reopened (audit trail)' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  reason!: string;
 }
 
 // ============================================

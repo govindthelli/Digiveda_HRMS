@@ -478,6 +478,18 @@ export class IntegrationsService extends IntegrationsSyncRuntimeService {
     };
   }
 
+  encryptJobPortalConfig(config: unknown) {
+    return this.encryptConfigSecrets(config);
+  }
+
+  decryptJobPortalConfig(config: unknown) {
+    return this.decryptConfigSecrets(config);
+  }
+
+  redactJobPortalIntegration<T extends { config?: unknown }>(integration: T): T {
+    return this.redactIntegrationSecrets(integration);
+  }
+
   // ─── Private Helpers ───────────────────────────────────────────────────────────
 
   /**

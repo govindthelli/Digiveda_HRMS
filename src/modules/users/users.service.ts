@@ -380,6 +380,8 @@ export class UsersService {
       },
     });
 
+    await this.assertSuperAdminTargetManagedBySelf(actor, user.id);
+
     if (updateUserDto.isActive !== undefined && updateUserDto.isActive !== user.isActive) {
       // Mirror the dedicated status/delete routes: a non-super-admin must not be
       // able to change their own active status via the generic update path.
@@ -486,6 +488,7 @@ export class UsersService {
     });
 
     this.assertNotSelf(actor, user.id);
+    await this.assertSuperAdminTargetManagedBySelf(actor, user.id);
 
     await this.prisma.user.update({
       where: { id },
@@ -571,6 +574,7 @@ export class UsersService {
     });
 
     this.assertNotSelf(actor, user.id);
+    await this.assertSuperAdminTargetManagedBySelf(actor, user.id);
 
     return this.prisma.user.update({
       where: { id },
@@ -771,6 +775,17 @@ export class UsersService {
     });
 
     return new Set((actorUser?.role?.permissions ?? []).map(rp => rp.permission.code));
+  }
+
+  private async assertSuperAdminTargetManagedBySelf(actor: UserActor, targetUserId: string) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { role: { select: { code: true, systemKey: true } } },
+    });
+    const targetCode = target?.role ? getEffectiveRoleCode(target.role) : '';
+    if (targetCode === 'SUPER_ADMIN' && !actor.isSuperAdmin && actor.roleCode !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('A Super Admin account can only be managed by itself');
+    }
   }
 
   private assertNotSelf(actor: UserActor, targetUserId: string) {

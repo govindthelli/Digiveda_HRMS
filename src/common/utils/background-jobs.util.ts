@@ -22,3 +22,7 @@ export const shouldRunBackgroundJob = (logger: Logger, jobName: string) => {
 
 export const isWebhookDispatchEnabled = () =>
   isBackgroundJobsEnabled() && readBool(process.env.WEBHOOK_DISPATCH_ENABLED, false);
+
+/** Off unless both the global switch and this flag are on. Same default as webhook dispatch. */
+export const isJobPortalWorkerEnabled = () =>
+  isBackgroundJobsEnabled() && readBool(process.env.JOB_PORTAL_WORKER_ENABLED, false);

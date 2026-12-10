@@ -8,6 +8,7 @@ import {
   Min,
   Max,
   IsPositive,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { GoalType, GoalStatus, GoalPriority, GoalRevisionStatus } from '@prisma/client';
@@ -65,6 +66,19 @@ export class CreateGoalDto {
   @IsOptional()
   @IsUUID()
   alignedCompanyGoalId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  reviewCycleId?: string;
+}
+
+export class VerifyGoalCompletionDto {
+  @IsIn(['approve', 'changes'])
+  decision: 'approve' | 'changes';
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }
 
 export class UpdateGoalDto {

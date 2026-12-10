@@ -2,7 +2,9 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsEmail,
   IsEnum,
+  IsIn,
   IsObject,
   IsNumber,
   IsOptional,
@@ -219,4 +221,24 @@ export class SetTrainingStatusDto {
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()
   verified: boolean;
+}
+
+/** Sends a sample interview notification to a single inbox (SMTP smoke test). */
+export class SendInterviewTestEmailDto {
+  @IsEmail()
+  recipientEmail: string;
+
+  @IsUUID()
+  @IsOptional()
+  interviewId?: string;
+
+  @IsString()
+  @IsOptional()
+  @IsIn([
+    'interview-scheduled',
+    'interview-rescheduled',
+    'interview-cancelled',
+    'interview-reminder',
+  ])
+  emailTemplate?: string;
 }

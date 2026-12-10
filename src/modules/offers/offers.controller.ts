@@ -16,24 +16,29 @@ import {
   AuthenticatedRequest,
   AuthenticatedUser,
 } from '@common/interfaces/authenticated-request.interface';
-import { CurrentUser, Roles } from '../../common/decorators';
+import { CurrentUser, RequirePermission, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { OfferConversionService } from './offer-conversion.service';
 import { OffersService } from './offers.service';
 import {
   ApproveOfferStepDto,
+  ConvertOfferDto,
   CounterOfferDto,
   CreateOfferDto,
   ExpireOfferDto,
   FilterOffersDto,
+  JoiningDateDto,
   OfferDocumentDto,
   OfferEsignDto,
   RejectOfferDto,
   RespondCounterOfferDto,
+  RevokeHireDto,
   UpdateOfferDto,
   WithdrawOfferDto,
 } from './dto';
 
 const OFFER_ADMIN_ROLES = ['SUPER_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'MANAGER'] as const;
+const OFFER_CONVERT_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'HR_MANAGER'] as const;
 
 @ApiTags('Offers')
 @ApiBearerAuth('JWT-auth')
@@ -41,9 +46,13 @@ const OFFER_ADMIN_ROLES = ['SUPER_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'MANAGER'] a
 @Roles(...OFFER_ADMIN_ROLES)
 @Controller('offers')
 export class OffersController {
-  constructor(private readonly offersService: OffersService) {}
+  constructor(
+    private readonly offersService: OffersService,
+    private readonly offerConversionService: OfferConversionService
+  ) {}
 
   @Post()
+  @RequirePermission('recruitment.offer.create')
   @ApiOperation({ summary: 'Create a new offer' })
   @ApiResponse({ status: 201, description: 'Offer created successfully' })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
@@ -52,10 +61,17 @@ export class OffersController {
   }
 
   @Get()
+  @RequirePermission('recruitment.offer.read')
   @ApiOperation({ summary: 'Get all offers' })
   @ApiResponse({ status: 200, description: 'List of offers returned successfully' })
   findAll(@Query() filters: FilterOffersDto, @CurrentUser() user: AuthenticatedUser) {
     return this.offersService.findAll(filters, user);
+  }
+
+  @Get('salary-structures')
+  @ApiOperation({ summary: 'Salary structures available to attach to an offer' })
+  listSalaryStructures(@CurrentUser() user: AuthenticatedUser) {
+    return this.offersService.listSalaryStructures(user);
   }
 
   @Get(':id')
@@ -108,6 +124,78 @@ export class OffersController {
   @ApiResponse({ status: 404, description: 'Offer not found' })
   send(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.offersService.send(id, user);
+  }
+
+  @Get(':id/conversion-preview')
+  @Roles(...OFFER_CONVERT_ROLES)
+  @RequirePermission('recruitment.offer.convert')
+  @ApiOperation({ summary: 'Preview hire conversion and missing fields' })
+  conversionPreview(
+    @Param('id') id: string,
+    @Query() query: ConvertOfferDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.offerConversionService.preview(id, query, user);
+  }
+
+  @Post(':id/convert')
+  @Roles(...OFFER_CONVERT_ROLES)
+  @RequirePermission('recruitment.offer.convert')
+  @ApiOperation({ summary: 'Convert an accepted offer into an employee and onboarding case' })
+  convert(
+    @Param('id') id: string,
+    @Body() dto: ConvertOfferDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.offerConversionService.convert(id, dto, user);
+  }
+
+  @Post(':id/joining-date')
+  @Roles(...OFFER_CONVERT_ROLES)
+  @RequirePermission('recruitment.offer.convert')
+  @ApiOperation({ summary: 'Change the joining date for an accepted offer' })
+  changeJoiningDate(
+    @Param('id') id: string,
+    @Body() dto: JoiningDateDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.offerConversionService.changeJoiningDate(id, dto, user);
+  }
+
+  @Post(':id/no-show')
+  @Roles(...OFFER_CONVERT_ROLES)
+  @RequirePermission('recruitment.offer.convert')
+  @ApiOperation({ summary: 'Mark an accepted hire as a no-show' })
+  markNoShow(
+    @Param('id') id: string,
+    @Body() dto: RevokeHireDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.offerConversionService.markNoShow(id, dto, user);
+  }
+
+  @Post(':id/adverse-bgv')
+  @Roles(...OFFER_CONVERT_ROLES)
+  @RequirePermission('recruitment.offer.convert')
+  @ApiOperation({ summary: 'Cancel pre-joining after an adverse background check' })
+  markAdverseBackgroundCheck(
+    @Param('id') id: string,
+    @Body() dto: RevokeHireDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.offerConversionService.markAdverseBackgroundCheck(id, dto, user);
+  }
+
+  @Post(':id/revoke-hire')
+  @Roles(...OFFER_CONVERT_ROLES)
+  @RequirePermission('recruitment.offer.convert')
+  @ApiOperation({ summary: 'Revoke an accepted offer and suspend the employee record' })
+  revokeHire(
+    @Param('id') id: string,
+    @Body() dto: RevokeHireDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.offerConversionService.revokeHire(id, dto, user);
   }
 
   @Post(':id/accept')

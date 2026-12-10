@@ -27,6 +27,7 @@ describe('JobPostingsService', () => {
     prisma = {
       jobPosting: {
         findFirst: jest.fn().mockResolvedValue(publicPosting),
+        findUnique: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
@@ -53,6 +54,7 @@ describe('JobPostingsService', () => {
         update: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
       },
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       jobApplication: {
         findUnique: jest.fn(),
         create: jest.fn(),
@@ -372,6 +374,7 @@ describe('JobPostingsService', () => {
       where: {
         id: 'posting-2',
         companyId: 'company-1',
+        deletedAt: null,
       },
     });
   });
@@ -417,6 +420,31 @@ describe('JobPostingsService', () => {
         }),
       })
     );
+  });
+
+  it('does not share or board-sync a confidential posting', async () => {
+    prisma.jobPosting.findFirst.mockResolvedValue({ ...publicPosting, isConfidential: true });
+    await expect(
+      service.shareToSocial('posting-1', { platforms: ['LinkedIn'] } as any, {
+        companyId: 'company-1',
+        roleCode: 'HR_ADMIN',
+      })
+    ).rejects.toThrow('confidential');
+    await expect(
+      service.syncToBoard('posting-1', { boardName: 'Naukri' } as any, {
+        companyId: 'company-1',
+        roleCode: 'HR_ADMIN',
+      })
+    ).rejects.toThrow('confidential');
+    expect(prisma.jobPosting.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps confidential postings on the management list', async () => {
+    prisma.jobPosting.findMany.mockResolvedValue([]);
+    await service.findAll({ companyId: 'company-1' }, { companyId: 'company-1', roleCode: 'HR_MANAGER' });
+    const where = prisma.jobPosting.findMany.mock.calls.at(-1)[0].where;
+    expect(where.companyId).toBe('company-1');
+    expect(where.isConfidential).toBeUndefined();
   });
 
   it('shares to social only through a named platform integration with OAuth/API credentials', async () => {
@@ -496,5 +524,104 @@ describe('JobPostingsService', () => {
       }),
     ]);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('copies requisition facts once and leaves new display fields empty when omitted', async () => {
+    prisma.jobRequisition.findFirst.mockResolvedValue({
+      id: 'req-1',
+      title: 'Platform Engineer',
+      description: 'Build secure HRMS systems',
+      requisitionCode: 'REQ-1',
+      requiredSkills: ['TypeScript', 'SQL'],
+      minExperience: 3,
+      maxExperience: 6,
+      minSalary: '800000',
+      maxSalary: '1200000',
+      positions: 2,
+      location: { name: 'Noida' },
+    });
+    prisma.jobPosting.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => data);
+
+    await service.create(undefined, { requisitionId: 'req-1', companyId: 'company-1' }, {
+      companyId: 'company-1',
+      roleCode: 'HR_ADMIN',
+    });
+
+    expect(prisma.jobPosting.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          locationLabel: 'Noida',
+          skills: ['TypeScript', 'SQL'],
+          minExperience: 3,
+          maxExperience: 6,
+          salaryMin: '800000',
+          salaryMax: '1200000',
+          numberOfOpenings: 2,
+          jobType: null,
+          hiringType: null,
+          dueDate: null,
+          isConfidential: false,
+          showSalary: false,
+        }),
+      })
+    );
+    expect(prisma.jobRequisition.update).toBeUndefined();
+  });
+
+  it('hides a confidential posting from public lists and returns 404 for its slug', async () => {
+    await service.getPublicListings('company-1');
+    expect(prisma.jobPosting.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ companyId: 'company-1', isConfidential: false }),
+      })
+    );
+
+    prisma.jobPosting.findMany.mockClear();
+    await service.getPublicListings('company-1', undefined, true);
+    const allowed = prisma.jobPosting.findMany.mock.calls[0][0].where;
+    expect(allowed.isConfidential).toBeUndefined();
+
+    prisma.jobPosting.findFirst.mockResolvedValueOnce(null);
+    await expect(service.getPublicListingBySlug('secret-role')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.jobPosting.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ slug: 'secret-role', isConfidential: false }),
+      })
+    );
+
+    prisma.jobPosting.findFirst.mockResolvedValueOnce({
+      ...publicPosting,
+      isConfidential: true,
+    });
+    await expect(service.getPublicListingBySlug('secret-role', true)).resolves.toEqual(
+      expect.objectContaining({ slug: 'platform-engineer-req-1', skills: [] })
+    );
+  });
+
+  it('lists published internal postings for one company', async () => {
+    prisma.jobPosting.findMany.mockResolvedValue([{ id: 'posting-1', title: 'Platform Engineer' }]);
+
+    await expect(service.listInternal('company-1')).resolves.toEqual([
+      {
+        id: 'posting-1',
+        title: 'Platform Engineer',
+        skills: [],
+        salaryMin: null,
+        salaryMax: null,
+        salaryCurrency: null,
+        salaryFrequency: null,
+      },
+    ]);
+    expect(prisma.jobPosting.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          companyId: 'company-1',
+          deletedAt: null,
+          status: 'PUBLISHED',
+          sourceChannels: { array_contains: 'INTERNAL' },
+          isConfidential: false,
+        },
+      })
+    );
   });
 });

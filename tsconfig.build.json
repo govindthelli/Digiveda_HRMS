@@ -5,5 +5,24 @@
     "declarationMap": false
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["**/*.spec.ts", "**/*.e2e-spec.ts"]
+  "exclude": [
+    "**/*.spec.ts",
+    "**/*.e2e-spec.ts",
+    "src/modules/job-portals/**",
+    "src/modules/calendar/**",
+    "src/modules/reports/scheduled-delivery/**",
+    "src/modules/offers/offer-conversion.service.ts",
+    "src/modules/attendance/attendance-review.service.ts",
+    "src/modules/attendance/attendance-review.controller.ts",
+    "src/modules/attendance/attendance-scheme.controller.ts",
+    "src/modules/attendance/attendance-plan.controller.ts",
+    "src/modules/attendance/attendance-processing.service.ts",
+    "src/modules/attendance/attendance-scheme.service.ts",
+    "src/modules/attendance/attendance-scheme.util.ts",
+    "src/modules/attendance/attendance-setup.service.ts",
+    "src/modules/attendance/attendance-tracking.service.ts",
+    "src/modules/attendance/feature-entitlements.service.ts",
+    "src/modules/on-duty/**",
+    "src/modules/email/email.controller.ts"
+  ]
 }

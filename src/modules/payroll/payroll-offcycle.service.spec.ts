@@ -33,7 +33,22 @@ function buildService(): { svc: TestPayroll; prisma: any } {
 
   const prisma = {
     employeeShift: { findFirst: jest.fn().mockResolvedValue(null) },
-    attendance: { findMany: jest.fn().mockResolvedValue([]) },
+    attendance: {
+      findMany: jest.fn().mockResolvedValue([{ status: 'PRESENT', date: new Date('2026-03-01') }]),
+      findFirst: jest.fn().mockResolvedValue({ id: 'att-seed' }),
+      count: jest.fn().mockImplementation((args: { where?: { status?: string } }) => {
+        if (args?.where?.status === 'ABSENT') {
+          return Promise.resolve(0);
+        }
+        return Promise.resolve(30);
+      }),
+    },
+    payrollLopInput: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
+    onDutyRequest: { findMany: jest.fn().mockResolvedValue([]) },
+    leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
     holiday: { findMany: jest.fn().mockResolvedValue([]) },
     // Default: no verified tax declarations -> no declared exemptions netted from TDS.
     taxDeclaration: { findMany: jest.fn().mockResolvedValue([]) },
@@ -53,14 +68,27 @@ function buildService(): { svc: TestPayroll; prisma: any } {
 
   // Stub the data-loading helpers so the test isolates the computation logic.
   Object.assign(svc as any, {
-    listEmployeesForPayroll: jest.fn().mockResolvedValue([
+    listEmployeesForPayroll: jest.fn().mockImplementation(async () => [
       {
         id: 'emp-1',
-        salaries: [{ monthlyGross: 30000, components: [] }],
+        employeeCode: 'EMP-0001',
+        salaries: [
+          {
+            monthlyGross: 30000,
+            approvalStatus: 'APPROVED',
+            effectiveFrom: new Date('2020-01-01'),
+            effectiveTo: null,
+            isCurrent: true,
+            components: [],
+          },
+        ],
         location: { state: 'KA' },
       },
     ]),
     loadBenefitPayrollContext: jest.fn().mockResolvedValue({}),
+    blendedApprovedSalary: jest
+      .fn()
+      .mockReturnValue({ monthlyGross: 30000, components: [] }),
     getAttendanceSummary: jest.fn().mockResolvedValue({ presentDays: 30 }),
     getLeaveSummary: jest.fn().mockResolvedValue({ paidLeaveDays: 0, unpaidLeaveDays: 0 }),
     getOvertimeSummary: jest.fn().mockResolvedValue({ hours: 0, requestIds: [] }),
@@ -68,6 +96,9 @@ function buildService(): { svc: TestPayroll; prisma: any } {
       .fn()
       .mockResolvedValue({ totalAmount: 0, reimbursementIds: [] }),
     calculateProfessionalTax: jest.fn().mockResolvedValue(200),
+    resolveProfessionalTax: jest
+      .fn()
+      .mockResolvedValue({ tax: 200, slabMissing: false }),
     calculateLwfContribution: jest.fn().mockReturnValue({ employee: 20, employer: 40 }),
     calculateLoanEMI: jest.fn().mockResolvedValue(1000),
     getOutstandingAdvanceBalance: jest.fn().mockResolvedValue(0),
@@ -79,6 +110,8 @@ function buildService(): { svc: TestPayroll; prisma: any } {
       esopRequestIds: [],
     }),
     buildPayslipItems: jest.fn().mockReturnValue([]),
+    automaticBackdatedArrears: jest.fn().mockResolvedValue({ lines: [], total: 0 }),
+    loadVerifiedTaxDeclarations: jest.fn().mockResolvedValue(new Map()),
   });
 
   return { svc, prisma };

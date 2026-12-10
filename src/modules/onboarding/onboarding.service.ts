@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { trace } from '@opentelemetry/api';
@@ -11,9 +12,11 @@ import { PrismaService } from '../../common/prisma';
 import { withActiveSpan } from '../../common/observability/tracing.util';
 import { OnboardingTemplatesService } from '../onboarding-templates/onboarding-templates.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { DomainEventsService } from '../notifications/domain-events.service';
 import {
   StartOnboardingDto,
   UpdateOnboardingDto,
+  UpdateJoiningDto,
   UpdateOnboardingTaskDto,
   SubmitDocumentDto,
   AcknowledgePolicyDto,
@@ -46,6 +49,9 @@ import {
 import {
   Prisma,
   OnboardingStatus,
+  JoiningStatus,
+  EmploymentStatus,
+  TaskAssigneeType,
   TaskStatus,
   OnboardingReminderType,
   MilestoneType,
@@ -64,7 +70,12 @@ import {
 } from '@prisma/client';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PRIVILEGED_ONBOARDING_ROLES = new Set(['MANAGER', 'HR_ADMIN', 'SUPER_ADMIN']);
+const PRIVILEGED_ONBOARDING_ROLES = new Set([
+  'MANAGER',
+  'HR_ADMIN',
+  'HR_MANAGER',
+  'SUPER_ADMIN',
+]);
 const tracer = trace.getTracer('hrms-api');
 
 export type OnboardingActorContext = {
@@ -95,7 +106,8 @@ export class OnboardingService {
   constructor(
     private prisma: PrismaService,
     private templatesService: OnboardingTemplatesService,
-    private notificationsService: NotificationsService
+    private notificationsService: NotificationsService,
+    @Optional() private readonly domainEvents?: DomainEventsService
   ) {}
 
   async startOnboarding(dto: StartOnboardingDto, actor?: OnboardingActorContext | null) {
@@ -289,6 +301,145 @@ export class OnboardingService {
     });
   }
 
+  /**
+   * Checklist for a hire conversion. Uses the caller's transaction.
+   * Reuses an existing case for the same employee.
+   * Does not send the welcome email; the offer conversion writes the outbox row.
+   */
+  async createCaseForHire(
+    input: {
+      employee: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        employeeCode: string;
+        departmentId: string | null;
+        designationId: string | null;
+        companyId: string | null;
+      };
+      startDate: string;
+      templateId?: string;
+      resumeUrl?: string | null;
+      actor?: OnboardingActorContext | null;
+    },
+    tx: Prisma.TransactionClient
+  ) {
+    const existing = await tx.onboarding.findUnique({
+      where: { employeeId: input.employee.id },
+      select: { id: true, joiningStatus: true, status: true },
+    });
+    if (existing) {
+      return existing;
+    }
+
+    const templateScopeCompanyId = input.employee.companyId ?? null;
+    let template = null;
+    if (input.templateId) {
+      template = await this.templatesService.findScopedById(
+        input.templateId,
+        templateScopeCompanyId
+      );
+      if (!template) {
+        throw new NotFoundException(`Onboarding template with ID ${input.templateId} not found`);
+      }
+    } else {
+      template = await this.templatesService.findBestMatch(
+        input.employee.departmentId,
+        input.employee.designationId,
+        templateScopeCompanyId
+      );
+    }
+
+    const startDate = new Date(input.startDate);
+    const expectedEndDate = template
+      ? new Date(startDate.getTime() + template.durationDays * DAY_MS)
+      : undefined;
+    const requiredDocuments = this.extractRequiredDocuments(template?.requiredDocuments);
+    const policyDocuments = this.extractPolicyDocuments(template?.policyDocuments);
+    const tasks = template?.tasks?.length
+      ? template.tasks.map(task => ({
+          title: task.title,
+          description: task.description,
+          category: task.category,
+          assigneeType: task.assigneeType,
+          status: TaskStatus.PENDING,
+          dueDate: new Date(startDate.getTime() + Math.max((task.dueDay ?? 1) - 1, 0) * DAY_MS),
+        }))
+      : this.defaultHireTasks(startDate);
+
+    const documents: Array<{
+      documentType: string;
+      documentName: string;
+      isRequired: boolean;
+      isSubmitted: boolean;
+      fileUrl?: string;
+    }> = requiredDocuments.map(doc => ({
+      documentType: doc.documentType,
+      documentName: doc.documentName,
+      isRequired: doc.isRequired,
+      isSubmitted: false,
+    }));
+    if (input.resumeUrl) {
+      documents.push({
+        documentType: 'RESUME',
+        documentName: 'Resume from application',
+        isRequired: false,
+        isSubmitted: true,
+        fileUrl: input.resumeUrl,
+      });
+    }
+
+    return tx.onboarding.create({
+      data: {
+        employeeId: input.employee.id,
+        templateId: template?.id,
+        status: OnboardingStatus.IN_PROGRESS,
+        joiningStatus: 'PRE_JOINING',
+        startDate,
+        expectedEndDate,
+        tasks: { create: tasks },
+        documents: documents.length ? { create: documents } : undefined,
+        policyAcknowledgments: policyDocuments.length
+          ? {
+              create: policyDocuments.map(policy => ({
+                policyName: policy.policyName,
+                policyVersion: policy.policyVersion,
+                isAcknowledged: false,
+                isAccepted: false,
+              })),
+            }
+          : undefined,
+        milestones: { create: this.buildDefaultMilestones(startDate) },
+      },
+      select: { id: true, joiningStatus: true, status: true },
+    });
+  }
+
+  private defaultHireTasks(startDate: Date) {
+    const rows: Array<{
+      title: string;
+      category: string;
+      assigneeType: TaskAssigneeType;
+      dueDay: number;
+    }> = [
+      { title: 'Complete personal details', category: 'JOINER', assigneeType: 'EMPLOYEE', dueDay: -2 },
+      { title: 'Verify joining documents', category: 'DOCUMENTS', assigneeType: 'HR', dueDay: -1 },
+      { title: 'Clear background verification', category: 'BGV', assigneeType: 'HR', dueDay: -1 },
+      { title: 'Create email and system access', category: 'ACCESS', assigneeType: 'IT', dueDay: -1 },
+      { title: 'Allocate asset and ID card', category: 'ADMIN', assigneeType: 'ADMIN', dueDay: 0 },
+      { title: 'Set up payroll from the offer breakup', category: 'PAYROLL', assigneeType: 'ADMIN', dueDay: 1 },
+      { title: 'Manager introduction and first-day plan', category: 'MANAGER', assigneeType: 'MANAGER', dueDay: 0 },
+    ];
+    return rows.map(row => ({
+      title: row.title,
+      description: null as string | null,
+      category: row.category,
+      assigneeType: row.assigneeType,
+      status: TaskStatus.PENDING,
+      dueDate: new Date(startDate.getTime() + row.dueDay * DAY_MS),
+    }));
+  }
+
   async findAll(params: {
     skip?: number;
     take?: number;
@@ -326,6 +477,27 @@ export class OnboardingService {
           },
           template: {
             select: { id: true, name: true },
+          },
+          documents: {
+            select: {
+              id: true,
+              documentName: true,
+              documentType: true,
+              isRequired: true,
+              isSubmitted: true,
+              isVerified: true,
+              remarks: true,
+            },
+          },
+          tasks: {
+            select: {
+              id: true,
+              title: true,
+              assigneeType: true,
+              status: true,
+              dueDate: true,
+            },
+            orderBy: { dueDate: 'asc' },
           },
           _count: {
             select: { tasks: true, documents: true },
@@ -489,6 +661,81 @@ export class OnboardingService {
         tasks: true,
         documents: true,
       },
+    });
+  }
+
+  async updateJoining(id: string, dto: UpdateJoiningDto, actor?: OnboardingActorContext | null) {
+    await this.authorizeOnboarding(id, actor, { privilegedOnly: true });
+    if (!dto.joiningStatus && !dto.startDate) {
+      throw new BadRequestException('Choose a joining date or a stage.');
+    }
+    if (
+      (dto.joiningStatus === JoiningStatus.NO_SHOW || dto.joiningStatus === JoiningStatus.CANCELLED) &&
+      !dto.reason?.trim()
+    ) {
+      throw new BadRequestException('A reason is required for no-show or a stopped hire.');
+    }
+
+    const current = await this.prisma.onboarding.findUnique({
+      where: { id },
+      select: {
+        notes: true,
+        employeeId: true,
+        startDate: true,
+        tasks: { select: { status: true } },
+      },
+    });
+    if (!current) {
+      throw new NotFoundException(`Onboarding with ID ${id} not found`);
+    }
+
+    const data: Prisma.OnboardingUpdateInput = {};
+    const joiningDate = dto.startDate
+      ? new Date(`${dto.startDate}T00:00:00.000Z`)
+      : current.startDate;
+    if (dto.startDate) {
+      data.startDate = joiningDate;
+    }
+    if (dto.joiningStatus) {
+      data.joiningStatus = dto.joiningStatus;
+    }
+    if (dto.joiningStatus === JoiningStatus.JOINED) {
+      const stillOpen = current.tasks.some(
+        task => task.status !== TaskStatus.COMPLETED && task.status !== TaskStatus.SKIPPED
+      );
+      if (!stillOpen) {
+        data.status = OnboardingStatus.COMPLETED;
+        data.completedAt = new Date();
+      }
+    }
+    if (
+      dto.joiningStatus === JoiningStatus.NO_SHOW ||
+      dto.joiningStatus === JoiningStatus.CANCELLED
+    ) {
+      data.status = OnboardingStatus.CANCELLED;
+    }
+    if (dto.reason?.trim()) {
+      const line = `${dto.joiningStatus || 'JOINING_DATE'}: ${dto.reason.trim()}`;
+      data.notes = current.notes ? `${current.notes}\n${line}` : line;
+    }
+
+    return this.prisma.$transaction(async tx => {
+      if (dto.joiningStatus === JoiningStatus.JOINED) {
+        await tx.employee.update({
+          where: { id: current.employeeId },
+          data: { dateOfJoining: joiningDate, isActive: true },
+        });
+      }
+      if (
+        dto.joiningStatus === JoiningStatus.NO_SHOW ||
+        dto.joiningStatus === JoiningStatus.CANCELLED
+      ) {
+        await tx.employee.update({
+          where: { id: current.employeeId },
+          data: { employmentStatus: EmploymentStatus.SUSPENDED, isActive: false },
+        });
+      }
+      return tx.onboarding.update({ where: { id }, data });
     });
   }
 
@@ -797,12 +1044,45 @@ export class OnboardingService {
         }),
       ]);
 
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const weekEnd = new Date(today);
+    weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+    const openCase = {
+      employee: { companyId },
+      status: { notIn: [OnboardingStatus.COMPLETED, OnboardingStatus.CANCELLED] },
+    };
+    const [joiningThisWeek, noShowRisk] = await Promise.all([
+      this.prisma.onboarding.count({
+        where: {
+          ...openCase,
+          startDate: { gte: today, lt: weekEnd },
+        },
+      }),
+      this.prisma.onboarding.count({
+        where: {
+          ...openCase,
+          startDate: { lt: today },
+          OR: [
+            { joiningStatus: null },
+            {
+              joiningStatus: {
+                notIn: [JoiningStatus.JOINED, JoiningStatus.NO_SHOW, JoiningStatus.CANCELLED],
+              },
+            },
+          ],
+        },
+      }),
+    ]);
+
     return {
       totalActive,
       completedThisMonth,
       overdueTasksCount,
       pendingDocuments,
       openEscalations,
+      joiningThisWeek,
+      noShowRisk,
     };
   }
 
@@ -2163,7 +2443,7 @@ export class OnboardingService {
       throw new BadRequestException('Buddy assignment already exists for this employee');
     }
 
-    return this.prisma.buddyAssignment.create({
+    const created = await this.prisma.buddyAssignment.create({
       data: {
         employeeId,
         buddyId,
@@ -2172,6 +2452,22 @@ export class OnboardingService {
         notes,
       },
     });
+    if (this.domainEvents && employee.companyId) {
+      await this.domainEvents.enqueue(this.prisma, {
+        companyId: employee.companyId,
+        eventKey: 'onboarding.buddy_assigned',
+        idempotencyKey: `onboarding.buddy_assigned:${created.id}`,
+        payload: {
+          recipientEmployeeIds: [employeeId, buddyId],
+          entityType: 'buddy_assignment',
+          entityId: created.id,
+          link: '/onboarding/my-onboarding',
+          variables: { title: 'An onboarding buddy was assigned' },
+        },
+      });
+      this.domainEvents.kick();
+    }
+    return created;
   }
 
   async getBuddyAssignment(employeeId: string, actor?: OnboardingActorContext | null) {

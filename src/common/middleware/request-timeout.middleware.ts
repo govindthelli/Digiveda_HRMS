@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { redactFeedToken } from '../utils/redact-feed-token';
 import type { NextFunction, Request, Response } from 'express';
 
 type RequestWithId = Request & { id?: string };
@@ -23,7 +24,7 @@ export function createRequestTimeoutMiddleware(timeoutMs: number) {
       }
 
       logger.warn(
-        `Request timed out after ${normalizedTimeoutMs}ms for ${request.method} ${request.originalUrl || request.url || '/'}`
+        `Request timed out after ${normalizedTimeoutMs}ms for ${request.method} ${redactFeedToken(request.originalUrl || request.url || '/')}`
       );
 
       response.status(503).json({

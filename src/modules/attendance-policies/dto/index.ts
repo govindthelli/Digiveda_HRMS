@@ -147,6 +147,15 @@ export class UpsertAttendancePolicyDto {
   @ApiPropertyOptional()
   @IsOptional()
   overtimeApprovalThresholdHours?: number;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'When true, GPS punches require a live selfie upload',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  requireSelfieOnPunch?: boolean;
 }
 
 export class ResolveAttendanceAlertDto {

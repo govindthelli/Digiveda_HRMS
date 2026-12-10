@@ -23,6 +23,7 @@ import {
   ENCRYPTED_SENSITIVE_STRING_PREFIX,
 } from '../utils/sensitive-pii.constants';
 import { AUDIT_ACTOR_FIELDS_BY_MODEL, AuditActorField } from './prisma-schema-metadata';
+import { isTransientPrismaDisconnect } from './prisma-transient.util';
 
 type PrismaTransactionDenyList =
   | '$connect'
@@ -65,6 +66,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   private readonly transactionScopeStorage = new AsyncLocalStorage<
     Prisma.TransactionClient | undefined
   >();
+  private engineRecoverPromise: Promise<void> | null = null;
 
   constructor(
     private readonly tenantMiddleware: TenantIsolationMiddleware,
@@ -144,6 +146,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.$use(this.createSensitiveDataMiddleware());
     this.logger.log(
       '✅ Sensitive data middleware registered - Sensitive PII and secrets encrypted at rest'
+    );
+
+    // Innermost so a retry hits the engine with already-prepared args (no double-encrypt).
+    this.$use(this.createTransientReconnectMiddleware());
+    this.logger.log(
+      '✅ Transient Prisma reconnect middleware registered - one reconnect after idle disconnects'
     );
   }
 
@@ -296,25 +304,88 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // boot) exhausts the pool and Prisma's 2s default maxWait fails one of them with P2028
     // "Unable to start a transaction in the given time", surfacing as a random 500. Queue for
     // longer instead. Passed per call: the client-level transactionOptions is not honoured here.
-    return super.$transaction(async transactionClient => {
-      const sessionSetup = Prisma.sql`
-        SELECT
-          set_config('app.current_company_id', ${context.companyId || ''}, true),
-          set_config('app.tenant_bypass', ${shouldBypassTenantRls ? 'on' : 'off'}, true)
-      `;
+    const companyId = typeof context.companyId === 'string' ? context.companyId : '';
+    const tenantBypass = shouldBypassTenantRls ? 'on' : 'off';
 
-      await transactionClient.$executeRaw(sessionSetup);
+    return this.executeWithTransientRetry(() =>
+      super.$transaction(async transactionClient => {
+        const sessionSetup = Prisma.sql`
+          SELECT
+            set_config('app.current_company_id', ${companyId}, true),
+            set_config('app.tenant_bypass', ${tenantBypass}, true)
+        `;
 
-      return this.transactionScopeStorage.run(transactionClient, () =>
-        this.tenantMiddleware.runWithContext(
-          {
-            ...context,
-            dbRlsScopeActive: true,
-          },
-          () => Promise.resolve(callback())
-        )
+        await transactionClient.$executeRaw(sessionSetup);
+
+        return this.transactionScopeStorage.run(transactionClient, () =>
+          this.tenantMiddleware.runWithContext(
+            {
+              ...context,
+              dbRlsScopeActive: true,
+            },
+            () => Promise.resolve(callback())
+          )
+        );
+      }, RLS_SCOPE_TRANSACTION_OPTIONS)
+    );
+  }
+
+  /**
+   * Reconnect once after Postgres/Prisma dropped an idle connection, then retry.
+   * Does not retry business errors (unique conflicts, missing rows) or pool timeouts.
+   */
+  async executeWithTransientRetry<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (this.transactionScopeStorage.getStore() || !isTransientPrismaDisconnect(error)) {
+        throw error;
+      }
+
+      this.logger.warn(
+        `Prisma connection lost (${error instanceof Error ? error.message : String(error)}); reconnecting once`
       );
-    }, RLS_SCOPE_TRANSACTION_OPTIONS);
+      await this.recoverEngine();
+      return operation();
+    }
+  }
+
+  private async recoverEngine(): Promise<void> {
+    if (!this.engineRecoverPromise) {
+      this.engineRecoverPromise = (async () => {
+        try {
+          await this.$disconnect();
+        } catch {
+          // Engine may already be gone.
+        }
+        await this.$connect();
+      })().finally(() => {
+        this.engineRecoverPromise = null;
+      });
+    }
+
+    return this.engineRecoverPromise;
+  }
+
+  private createTransientReconnectMiddleware() {
+    return async (
+      params: Prisma.MiddlewareParams,
+      next: (params: Prisma.MiddlewareParams) => Promise<any>
+    ) => {
+      try {
+        return await next(params);
+      } catch (error) {
+        if (this.transactionScopeStorage.getStore() || !isTransientPrismaDisconnect(error)) {
+          throw error;
+        }
+
+        this.logger.warn(
+          `Prisma query lost the database connection during ${params.model || 'unknown'}.${params.action}; reconnecting once`
+        );
+        await this.recoverEngine();
+        return next(params);
+      }
+    };
   }
 
   /**

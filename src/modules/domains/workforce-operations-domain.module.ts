@@ -4,6 +4,7 @@ import { AttendanceModule } from '../attendance/attendance.module';
 import { LateRequestsModule } from '../late-requests/late-requests.module';
 import { RegularizationsModule } from '../regularizations/regularizations.module';
 import { WfhRequestsModule } from '../wfh-requests/wfh-requests.module';
+import { OnDutyModule } from '../on-duty/on-duty.module';
 import { ClientLocationsModule } from '../client-locations/client-locations.module';
 import { OvertimeModule } from '../overtime/overtime.module';
 import { BiometricModule } from '../biometric/biometric.module';
@@ -36,6 +37,7 @@ import { CalendarFeedsModule } from '../calendar-feeds/calendar-feeds.module';
     LateRequestsModule,
     RegularizationsModule,
     WfhRequestsModule,
+    OnDutyModule,
     ClientLocationsModule,
     OvertimeModule,
     BiometricModule,

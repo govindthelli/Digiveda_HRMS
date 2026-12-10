@@ -323,6 +323,8 @@ export class PolicyManagementService {
             .filter(Boolean)
             .join('\n'),
           emailRecipients: recipients,
+          // Company-wide announcement: Bcc batches keep employees' addresses hidden.
+          deliveryMode: 'BULK',
         });
 
         await this.prisma.policyDocument.update({

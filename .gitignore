@@ -76,3 +76,6 @@ release/
 node_modules/
 dist/
 .pnpm-store/
+test
+test-results/
+playwright-certification-report/

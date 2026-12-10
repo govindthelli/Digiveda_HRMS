@@ -94,6 +94,22 @@ export class AuditLogsService {
     }
   }
 
+  async listForEntity(companyId: string, entityId: string) {
+    return this.prisma.auditLog.findMany({
+      where: { companyId, entityId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        action: true,
+        module: true,
+        entityType: true,
+        createdAt: true,
+        userId: true,
+      },
+    });
+  }
+
   async findAll(filters: AuditFindFilters) {
     const page = this.normalizePositiveInteger(filters.page, 1);
     const limit = Math.min(this.normalizePositiveInteger(filters.limit, 20), 100);

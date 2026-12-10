@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ManpowerPlanningModule } from '../manpower-planning/manpower-planning.module';
 import { JobPostingsModule } from '../job-postings/job-postings.module';
+import { JobPortalsModule } from '../job-portals/job-portals.module';
 import { JobRequisitionsModule } from '../job-requisitions/job-requisitions.module';
 import { CandidatesModule } from '../candidates/candidates.module';
 import { JobApplicationsModule } from '../job-applications/job-applications.module';
 import { InterviewsModule } from '../interviews/interviews.module';
+import { CalendarModule } from '../calendar/calendar.module';
 import { OffersModule } from '../offers/offers.module';
 import { BackgroundVerificationModule } from '../background-verification/background-verification.module';
 import { EmployeeReferralsModule } from '../employee-referrals/employee-referrals.module';
@@ -40,10 +42,12 @@ import { SuccessionModule } from '../succession/succession.module';
   imports: [
     ManpowerPlanningModule,
     JobPostingsModule,
+    JobPortalsModule,
     JobRequisitionsModule,
     CandidatesModule,
     JobApplicationsModule,
     InterviewsModule,
+    CalendarModule,
     OffersModule,
     BackgroundVerificationModule,
     EmployeeReferralsModule,

@@ -11,10 +11,18 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ShiftsService } from './shifts.service';
-import { CreateShiftDto, UpdateShiftDto, AssignShiftDto, BulkAssignShiftDto } from './dto';
+import {
+  CreateShiftDto,
+  UpdateShiftDto,
+  AssignShiftDto,
+  BulkAssignShiftDto,
+  SaveRosterDayDto,
+  ClearRosterDayDto,
+} from './dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 
 @ApiTags('Shifts')
@@ -22,6 +30,16 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-re
 @Controller('shifts')
 export class ShiftsController {
   constructor(private readonly shiftsService: ShiftsService) {}
+
+  @Post('rotations/apply')
+  @UseGuards(RolesGuard)
+  @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.scheme.manage')
+  @ApiOperation({ summary: 'Apply this week of each rotating assignment in the company' })
+  applyRotations(@CurrentUser() user: AuthenticatedUser) {
+    const companyId = String(user.employee?.companyId || user.companyId || '');
+    return this.shiftsService.applyShiftRotations(new Date(), companyId || undefined);
+  }
 
   @Post()
   @UseGuards(RolesGuard)
@@ -35,8 +53,11 @@ export class ShiftsController {
   @UseGuards(RolesGuard)
   @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Get all shifts for a company' })
-  findAll(@Query('companyId') companyId: string) {
-    return this.shiftsService.findAll(companyId);
+  findAll(
+    @Query('companyId') companyId: string,
+    @Query('includeInactive') includeInactive?: string
+  ) {
+    return this.shiftsService.findAll(companyId, includeInactive === 'true');
   }
 
   @Patch(':id')
@@ -58,6 +79,7 @@ export class ShiftsController {
   @Post('assign')
   @UseGuards(RolesGuard)
   @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.assign')
   @ApiOperation({ summary: 'Assign shift to an employee' })
   assignToEmployee(@Body() assignShiftDto: AssignShiftDto, @CurrentUser() user: AuthenticatedUser) {
     return this.shiftsService.assignToEmployee(assignShiftDto, user);
@@ -66,6 +88,7 @@ export class ShiftsController {
   @Get(':id/employees')
   @UseGuards(RolesGuard)
   @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.read')
   @ApiOperation({ summary: 'Get all employees in a shift' })
   getShiftEmployees(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.shiftsService.getShiftEmployees(id, user);
@@ -74,6 +97,7 @@ export class ShiftsController {
   @Get('employee/:employeeId/current')
   @UseGuards(RolesGuard)
   @Roles('EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.read')
   @ApiOperation({ summary: 'Get current shift for an employee' })
   getEmployeeCurrentShift(
     @Param('employeeId') employeeId: string,
@@ -85,6 +109,7 @@ export class ShiftsController {
   @Post(':id/bulk-assign')
   @UseGuards(RolesGuard)
   @Roles('HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.assign')
   @ApiOperation({ summary: 'Bulk assign shift to multiple employees' })
   bulkAssign(
     @Param('id') id: string,
@@ -225,6 +250,51 @@ export class ShiftsController {
       },
       user
     );
+  }
+
+  @Get('roster/overrides')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.read')
+  @ApiOperation({ summary: 'Roster day overrides, including cleared cells' })
+  listRosterOverrides(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from: string,
+    @Query('to') to: string
+  ) {
+    return this.shiftsService.listRosterOverrides(user, from, to);
+  }
+
+  @Get('roster')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.read')
+  @ApiOperation({ summary: 'Shift roster for a date range' })
+  getRoster(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('departmentId') departmentId?: string
+  ) {
+    return this.shiftsService.getRoster(user, from, to, departmentId);
+  }
+
+  @Post('roster/day')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.assign')
+  @ApiOperation({ summary: 'Set one roster day' })
+  saveRosterDay(@CurrentUser() user: AuthenticatedUser, @Body() body: SaveRosterDayDto) {
+    return this.shiftsService.saveRosterDay(user, body);
+  }
+
+  @Post('roster/day/clear')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER', 'HR_ADMIN', 'HR_MANAGER', 'SUPER_ADMIN')
+  @RequirePermission('attendance.shift.assign')
+  @ApiOperation({ summary: 'Clear one roster day override' })
+  clearRosterDay(@CurrentUser() user: AuthenticatedUser, @Body() body: ClearRosterDayDto) {
+    return this.shiftsService.clearRosterDay(user, body.employeeId, body.date);
   }
 
   @Get(':id')

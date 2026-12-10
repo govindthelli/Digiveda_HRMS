@@ -1,5 +1,8 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import * as handlebars from 'handlebars';
 import { LeavesService } from './leaves.service';
+import { EmailService } from '../email/email.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 describe('LeavesService', () => {
   let service: LeavesService;
@@ -94,6 +97,9 @@ describe('LeavesService', () => {
       },
       holiday: {
         findMany: jest.fn(),
+      },
+      employeeShift: {
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       attendance: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -516,7 +522,17 @@ describe('LeavesService', () => {
   });
 
   it('should fetch my leaves and pending approvals', async () => {
-    prisma.leaveRequest.findMany.mockResolvedValue([{ id: 'leave-1' }]);
+    prisma.leaveRequest.findMany
+      .mockResolvedValueOnce([{ id: 'leave-1' }])
+      .mockResolvedValueOnce([
+        {
+          id: 'leave-1',
+          employeeId: 'emp-2',
+          leaveTypeId: 'lt-1',
+          fromDate: new Date('2026-11-01T00:00:00.000Z'),
+        },
+      ]);
+    prisma.leaveBalance.findMany.mockResolvedValue([]);
     prisma.employee.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'mgr-1' });
 
     const myLeaves = await service.getMyLeaves('emp-1');
@@ -525,7 +541,15 @@ describe('LeavesService', () => {
     await expect(service.getPendingApprovals('user-1')).rejects.toBeInstanceOf(NotFoundException);
 
     const pending = await service.getPendingApprovals('user-1');
-    expect(pending).toEqual([{ id: 'leave-1' }]);
+    expect(pending).toEqual([
+      {
+        id: 'leave-1',
+        employeeId: 'emp-2',
+        leaveTypeId: 'lt-1',
+        fromDate: new Date('2026-11-01T00:00:00.000Z'),
+        availableDays: null,
+      },
+    ]);
   });
 
   it('should cancel leave and restore balance when needed', async () => {
@@ -855,6 +879,24 @@ describe('LeavesService', () => {
     expect(days).toBe(4);
   });
 
+  it('should exclude the shift weekly off instead of assuming Saturday and Sunday', async () => {
+    prisma.holiday.findMany.mockResolvedValue([]);
+    prisma.employeeShift.findFirst.mockResolvedValue({
+      shift: { weekendRule: { days: ['FRIDAY'] } },
+    });
+
+    const days = await (service as any).calculateLeaveDays(
+      new Date('2026-03-05T00:00:00.000Z'),
+      new Date('2026-03-06T00:00:00.000Z'),
+      'company-1',
+      'loc-1',
+      false,
+      'emp-1'
+    );
+
+    expect(days).toBe(1);
+  });
+
   describe('leave attendance sync', () => {
     const approvedLeave = (overrides: Record<string, unknown> = {}) => ({
       id: 'lr-1',
@@ -994,6 +1036,251 @@ describe('LeavesService', () => {
         where: { id: { in: ['orphan-1'] } },
       });
       expect(result).toEqual({ syncedLeaves: 0, clearedRows: 1 });
+    });
+  });
+
+  describe('leave approval email recipients', () => {
+    const leaveForNotification = {
+      id: 'leave-1',
+      employeeId: 'emp-1',
+      employee: {
+        id: 'emp-1',
+        firstName: 'Asha',
+        lastName: 'Rao',
+        companyId: 'company-1',
+        departmentId: 'dept-1',
+        workEmail: 'asha@acme.test',
+        mobileWork: '+919800000001',
+      },
+      leaveType: { name: 'Annual Leave' },
+      fromDate: new Date('2026-03-10'),
+      toDate: new Date('2026-03-11'),
+      totalDays: 2,
+      coveringEmployee: { workEmail: 'ravi@acme.test', mobileWork: '+919800000002' },
+    };
+    const approver = {
+      id: 'mgr-1',
+      companyId: 'company-1',
+      workEmail: 'manager@acme.test',
+      mobileWork: '+919800000003',
+      user: { role: { code: 'MANAGER' } },
+    };
+
+    beforeEach(() => {
+      // Any department-wide lookup would hit this.
+      prisma.employee.findMany = jest.fn().mockResolvedValue([
+        { workEmail: 'colleague@acme.test', mobileWork: '+919800000009' },
+      ]);
+    });
+
+    it('emails only the employee, the covering employee and the approver, and does not mark the team notified', async () => {
+      prisma.leaveRequest.findUnique
+        .mockResolvedValue(leaveForNotification)
+        .mockResolvedValueOnce({
+          id: 'leave-1',
+          status: 'PENDING',
+          employeeId: 'emp-1',
+          leaveTypeId: 'lt-1',
+          totalDays: 2,
+          coveringEmployeeId: 'emp-2',
+          employee: { reportingManagerId: 'mgr-1', companyId: 'company-1' },
+          leaveType: {},
+          approvalSteps: [],
+        });
+      prisma.employee.findFirst.mockResolvedValue(approver);
+      tx.leaveRequest.updateMany.mockResolvedValue({ count: 1 });
+      tx.leaveRequest.findUnique.mockResolvedValue({
+        id: 'leave-1',
+        status: 'APPROVED',
+        employeeId: 'emp-1',
+        leaveType: { name: 'Annual Leave' },
+        employee: { firstName: 'Asha', lastName: 'Rao', companyId: 'company-1' },
+        fromDate: new Date('2026-03-10'),
+        toDate: new Date('2026-03-11'),
+      });
+      tx.leaveBalance.findUnique.mockResolvedValue({ id: 'balance-1', used: 1, currentBalance: 10 });
+      tx.leaveBalance.update.mockResolvedValue({ id: 'balance-1' });
+
+      await service.approveLeave('leave-1', 'user-mgr', { status: 'APPROVED' } as any);
+
+      expect(notificationsService.sendSystemNotification).toHaveBeenCalledTimes(1);
+      expect(notificationsService.sendSystemNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          emailRecipients: ['asha@acme.test', 'ravi@acme.test', 'manager@acme.test'],
+          smsRecipients: ['+919800000001', '+919800000002', '+919800000003'],
+          companyId: 'company-1',
+          recipientPolicy: 'PAYLOAD_ONLY',
+        })
+      );
+      expect(prisma.employee.findMany).not.toHaveBeenCalled();
+      const approvalWrite = tx.leaveRequest.updateMany.mock.calls[0][0].data;
+      expect(approvalWrite).not.toHaveProperty('teamNotifiedAt');
+      expect(approvalWrite.coveringNotifiedAt).toBeInstanceOf(Date);
+    });
+
+    it('auto-approval notifies only the employee and the covering employee', async () => {
+      prisma.leaveRequest.findUnique.mockResolvedValue(leaveForNotification);
+
+      await (service as any).sendLeaveNotifications('leave-1', 'Leave Approved', 'Approved');
+
+      expect(notificationsService.sendSystemNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          emailRecipients: ['asha@acme.test', 'ravi@acme.test'],
+          smsRecipients: ['+919800000001', '+919800000002'],
+          recipientPolicy: 'PAYLOAD_ONLY',
+        })
+      );
+      expect(prisma.employee.findMany).not.toHaveBeenCalled();
+    });
+
+    it('delivers one private email per person, and admin rule recipients get none', async () => {
+      const transporter = {
+        verify: jest.fn(),
+        sendMail: jest.fn().mockResolvedValue({ messageId: 'm-1' }),
+      };
+      const emailConfig: Record<string, unknown> = {
+        'email.from.name': 'HRMS',
+        'email.from.email': 'noreply@acme.test',
+      };
+      const emailService = new EmailService(
+        {
+          get: jest.fn((key: string) => emailConfig[key]),
+          getOrThrow: jest.fn((key: string) => emailConfig[key]),
+        } as any,
+        {} as any
+      );
+      (emailService as any).transporter = transporter;
+      (emailService as any).templates.set(
+        'leave-approval',
+        handlebars.compile('<p>{{employeeName}}</p>')
+      );
+      const notifications = new NotificationsService(
+        { get: jest.fn(() => undefined) } as any,
+        emailService,
+        {
+          company: {
+            findUnique: jest.fn().mockResolvedValue({
+              settings: {
+                module25: {
+                  configurationManagement: {
+                    notificationConfiguration: {
+                      notificationRules: {
+                        DEFAULT: { emailRecipients: ['hr-copy@acme.test'] },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+          user: { findFirst: jest.fn() },
+          mobilePushToken: { findMany: jest.fn().mockResolvedValue([]) },
+        } as any
+      );
+      const leaves = new LeavesService(prisma, adminConfigService, notifications, webhooksService);
+      prisma.leaveRequest.findUnique.mockResolvedValue(leaveForNotification);
+
+      await (leaves as any).sendLeaveNotifications(
+        'leave-1',
+        'Leave Approved (Annual Leave)',
+        'Approved',
+        approver
+      );
+
+      const mails = transporter.sendMail.mock.calls.map(([mail]) => mail);
+      expect(mails).toHaveLength(3);
+      for (const mail of mails) {
+        expect(typeof mail.to).toBe('string');
+        expect(mail.cc).toBeUndefined();
+        expect(mail.bcc).toBeUndefined();
+      }
+      expect(mails.map(mail => mail.to).sort()).toEqual([
+        'asha@acme.test',
+        'manager@acme.test',
+        'ravi@acme.test',
+      ]);
+    });
+
+    it('never posts a leave notice to the shared Slack or Teams webhook', async () => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch' as any)
+        .mockResolvedValue({ ok: true, text: async () => '' } as never);
+      const emailService = { sendEmail: jest.fn().mockResolvedValue({ success: true, sentCount: 3 }) };
+      const env: Record<string, string> = {
+        SLACK_WEBHOOK_URL: 'https://hooks.slack.test/T000',
+        TEAMS_WEBHOOK_URL: 'https://teams.test/hook',
+      };
+      const notifications = new NotificationsService(
+        { get: jest.fn((key: string) => env[key]) } as any,
+        emailService as any,
+        {
+          company: {
+            findUnique: jest.fn().mockResolvedValue({
+              settings: {
+                module25: {
+                  configurationManagement: {
+                    notificationConfiguration: {
+                      notificationRules: { DEFAULT: { channels: ['EMAIL', 'SLACK', 'TEAMS'] } },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+          user: { findFirst: jest.fn() },
+          mobilePushToken: { findMany: jest.fn().mockResolvedValue([]) },
+        } as any
+      );
+      const leaves = new LeavesService(prisma, adminConfigService, notifications, webhooksService);
+      prisma.leaveRequest.findUnique.mockResolvedValue(leaveForNotification);
+
+      try {
+        await (leaves as any).sendLeaveNotifications(
+          'leave-1',
+          'Leave Approved (Sick Leave)',
+          'Approved',
+          approver
+        );
+
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('leave webhook payload', () => {
+    it('does not send the free-text leave reason to webhook subscribers', async () => {
+      await (service as any).emitLeaveWebhook('LEAVE_APPROVED', {
+        id: 'leave-1',
+        employeeId: 'emp-1',
+        leaveTypeId: 'lt-1',
+        status: 'APPROVED',
+        fromDate: new Date('2026-03-10'),
+        toDate: new Date('2026-03-11'),
+        totalDays: 2,
+        reason: 'Chemotherapy session at the city hospital',
+        approverId: 'mgr-1',
+        employee: { companyId: 'company-1' },
+      });
+
+      expect(webhooksService.emitEvent).toHaveBeenCalledTimes(1);
+      const [companyId, eventType, payload] = webhooksService.emitEvent.mock.calls[0];
+      expect(companyId).toBe('company-1');
+      expect(eventType).toBe('LEAVE_APPROVED');
+      expect(payload).not.toHaveProperty('reason');
+      expect(JSON.stringify(payload)).not.toContain('Chemotherapy');
+      expect(payload).toEqual({
+        id: 'leave-1',
+        employeeId: 'emp-1',
+        leaveTypeId: 'lt-1',
+        status: 'APPROVED',
+        fromDate: '2026-03-10T00:00:00.000Z',
+        toDate: '2026-03-11T00:00:00.000Z',
+        totalDays: 2,
+        approverId: 'mgr-1',
+      });
     });
   });
 });

@@ -19,6 +19,7 @@ export enum CheckInMethodDto {
   MANUAL = 'MANUAL',
   NFC = 'NFC',
   WIFI = 'WIFI',
+  GEOMARK = 'GEOMARK',
 }
 
 export enum DeviceIntegrityStatusDto {
@@ -59,10 +60,23 @@ export class CheckInDto {
   @IsEnum(CheckInMethodDto)
   method?: CheckInMethodDto;
 
+  @ApiPropertyOptional({
+    description: 'Scheme swipe the person chose. GPS live tracking is not a punch method.',
+    enum: ['WEB_SIGN_IN', 'MANUAL_MOBILE', 'GEOFENCE', 'GEOMARK', 'SELFIE'],
+  })
+  @IsOptional()
+  @IsIn(['WEB_SIGN_IN', 'MANUAL_MOBILE', 'GEOFENCE', 'GEOMARK', 'SELFIE'])
+  swipeMethod?: string;
+
   @ApiPropertyOptional({ description: 'Device ID or IMEI' })
   @IsOptional()
   @IsString()
   deviceId?: string;
+
+  @ApiPropertyOptional({ description: 'Tablet kiosk token. Checked when a kiosk punch is used.' })
+  @IsOptional()
+  @IsString()
+  kioskToken?: string;
 
   @ApiPropertyOptional({
     description: 'Biometric device ID/code when another method is used as its offline fallback',

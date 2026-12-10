@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { PrismaService } from '../../common/prisma';
 import {
   DEFAULT_APP_LOCALE,
@@ -30,6 +31,26 @@ export type ExitDocumentActorContext = {
   sessionId?: string;
 };
 
+/**
+ * Build the actor context used to mint user/session-bound signed download
+ * URLs for exit-document artifacts (mirrors the letters controller). Shared by
+ * ExitDocumentsController and the payroll F&F wrappers so both forward the same
+ * `{ userId, companyId, sessionId }`.
+ */
+export function toExitDocumentActorContext(user?: AuthenticatedUser): ExitDocumentActorContext {
+  const companyId =
+    (typeof user?.activeCompanyId === 'string' && user.activeCompanyId) ||
+    (typeof user?.employee?.companyId === 'string' && user.employee.companyId) ||
+    (typeof user?.companyId === 'string' && user.companyId) ||
+    undefined;
+
+  return {
+    userId: typeof user?.id === 'string' ? user.id : undefined,
+    companyId: companyId || undefined,
+    sessionId: typeof user?.sessionId === 'string' ? user.sessionId : undefined,
+  };
+}
+
 const SIGNED_URL_TTL_SECONDS = 3600;
 
 @Injectable()
@@ -38,6 +59,16 @@ export class ExitDocumentsService {
     private prisma: PrismaService,
     private fileUploadService: FileUploadService
   ) {}
+
+  /**
+   * Fail fast when the caller context cannot mint a signed download URL.
+   * Callers that write before returning a secured document (the payroll F&F
+   * wrappers) call this first, so a missing `userId` gives the same 400 as
+   * `toSignedDownloadAccess` before any row is written or file uploaded.
+   */
+  assertActorContext(ctx?: ExitDocumentActorContext): void {
+    this.toSignedDownloadAccess(ctx);
+  }
 
   /**
    * Verify the target resignation exists AND belongs to the caller's company

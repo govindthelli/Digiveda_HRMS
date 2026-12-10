@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { trace } from '@opentelemetry/api';
 import * as nodemailer from 'nodemailer';
@@ -8,6 +8,7 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as handlebars from 'handlebars';
+import addressparser from 'nodemailer/lib/addressparser';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
@@ -18,13 +19,15 @@ import {
   normalizeOptionalCurrencyCode,
 } from '../../common/utils/locale.util';
 import {
+  EmailAttachment,
   EmailOptions,
-  EmailRecipient,
+  EmailRecipientMode,
   EmailSendResult,
   SMTPConfig,
   EmailTemplateType,
 } from './interfaces/email.interface';
 import { withActiveSpan } from '../../common/observability/tracing.util';
+import { agentDebugLog } from '../../common/debug/agent-debug-log';
 
 type SerializedEmailAttachment = {
   filename: string;
@@ -42,11 +45,90 @@ type EmailQueueSummary = {
   failed: number;
 };
 
+export type EmailAdminCheckResult = {
+  ok: boolean;
+  check: 'connection' | 'send';
+  message: string;
+};
+
+export type EmailContentTemplateInput = {
+  templateKey: string;
+  templateName: string;
+  subject: string;
+  htmlContent: string;
+  description?: string;
+  variables: string[];
+  isActive?: boolean;
+};
+
+const FILE_TEMPLATE_VARIABLES: Record<string, string[]> = {
+  welcome: ['name', 'companyName', 'email', 'employeeCode'],
+  'password-reset': ['name', 'resetLink', 'expiryHours', 'companyName'],
+  'leave-approval': [
+    'employeeName',
+    'leaveType',
+    'startDate',
+    'endDate',
+    'numberOfDays',
+    'approverName',
+    'companyName',
+  ],
+  'interview-scheduled': [
+    'candidateName',
+    'jobTitle',
+    'interviewDate',
+    'interviewTime',
+    'interviewerName',
+  ],
+  'interview-rescheduled': [
+    'candidateName',
+    'jobTitle',
+    'interviewDate',
+    'interviewTime',
+    'interviewerName',
+  ],
+  'interview-cancelled': ['candidateName', 'jobTitle', 'interviewDate', 'interviewerName'],
+  'interview-reminder': [
+    'candidateName',
+    'jobTitle',
+    'interviewDate',
+    'interviewTime',
+    'interviewerName',
+  ],
+  'application-received': ['candidateName', 'jobTitle'],
+  'offer-released': ['candidateName', 'jobTitle', 'joiningDate'],
+  'offer-accepted': ['candidateName', 'jobTitle', 'joiningDate'],
+  'birthday-wish': ['name'],
+  'system-notification': ['subject', 'message'],
+};
+
+const PROTECTED_TEMPLATE_KEYS = new Set([
+  'welcome',
+  'password-reset',
+  'leave-approval',
+  'interview-scheduled',
+  'interview-rescheduled',
+  'interview-cancelled',
+  'interview-reminder',
+  'application-received',
+  'offer-released',
+  'offer-accepted',
+  'birthday-wish',
+  'system-notification',
+]);
+
+/** A nodemailer address: bare email or display name plus email. */
+type MailAddress = string | { name: string; address: string };
+
+/** Bcc batch size for announcements. AWS SES accepts at most 50 recipients per message. */
+const BCC_BATCH_SIZE = 50;
+
 const tracer = trace.getTracer('hrms-api');
 
 @Injectable()
 export class EmailService implements OnModuleInit {
   private readonly logger = new Logger(EmailService.name);
+  private contentTableMissing = false;
   private transporter: Transporter | null = null;
   private templates = new Map<string, handlebars.TemplateDelegate<Record<string, unknown>>>();
 
@@ -162,20 +244,61 @@ export class EmailService implements OnModuleInit {
       }
       await transporter.verify();
       this.logger.log(`Email service initialized successfully (provider: ${provider})`);
+      agentDebugLog({
+        location: 'email.service.ts:initializeTransporter',
+        message: 'email transporter initialized',
+        hypothesisId: 'B',
+        data: {
+          provider,
+          transporterReady: true,
+          smtpHost: this.configService.get<string>('email.smtp.host'),
+        },
+      });
     } catch (error: unknown) {
       this.logger.error('Failed to initialize email service', this.getErrorStack(error));
+      this.logSmtpAuthDiagnostics('transporter_init_failed', this.getErrorMessage(error));
+      const err = error as { code?: string; message?: string };
+      agentDebugLog({
+        location: 'email.service.ts:initializeTransporter',
+        message: 'email transporter init failed',
+        hypothesisId: 'B',
+        data: {
+          provider: String(this.configService.get<string>('email.provider') || 'SMTP'),
+          transporterReady: Boolean(this.transporter),
+          errorCode: err?.code || 'unknown',
+          errorMessage: err?.message?.slice(0, 160) || 'unknown',
+        },
+      });
     }
+  }
+
+  private resolveTemplatesDirectory(): string | null {
+    const configured = this.configService.getOrThrow<string>('email.templatesPath');
+    const candidates = [
+      path.resolve(__dirname, configured),
+      path.resolve(process.cwd(), configured),
+      path.resolve(process.cwd(), 'src/modules/email/templates'),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   private async loadTemplates(): Promise<void> {
     try {
-      const templatesPath = path.resolve(
-        __dirname,
-        this.configService.getOrThrow<string>('email.templatesPath')
-      );
+      const templatesPath = this.resolveTemplatesDirectory();
 
-      if (!fs.existsSync(templatesPath)) {
-        this.logger.warn(`Templates directory not found: ${templatesPath}`);
+      if (!templatesPath) {
+        this.logger.warn('Templates directory not found for configured email template paths');
+        agentDebugLog({
+          location: 'email.service.ts:loadTemplates',
+          message: 'templates directory missing',
+          hypothesisId: 'F',
+          data: { loadedCount: 0 },
+        });
         return;
       }
 
@@ -190,6 +313,12 @@ export class EmailService implements OnModuleInit {
       }
 
       this.registerHandlebarsHelpers();
+      agentDebugLog({
+        location: 'email.service.ts:loadTemplates',
+        message: 'templates loaded',
+        hypothesisId: 'F',
+        data: { templatesPath, loadedCount: this.templates.size },
+      });
     } catch (error: unknown) {
       this.logger.error('Failed to load email templates', this.getErrorStack(error));
     }
@@ -244,6 +373,10 @@ export class EmailService implements OnModuleInit {
     handlebars.registerHelper('lt', (a: number, b: number) => a < b);
   }
 
+  /**
+   * Sends to every distinct address in to, cc and bcc without exposing one recipient to
+   * another: one message per address, or Bcc batches when `recipientMode` is BCC_BATCH.
+   */
   async sendEmail(options: EmailOptions): Promise<EmailSendResult> {
     return withActiveSpan(tracer, 'email.send', async span => {
       span.setAttribute('email.has_template', Boolean(options.template));
@@ -251,6 +384,12 @@ export class EmailService implements OnModuleInit {
 
       try {
         if (!this.transporter) {
+          agentDebugLog({
+            location: 'email.service.ts:sendEmail',
+            message: 'send blocked - no transporter',
+            hypothesisId: 'B',
+            data: { template: options.template || null },
+          });
           throw new Error('Email transporter not initialized');
         }
 
@@ -258,21 +397,20 @@ export class EmailService implements OnModuleInit {
         const text = options.text;
 
         if (options.template) {
-          const template = this.templates.get(options.template);
-          if (!template) {
-            throw new Error(`Template not found: ${options.template}`);
-          }
-          html = template(options.context || {});
+          html = await this.renderTemplate(options.template, options.context || {});
         }
 
-        const mailOptions: SendMailOptions = {
-          from: {
-            name: this.configService.getOrThrow<string>('email.from.name'),
-            address: this.configService.getOrThrow<string>('email.from.email'),
-          },
-          to: this.normalizeAddressField(options.to),
-          cc: this.normalizeAddressField(options.cc),
-          bcc: this.normalizeAddressField(options.bcc),
+        const from = {
+          name: this.configService.getOrThrow<string>('email.from.name'),
+          address: this.configService.getOrThrow<string>('email.from.email'),
+        };
+        const recipients = this.collectRecipients(options);
+        if (recipients.length === 0) {
+          throw new Error('No email recipients defined');
+        }
+
+        const baseMail: SendMailOptions = {
+          from,
           subject: options.subject,
           text,
           html,
@@ -281,23 +419,95 @@ export class EmailService implements OnModuleInit {
           priority: options.priority,
           headers: options.headers,
         };
+        const messages = this.buildRecipientMessages(baseMail, from, recipients, options.recipientMode);
+        span.setAttribute('email.recipient_count', recipients.length);
+        span.setAttribute('email.message_count', messages.length);
 
-        const info = await this.transporter.sendMail(mailOptions);
-        span.setAttribute('email.message_id_present', Boolean(info.messageId));
-        this.logger.log(`Email sent successfully: ${info.messageId}`);
+        this.logSmtpAuthOnSendStart(options.template, recipients.length);
 
-        return {
-          success: true,
-          messageId: info.messageId,
+        const transporter = this.transporter;
+        const outcomes = await Promise.allSettled(
+          messages.map(message => transporter.sendMail(message.mail))
+        );
+
+        let sentCount = 0;
+        const failedRecipients: string[] = [];
+        let messageId: string | undefined;
+        let firstError: string | undefined;
+        outcomes.forEach((outcome, index) => {
+          const intended = messages[index].recipients;
+          if (outcome.status === 'fulfilled') {
+            // A provider can accept a message but reject some of its recipients (it lists
+            // them in info.rejected). Count only the addresses it accepted.
+            const accepted = this.acceptedRecipients(intended, outcome.value);
+            sentCount += accepted.length;
+            failedRecipients.push(...intended.filter(address => !accepted.includes(address)));
+            messageId = messageId ?? outcome.value?.messageId;
+            this.logger.log(`Email sent successfully: ${outcome.value?.messageId}`);
+            return;
+          }
+          failedRecipients.push(...intended);
+          firstError = firstError ?? this.getErrorMessage(outcome.reason);
+          this.logger.error('Failed to send email', this.getErrorStack(outcome.reason));
+          this.logSmtpAuthDiagnostics('send_recipient_failed', firstError);
+        });
+        span.setAttribute('email.message_id_present', Boolean(messageId));
+
+        const success = sentCount === recipients.length;
+        const failureReason = firstError ?? 'rejected by the mail provider';
+        if (!success) {
+          this.logSmtpAuthDiagnostics('send_partial_or_total_failure', failureReason);
+        }
+        const result = {
+          success,
+          messageId,
+          ...(success
+            ? {}
+            : {
+                error:
+                  recipients.length === 1
+                    ? failureReason
+                    : `${recipients.length - sentCount} of ${recipients.length} recipient(s) failed: ${failureReason}`,
+              }),
           timestamp: new Date(),
+          recipientCount: recipients.length,
+          sentCount,
+          failedRecipients,
         };
+        await this.recordDeliveryTrace(options, result);
+        agentDebugLog({
+          location: 'email.service.ts:sendEmail',
+          message: 'send completed',
+          hypothesisId: 'A',
+          data: {
+            template: options.template || null,
+            recipientCount: recipients.length,
+            sentCount: result.sentCount,
+            success: result.success,
+            error: result.success ? undefined : String(result.error || '').slice(0, 160),
+          },
+        });
+        return result;
       } catch (error: unknown) {
         this.logger.error('Failed to send email', this.getErrorStack(error));
-        return {
+        this.logSmtpAuthDiagnostics('send_threw', this.getErrorMessage(error));
+        const result = {
           success: false,
           error: this.getErrorMessage(error),
           timestamp: new Date(),
         };
+        await this.recordDeliveryTrace(options, result);
+        agentDebugLog({
+          location: 'email.service.ts:sendEmail',
+          message: 'send threw',
+          hypothesisId: 'F',
+          data: {
+            template: options.template || null,
+            success: false,
+            error: String(result.error || '').slice(0, 160),
+          },
+        });
+        return result;
       }
     });
   }
@@ -331,7 +541,12 @@ export class EmailService implements OnModuleInit {
     });
   }
 
-  async processPendingQueue(limit = 20) {
+  async processPendingQueue(
+    limit = 20,
+    hooks?: {
+      rebuildOfferAttachment?: (offerId: string) => Promise<EmailAttachment | null>;
+    }
+  ) {
     return withActiveSpan(tracer, 'email.outbox.process', async span => {
       span.setAttribute('email.limit', limit);
 
@@ -407,9 +622,41 @@ export class EmailService implements OnModuleInit {
         // of PROCESSING to RETRY/FAILED and releases the lock — the job must
         // never be left stranded in PROCESSING.
         try {
-          const result = await this.sendEmail(
-            this.deserializeEmailOptions(currentJob.payload as Record<string, unknown>)
-          );
+          const payload = (currentJob.payload || {}) as Record<string, unknown>;
+          const options = this.deserializeEmailOptions(payload);
+          options.skipTrace = true;
+          const templateKey = String(payload.template || payload.event || '');
+          if (templateKey === 'offer-released' || templateKey === 'offer-accepted') {
+            const offerId = typeof payload.entityId === 'string' ? payload.entityId : '';
+            const attachment =
+              offerId && hooks?.rebuildOfferAttachment
+                ? await hooks.rebuildOfferAttachment(offerId)
+                : null;
+            if (!attachment?.content) {
+              await this.prisma.emailOutboxJob.update({
+                where: { id: currentJob.id },
+                data: {
+                  status: 'FAILED',
+                  lockedAt: null,
+                  lockedBy: null,
+                  nextAttemptAt: null,
+                  errorMessage: offerId
+                    ? `Offer letter PDF could not be rebuilt because offer ${offerId} is no longer available.`
+                    : 'Offer letter PDF could not be rebuilt because the offer id is missing.',
+                },
+              });
+              failed += 1;
+              continue;
+            }
+            options.attachments = [
+              {
+                filename: attachment.filename || 'offer-letter.pdf',
+                content: attachment.content,
+                contentType: attachment.contentType || 'application/pdf',
+              },
+            ];
+          }
+          const result = await this.sendEmail(options);
           if (result.success) {
             await this.prisma.emailOutboxJob.update({
               where: { id: currentJob.id },
@@ -497,15 +744,182 @@ export class EmailService implements OnModuleInit {
     context: Record<string, unknown>,
     options?: Partial<EmailOptions>
   ): Promise<EmailSendResult> {
+    const stored = await this.findActiveContentTemplate(templateType);
+    const subject = this.applySubjectTokens(
+      stored?.subject || this.getTemplateSubject(templateType, context),
+      context
+    );
     const emailOptions: EmailOptions = {
       to,
-      subject: this.getTemplateSubject(templateType, context),
+      subject,
       template: templateType,
       context,
       ...options,
     };
 
     return this.sendEmail(emailOptions);
+  }
+
+  /**
+   * Renders one Handlebars template. An active catalog row wins. Otherwise the .hbs file is used.
+   * Declared variables must be present. Values are HTML-escaped by Handlebars.
+   */
+  async renderTemplate(
+    templateKey: string,
+    context: Record<string, unknown> = {}
+  ): Promise<string> {
+    const stored = await this.findActiveContentTemplate(templateKey);
+    const required = stored
+      ? this.readVariableNames(stored.variables)
+      : FILE_TEMPLATE_VARIABLES[templateKey] || [];
+    const missing = required.filter(name => !this.hasTemplateValue(context[name]));
+    if (missing.length > 0) {
+      throw new Error(
+        `Email template "${templateKey}" is missing required variables: ${missing.join(', ')}`
+      );
+    }
+
+    try {
+      if (stored?.htmlContent) {
+        return handlebars.compile(stored.htmlContent, { noEscape: false })(context);
+      }
+      const compiled = this.templates.get(templateKey);
+      if (!compiled) {
+        throw new Error(`Template not found: ${templateKey}`);
+      }
+      return compiled(context);
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message.startsWith('Email template "')) {
+        throw error;
+      }
+      if (error instanceof Error && error.message.startsWith('Template not found:')) {
+        throw error;
+      }
+      throw new Error(
+        `Email template "${templateKey}" could not be rendered: ${this.getErrorMessage(error)}`
+      );
+    }
+  }
+
+  async listContentTemplates() {
+    const rows = await this.prisma.emailContentTemplate.findMany({
+      orderBy: { templateKey: 'asc' },
+      select: {
+        id: true,
+        templateKey: true,
+        templateName: true,
+        subject: true,
+        htmlContent: true,
+        description: true,
+        variables: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    return rows.map(row => ({ ...row, variables: this.readVariableNames(row.variables) }));
+  }
+
+  async createContentTemplate(input: EmailContentTemplateInput) {
+    this.assertTemplateContent({
+      subject: input.subject,
+      htmlContent: input.htmlContent,
+      isActive: input.isActive !== false,
+    });
+    try {
+      const row = await this.prisma.emailContentTemplate.create({
+        data: {
+          templateKey: input.templateKey,
+          templateName: input.templateName,
+          subject: input.subject,
+          htmlContent: input.htmlContent,
+          description: input.description,
+          variables: input.variables,
+          isActive: input.isActive !== false,
+        },
+      });
+      return { ...row, variables: this.readVariableNames(row.variables) };
+    } catch (error: unknown) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new BadRequestException(`Template key "${input.templateKey}" already exists.`);
+      }
+      throw error;
+    }
+  }
+
+  async updateContentTemplate(templateKey: string, input: Partial<EmailContentTemplateInput>) {
+    const existing = await this.prisma.emailContentTemplate.findUnique({ where: { templateKey } });
+    if (!existing) {
+      throw new BadRequestException(`Template key "${templateKey}" was not found.`);
+    }
+    if (input.templateKey && input.templateKey !== templateKey) {
+      throw new BadRequestException('Template key cannot be changed.');
+    }
+    this.assertTemplateContent(
+      {
+        subject: input.subject ?? existing.subject,
+        htmlContent: input.htmlContent ?? existing.htmlContent,
+        isActive: input.isActive ?? existing.isActive,
+      },
+      PROTECTED_TEMPLATE_KEYS.has(templateKey)
+    );
+    const row = await this.prisma.emailContentTemplate.update({
+      where: { templateKey },
+      data: {
+        templateName: input.templateName,
+        subject: input.subject,
+        htmlContent: input.htmlContent,
+        description: input.description,
+        variables: input.variables,
+        isActive: input.isActive,
+      },
+    });
+    return { ...row, variables: this.readVariableNames(row.variables) };
+  }
+
+  /**
+   * Renders subject and HTML for an admin preview. Does not send mail.
+   * A variables object is checked as given. When it is omitted, sample values are used.
+   */
+  async previewContentTemplate(templateKey: string, variables?: Record<string, unknown>) {
+    const row = await this.findContentTemplate(templateKey);
+    const required = row
+      ? this.readVariableNames(row.variables)
+      : FILE_TEMPLATE_VARIABLES[templateKey] || [];
+    const provided = variables !== undefined && Object.keys(variables).length > 0;
+    const context = provided ? variables : this.sampleContext(required);
+    const missing = required.filter(name => !this.hasTemplateValue(context[name]));
+    if (missing.length > 0) {
+      throw new BadRequestException(
+        `Email template "${templateKey}" is missing required variables: ${missing.join(', ')}`
+      );
+    }
+    const subjectSource =
+      row?.subject ||
+      this.getTemplateSubject(templateKey as EmailTemplateType, context);
+    let html: string;
+    try {
+      if (row?.htmlContent) {
+        html = handlebars.compile(row.htmlContent, { noEscape: false })(context);
+      } else {
+        const compiled = this.templates.get(templateKey);
+        if (!compiled) {
+          throw new BadRequestException(`Template "${templateKey}" was not found.`);
+        }
+        html = compiled(context);
+      }
+    } catch (error: unknown) {
+      if (error instanceof BadRequestException) throw error;
+      throw new BadRequestException(
+        `Email template "${templateKey}" could not be rendered: ${this.getErrorMessage(error)}`
+      );
+    }
+    return {
+      templateKey,
+      subject: this.applySubjectTokens(subjectSource, context),
+      html,
+      usedCatalog: Boolean(row?.isActive),
+    };
   }
 
   private getTemplateSubject(
@@ -522,12 +936,13 @@ export class EmailService implements OnModuleInit {
       [EmailTemplateType.PAYSLIP]: 'Your Payslip for {month} {year}',
       [EmailTemplateType.OFFER_LETTER]: 'Job Offer from {companyName}',
       [EmailTemplateType.INTERVIEW_INVITATION]: 'Interview Invitation - {position}',
+      [EmailTemplateType.INTERVIEW_SCHEDULED]: 'Interview Invitation - {jobTitle}',
       [EmailTemplateType.RESIGNATION_ACKNOWLEDGMENT]: 'Resignation Acknowledgment',
       [EmailTemplateType.EXIT_CLEARANCE]: 'Exit Clearance Process',
       [EmailTemplateType.BIRTHDAY_WISH]: 'Happy Birthday {name}!',
       [EmailTemplateType.WORK_ANNIVERSARY]: 'Happy Work Anniversary!',
       [EmailTemplateType.POLICY_UPDATE]: 'Important: Company Policy Update',
-      [EmailTemplateType.SYSTEM_NOTIFICATION]: 'System Notification',
+      [EmailTemplateType.SYSTEM_NOTIFICATION]: '{subject}',
     };
 
     const subject = subjects[templateType] || 'Notification';
@@ -587,6 +1002,69 @@ export class EmailService implements OnModuleInit {
     }
   }
 
+  /**
+   * Admin check of the current Nodemailer transport. Reuses testConnection.
+   * A timeout or a failed verify does not send a message and does not touch the outbox.
+   */
+  async verifyAdminConnection(actorId: string): Promise<EmailAdminCheckResult> {
+    const configured = Number(this.configService.get('email.verifyTimeoutMs', 15_000));
+    const timeoutMs = Number.isFinite(configured) && configured > 0 ? configured : 15_000;
+    let ok = false;
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      ok = await Promise.race([
+        this.testConnection(),
+        new Promise<boolean>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('email-verify-timeout')), timeoutMs);
+        }),
+      ]);
+    } catch (error: unknown) {
+      timedOut = error instanceof Error && error.message === 'email-verify-timeout';
+      this.logger.warn(
+        `Email connection test for actor ${actorId} ${timedOut ? 'timed out' : 'failed'}`
+      );
+      ok = false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    this.logger.log(`Email connection test for actor ${actorId}: ok=${ok}`);
+    return {
+      ok,
+      check: 'connection',
+      message: ok
+        ? 'SMTP connection verified. No message was sent.'
+        : timedOut
+          ? 'SMTP connection timed out. No message was sent.'
+          : 'SMTP connection could not be verified. No message was sent.',
+    };
+  }
+
+  /**
+   * Sends one test message to the signed-in admin. The address comes from the account, not the request.
+   * Uses sendEmail, so the message is not written to email_outbox_jobs.
+   */
+  async sendAdminTest(actorId: string, email: string | undefined): Promise<EmailAdminCheckResult> {
+    const recipient = email?.trim() || '';
+    if (!recipient || !recipient.includes('@')) {
+      throw new BadRequestException('Your account has no email address for a test message.');
+    }
+    const result = await this.sendEmail({
+      to: recipient,
+      subject: 'HRMS Email Configuration Test',
+      text: 'This is a test message from HRMS. The SMTP server was asked to accept it. This does not confirm that the mailbox received it.',
+      html: '<p>This is a test message from HRMS.</p><p>The SMTP server was asked to accept it. This does not confirm that the mailbox received it.</p>',
+    });
+    this.logger.log(`Email test send for actor ${actorId}: accepted=${result.success}`);
+    return {
+      ok: result.success,
+      check: 'send',
+      message: result.success
+        ? 'The SMTP server accepted the test message for your account email. This does not confirm inbox delivery.'
+        : 'The SMTP server did not accept the test message. No message was queued.',
+    };
+  }
+
   private isQueueRequested(): boolean {
     return this.configService.getOrThrow<boolean>('email.enableQueue');
   }
@@ -625,7 +1103,7 @@ export class EmailService implements OnModuleInit {
           typeof attachment.content === 'string'
             ? attachment.content
             : attachment.content
-              ? Buffer.from(attachment.content).toString('base64')
+              ? Buffer.from((attachment as any).content).toString('base64')
               : undefined,
         isBase64: Buffer.isBuffer(attachment.content),
       })) as SerializedEmailAttachment[] | undefined,
@@ -654,6 +1132,120 @@ export class EmailService implements OnModuleInit {
     };
   }
 
+  /** Logged at the start of each send (confirms which SMTP credentials are passed to nodemailer). */
+  private logSmtpAuthOnSendStart(template: string | undefined, recipientCount: number) {
+    const snapshot = this.describeSmtpAuthInUse();
+    this.logger.log(
+      `SMTP send starting template=${template || 'none'} recipients=${recipientCount} provider=${snapshot.provider} user=${snapshot.user} ${snapshot.passLogSummary} host=${snapshot.host} port=${snapshot.port}`
+    );
+  }
+
+  /**
+   * Logs SMTP identity for debugging auth failures. Never logs the full password value.
+   */
+  private logSmtpAuthDiagnostics(phase: string, providerError?: string) {
+    const snapshot = this.describeSmtpAuthInUse();
+    const errorSnippet = providerError
+      ? String(providerError).replace(/\s+/g, ' ').trim().slice(0, 240)
+      : '';
+    this.logger.warn(
+      `SMTP auth diagnostics phase=${phase} provider=${snapshot.provider} user=${snapshot.user} ${snapshot.passLogSummary} host=${snapshot.host} port=${snapshot.port} secure=${snapshot.secure} from=${snapshot.fromEmail}${errorSnippet ? ` providerError=${errorSnippet}` : ''}`
+    );
+  }
+
+  private describePassForLog(pass: string): string {
+    const debugAuth =
+      String(process.env.SMTP_DEBUG_LOG_AUTH || '')
+        .trim()
+        .toLowerCase() === 'true';
+    const trimmed = pass.trim();
+    if (!trimmed) {
+      return 'passInUse=false passLength=0';
+    }
+    const normalized = trimmed.replace(/\s+/g, '');
+    if (!debugAuth) {
+      return `passInUse=true passLength=${normalized.length}`;
+    }
+    const mask =
+      normalized.length <= 4
+        ? '****'
+        : `${normalized.slice(0, 2)}${'*'.repeat(Math.min(normalized.length - 4, 6))}${normalized.slice(-2)}`;
+    return `passInUse=true passLength=${normalized.length} passMasked=${mask}`;
+  }
+
+  private describeSmtpAuthInUse(): {
+    provider: string;
+    user: string;
+    passConfigured: boolean;
+    passLength: number;
+    passLogSummary: string;
+    host: string;
+    port: number | string;
+    secure: boolean;
+    fromEmail: string;
+  } {
+    const provider = String(this.configService.get<string>('email.provider') || 'SMTP')
+      .trim()
+      .toUpperCase();
+    const host =
+      provider === 'SENDGRID'
+        ? 'smtp.sendgrid.net'
+        : provider === 'AWS_SES' || provider === 'SES'
+          ? this.configService.get<string>('email.ses.host') ||
+            `email-smtp.${this.configService.get<string>('email.ses.region') || 'us-east-1'}.amazonaws.com`
+          : provider === 'GMAIL'
+            ? 'gmail (service)'
+            : this.configService.get<string>('email.smtp.host') || '';
+    const port =
+      provider === 'SENDGRID' || provider === 'AWS_SES' || provider === 'SES'
+        ? 587
+        : this.configService.get<number>('email.smtp.port') ?? '';
+    const secure = Boolean(this.configService.get<boolean>('email.smtp.secure'));
+    let user = '';
+    let pass = '';
+    if (provider === 'GMAIL') {
+      user =
+        this.configService.get<string>('email.gmail.user') ||
+        this.configService.get<string>('email.smtp.user') ||
+        '';
+      pass =
+        this.configService.get<string>('email.gmail.appPassword') ||
+        this.configService.get<string>('email.smtp.pass') ||
+        '';
+    } else if (provider === 'SENDGRID') {
+      user = 'apikey';
+      pass =
+        this.configService.get<string>('email.sendgrid.apiKey') ||
+        this.configService.get<string>('email.smtp.pass') ||
+        '';
+    } else if (provider === 'AWS_SES' || provider === 'SES') {
+      user =
+        this.configService.get<string>('email.ses.user') ||
+        this.configService.get<string>('email.smtp.user') ||
+        '';
+      pass =
+        this.configService.get<string>('email.ses.pass') ||
+        this.configService.get<string>('email.smtp.pass') ||
+        '';
+    } else {
+      user = this.configService.get<string>('email.smtp.user') || '';
+      pass = this.configService.get<string>('email.smtp.pass') || '';
+    }
+    const passLogSummary = this.describePassForLog(pass);
+    const normalizedPassLength = pass.trim().replace(/\s+/g, '').length;
+    return {
+      provider,
+      user,
+      passConfigured: Boolean(pass.trim()),
+      passLength: normalizedPassLength,
+      passLogSummary,
+      host,
+      port,
+      secure,
+      fromEmail: this.configService.get<string>('email.from.email') || '',
+    };
+  }
+
   private getErrorMessage(error: unknown): string {
     if (error instanceof Error) {
       return error.message;
@@ -668,23 +1260,255 @@ export class EmailService implements OnModuleInit {
     return undefined;
   }
 
-  private normalizeAddressField(value?: string | EmailRecipient | Array<string | EmailRecipient>) {
-    if (!value) {
-      return undefined;
-    }
-
-    if (Array.isArray(value)) {
-      return value.map(entry => this.normalizeAddress(entry));
-    }
-
-    return this.normalizeAddress(value);
+  private applySubjectTokens(subject: string, context: Record<string, unknown>): string {
+    const fill = (token: string) =>
+      Object.prototype.hasOwnProperty.call(context, token) && context[token] != null
+        ? String(context[token])
+        : null;
+    return subject
+      .replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, (match, token: string) => fill(token) ?? match)
+      .replace(/\{([A-Za-z0-9_]+)\}/g, (match, token: string) => fill(token) ?? match);
   }
 
-  private normalizeAddress(value: string | EmailRecipient) {
-    if (typeof value === 'string') {
-      return value;
+  private async recordDeliveryTrace(
+    options: EmailOptions,
+    result: { success: boolean; messageId?: string; error?: string }
+  ): Promise<void> {
+    if (options.skipTrace || !options.trace || !this.prisma.emailOutboxJob?.create) return;
+    const recipients = (Array.isArray(options.to) ? options.to : [options.to]).map(entry =>
+      typeof entry === 'string' ? entry : entry.email
+    );
+    try {
+      await this.prisma.emailOutboxJob.create({
+        data: {
+          companyId: options.trace.companyId,
+          subject: options.subject,
+          status: result.success ? 'SENT' : 'FAILED',
+          providerMessageId: result.messageId,
+          errorMessage: result.success ? null : String(result.error || 'Email was not accepted').slice(0, 500),
+          sentAt: result.success ? new Date() : null,
+          attempts: 1,
+          payload: {
+            to: recipients,
+            subject: options.subject,
+            template: options.template || null,
+            context: options.context || {},
+            text: options.text || null,
+            event: options.trace.event,
+            entityType: options.trace.entityType,
+            entityId: options.trace.entityId,
+            delivery: 'direct',
+            requiresOfferPdf:
+              options.template === 'offer-released' || options.template === 'offer-accepted',
+          },
+        },
+      });
+    } catch (error: unknown) {
+      this.logger.warn(`Email delivery trace was not stored: ${this.getErrorMessage(error)}`);
     }
+  }
 
-    return value.name ? { name: value.name, address: value.email } : value.email;
+  private hasTemplateValue(value: unknown): boolean {
+    if (value === undefined || value === null) return false;
+    if (typeof value === 'string') return value.trim().length > 0;
+    return true;
+  }
+
+  private readVariableNames(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return value.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0);
+  }
+
+  private assertTemplateContent(
+    input: { subject: string; htmlContent: string; isActive: boolean },
+    protectedKey = false
+  ): void {
+    if (!String(input.subject || '').trim()) {
+      throw new BadRequestException('Email template subject cannot be empty.');
+    }
+    if (!String(input.htmlContent || '').trim()) {
+      throw new BadRequestException(
+        protectedKey
+          ? 'A built-in email template cannot be saved with empty HTML.'
+          : 'Email template HTML cannot be empty.'
+      );
+    }
+    if (input.isActive && !String(input.subject).trim()) {
+      throw new BadRequestException('An active email template needs a subject.');
+    }
+    try {
+      const compiled = handlebars.compile(input.htmlContent, { noEscape: false });
+      compiled({});
+    } catch (error: unknown) {
+      throw new BadRequestException(
+        `Email template HTML is not valid Handlebars: ${this.getErrorMessage(error)}`
+      );
+    }
+  }
+
+  private sampleContext(required: string[]): Record<string, string> {
+    const samples: Record<string, string> = {
+      name: 'Ada Lovelace',
+      companyName: 'HRMS',
+      email: 'ada@example.com',
+      employeeCode: 'EMP-001',
+      resetLink: 'https://example.com/reset',
+      expiryHours: '1',
+      employeeName: 'Ada Lovelace',
+      leaveType: 'Annual Leave',
+      startDate: '2026-12-01',
+      endDate: '2026-12-02',
+      numberOfDays: '2',
+      approverName: 'Grace Hopper',
+      candidateName: 'Ada Lovelace',
+      jobTitle: 'Engineer',
+      interviewDate: '2026-12-01',
+      interviewTime: '09:00 UTC',
+      interviewerName: 'Grace Hopper',
+    };
+    const context: Record<string, string> = {};
+    for (const name of required) {
+      context[name] = samples[name] || `sample-${name}`;
+    }
+    return context;
+  }
+
+  private async findContentTemplate(templateKey: string) {
+    if (this.contentTableMissing || !this.prisma.emailContentTemplate?.findUnique) return null;
+    try {
+      return await this.prisma.emailContentTemplate.findUnique({
+        where: { templateKey },
+        select: {
+          subject: true,
+          htmlContent: true,
+          variables: true,
+          isActive: true,
+        },
+      });
+    } catch (error: unknown) {
+      const code = (error as { code?: string }).code;
+      if (code === 'P2021' || code === 'P2022') {
+        this.contentTableMissing = true;
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private async findActiveContentTemplate(templateKey: string): Promise<{
+    subject: string;
+    htmlContent: string;
+    variables: unknown;
+  } | null> {
+    if (this.contentTableMissing || !this.prisma.emailContentTemplate?.findUnique) return null;
+    try {
+      const row = await this.prisma.emailContentTemplate.findUnique({
+        where: { templateKey },
+        select: { subject: true, htmlContent: true, variables: true, isActive: true },
+      });
+      if (!row?.isActive) return null;
+      return row;
+    } catch (error: unknown) {
+      const code = (error as { code?: string }).code;
+      if (code === 'P2021' || code === 'P2022') {
+        this.contentTableMissing = true;
+        this.logger.warn(
+          'Email content template catalog is not available. File templates will be used.'
+        );
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Every distinct address from to, cc and bcc. A string may hold several addresses
+   * ("a@x.com, Name <b@y.com>"), so it is parsed rather than passed through.
+   */
+  private collectRecipients(options: EmailOptions): MailAddress[] {
+    const seen = new Set<string>();
+    const recipients: MailAddress[] = [];
+    for (const field of [options.to, options.cc, options.bcc]) {
+      if (!field) {
+        continue;
+      }
+      for (const entry of Array.isArray(field) ? field : [field]) {
+        const parsed =
+          typeof entry === 'string'
+            ? addressparser(entry, { flatten: true })
+            : [{ name: entry?.name || '', address: entry?.email || '' }];
+        for (const { name, address } of parsed) {
+          const trimmed = String(address || '').trim();
+          const key = trimmed.toLowerCase();
+          if (!trimmed || seen.has(key)) {
+            continue;
+          }
+          seen.add(key);
+          recipients.push(name ? { name, address: trimmed } : trimmed);
+        }
+      }
+    }
+    return recipients;
+  }
+
+  /**
+   * One message per recipient, or Bcc batches for announcements. No message ever lists
+   * more than one recipient address in To or Cc.
+   */
+  private buildRecipientMessages(
+    baseMail: SendMailOptions,
+    from: { name: string; address: string },
+    recipients: MailAddress[],
+    mode: EmailRecipientMode | undefined
+  ): Array<{ mail: SendMailOptions; recipients: string[] }> {
+    if (recipients.length > 1 && mode === 'BCC_BATCH') {
+      const batches: Array<{ mail: SendMailOptions; recipients: string[] }> = [];
+      for (let start = 0; start < recipients.length; start += BCC_BATCH_SIZE) {
+        const batch = recipients.slice(start, start + BCC_BATCH_SIZE);
+        batches.push({
+          mail: { ...baseMail, to: from, bcc: batch },
+          recipients: batch.map(recipient => this.addressKey(recipient)),
+        });
+      }
+      return batches;
+    }
+    return recipients.map(recipient => ({
+      mail: { ...baseMail, to: recipient },
+      recipients: [this.addressKey(recipient)],
+    }));
+  }
+
+  /**
+   * The intended recipients the provider accepted. SMTP reports `accepted` and `rejected`;
+   * a Bcc batch also lists the sender (the batch's To), which is not an intended recipient.
+   * A transport that reports neither is taken to have accepted everyone.
+   */
+  private acceptedRecipients(intended: string[], info: unknown): string[] {
+    const keysOf = (list: unknown): string[] | undefined =>
+      Array.isArray(list)
+        ? list
+            .map(entry =>
+              this.addressKey(
+                typeof entry === 'string'
+                  ? entry
+                  : { name: '', address: String((entry as { address?: unknown })?.address ?? '') }
+              )
+            )
+            .filter(Boolean)
+        : undefined;
+    const result = (info ?? {}) as { accepted?: unknown; rejected?: unknown };
+    const accepted = keysOf(result.accepted);
+    if (accepted) {
+      return intended.filter(address => accepted.includes(address));
+    }
+    const rejected = keysOf(result.rejected);
+    if (rejected) {
+      return intended.filter(address => !rejected.includes(address));
+    }
+    return intended;
+  }
+
+  private addressKey(recipient: MailAddress): string {
+    return (typeof recipient === 'string' ? recipient : recipient.address).trim().toLowerCase();
   }
 }

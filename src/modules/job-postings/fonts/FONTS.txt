@@ -1,0 +1,7 @@
+Noto Sans and Noto Sans Devanagari, regular weight.
+Noto Sans is the hinted file from googlefonts/noto-fonts.
+Noto Sans Devanagari is the full file from notofonts/devanagari. The hinted
+build crashes pdfkit while shaping common syllables such as है.
+License: SIL Open Font License 1.1. The full text is OFL.txt in this folder.
+Used by the job-description PDF. Devanagari is drawn with Noto Sans Devanagari.
+Other scripts, including Arabic, are refused with a clear error.

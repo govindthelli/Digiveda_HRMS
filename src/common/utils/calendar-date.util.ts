@@ -39,6 +39,56 @@ export function calendarDateInZone(instant: Date, timeZone: string): Date {
   return new Date(Date.UTC(year, month - 1, day));
 }
 
+function zonedClock(instant: Date, timeZone: string): { hour: number; minute: number } {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = formatter.formatToParts(instant);
+  const value = (type: string) => Number(parts.find(part => part.type === type)?.value);
+  return { hour: value('hour'), minute: value('minute') };
+}
+
+function clockMinutes(value: string | null | undefined): number | undefined {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim());
+  if (!match) return undefined;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return undefined;
+  return hour * 60 + minute;
+}
+
+/**
+ * Attendance day for a punch. A night shift that crosses midnight is stored on
+ * the shift's start date, so a 01:00 punch on a 22:00–06:00 shift belongs to
+ * the previous calendar day in `timeZone`.
+ */
+export function shiftAttendanceDate(
+  instant: Date,
+  timeZone: string,
+  shift?: {
+    startTime?: string | null;
+    endTime?: string | null;
+    isCrossDayShift?: boolean | null;
+    isNightShift?: boolean | null;
+  } | null
+): Date {
+  const calendar = calendarDateInZone(instant, timeZone);
+  const start = clockMinutes(shift?.startTime);
+  const end = clockMinutes(shift?.endTime);
+  if (start === undefined || end === undefined) return calendar;
+  const crosses = Boolean(shift?.isCrossDayShift || shift?.isNightShift) || end <= start;
+  if (!crosses) return calendar;
+  const clock = zonedClock(instant, timeZone);
+  const minutes = clock.hour * 60 + clock.minute;
+  if (minutes < end) {
+    return new Date(calendar.getTime() - 24 * 60 * 60 * 1000);
+  }
+  return calendar;
+}
+
 /**
  * Normalize a caller-supplied day to the value a `@db.Date` column should hold.
  *

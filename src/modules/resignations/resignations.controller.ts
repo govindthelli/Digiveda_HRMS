@@ -12,7 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { ResignationsService } from './resignations.service';
+import { ResignationsService, toResignationActor } from './resignations.service';
 import {
   SubmitResignationDto,
   UpdateResignationDto,
@@ -67,15 +67,7 @@ export class ResignationsController {
    * to HR/super-admin (or the resigning employee for self-service actions).
    */
   private toActor(user: AuthenticatedUser) {
-    return {
-      userId: user?.id,
-      employeeId: user?.employee?.id,
-      roleCode: user?.role?.code,
-      companyId: user?.employee?.companyId ?? user?.companyId,
-      activeCompanyId:
-        user?.activeCompanyId ?? user?.employee?.activeCompanyId ?? user?.employee?.companyId,
-      isSuperAdmin: user?.isSuperAdmin,
-    };
+    return toResignationActor(user);
   }
 
   @Post()

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { createRequestTimeoutMiddleware } from './request-timeout.middleware';
 
 describe('createRequestTimeoutMiddleware', () => {
@@ -53,5 +54,31 @@ describe('createRequestTimeoutMiddleware', () => {
       message: 'Request timed out before the server could complete processing',
       requestId: 'req-456',
     });
+  });
+
+  it('redacts a feed token in the timeout log and leaves another path', () => {
+    const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const middleware = createRequestTimeoutMiddleware(2500);
+    const response = {
+      headersSent: false,
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+      setTimeout: jest.fn(),
+    } as any;
+    const fire = (originalUrl: string) => {
+      const request = { id: 'req-1', method: 'GET', originalUrl, setTimeout: jest.fn() } as any;
+      middleware(request, response, jest.fn());
+      response.setTimeout.mock.calls.at(-1)[1]();
+    };
+
+    fire('/api/v1/job-portals/linkedin/feed/abcDEF1234567890xyz.xml');
+    expect(warnSpy.mock.calls.flat().join(' ')).toContain('/job-portals/linkedin/feed/[redacted]');
+    expect(warnSpy.mock.calls.flat().join(' ')).not.toContain('abcDEF1234567890xyz');
+
+    warnSpy.mockClear();
+    fire('/api/v1/employees/123');
+    expect(warnSpy.mock.calls.flat().join(' ')).toContain('/api/v1/employees/123');
+    warnSpy.mockRestore();
   });
 });

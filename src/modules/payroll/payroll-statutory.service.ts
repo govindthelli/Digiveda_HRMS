@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -250,6 +251,10 @@ export abstract class PayrollStatutoryService extends PayrollPayslipService {
     }
   ) {
     const run = await this.findPayrollRunById(payrollRunId);
+
+    if (run.status !== PayrollStatus.APPROVED && run.status !== PayrollStatus.PAID) {
+      throw new ForbiddenException('Statutory files are available only after the payroll run is approved');
+    }
 
     if (run.payslips.length === 0) {
       throw new BadRequestException('Cannot generate filing for payroll run without payslips');

@@ -6,14 +6,32 @@ import {
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
+  IsInt,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
+  MaxLength,
+  Min,
   IsUrl,
   IsUUID,
   ValidateNested,
 } from 'class-validator';
 import { CandidateSource, JobPostingStatus } from '@prisma/client';
+
+export class PortalSelectionDto {
+  @IsUUID()
+  integrationConfigId: string;
+
+  @IsOptional()
+  @IsIn(['NAUKRI', 'HIRIST', 'IIMJOBS', 'NONE'])
+  boardCode?: 'NAUKRI' | 'HIRIST' | 'IIMJOBS' | 'NONE';
+
+  @IsOptional()
+  @IsObject()
+  portalOptions?: Record<string, unknown>;
+}
 
 export class CreateJobPostingDto {
   @IsUUID()
@@ -55,6 +73,95 @@ export class CreateJobPostingDto {
   @IsString({ each: true })
   @IsOptional()
   sourceChannels?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PortalSelectionDto)
+  portalSelections?: PortalSelectionDto[];
+
+  @IsString()
+  @MaxLength(40)
+  @IsOptional()
+  jobType?: string;
+
+  @IsIn(['LATERAL', 'CAMPUS'])
+  @IsOptional()
+  hiringType?: 'LATERAL' | 'CAMPUS';
+
+  @IsString()
+  @MaxLength(80)
+  @IsOptional()
+  jobLevel?: string;
+
+  @IsString()
+  @MaxLength(80)
+  @IsOptional()
+  category?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  numberOfOpenings?: number;
+
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  @IsOptional()
+  isConfidential?: boolean;
+
+  @IsDateString()
+  @IsOptional()
+  dueDate?: string;
+
+  @IsString()
+  @MaxLength(160)
+  @IsOptional()
+  locationLabel?: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  skills?: string[];
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  minExperience?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  maxExperience?: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  salaryMin?: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  salaryMax?: number;
+
+  @IsString()
+  @MaxLength(8)
+  @IsOptional()
+  salaryCurrency?: string;
+
+  @IsIn(['MONTHLY', 'YEARLY'])
+  @IsOptional()
+  salaryFrequency?: 'MONTHLY' | 'YEARLY';
+
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  @IsOptional()
+  showSalary?: boolean;
 }
 
 export class UpdateJobPostingDto {
@@ -106,9 +213,54 @@ export class FilterJobPostingsDto {
   @IsOptional()
   requisitionId?: string;
 
-  @IsEnum(JobPostingStatus)
+  @IsIn(['DRAFT', 'PUBLISHED', 'UNPUBLISHED', 'ARCHIVED', 'CLOSED'])
   @IsOptional()
   status?: JobPostingStatus;
+
+  @IsUUID()
+  @IsOptional()
+  recruiterId?: string;
+
+  @IsString()
+  @MaxLength(80)
+  @IsOptional()
+  jobType?: string;
+
+  @IsString()
+  @MaxLength(120)
+  @IsOptional()
+  location?: string;
+
+  @Transform(({ value }) => {
+    if (value === true || value === 'true' || value === '1') return true;
+    if (value === false || value === 'false' || value === '0') return false;
+    return value;
+  })
+  @IsBoolean()
+  @IsOptional()
+  isConfidential?: boolean;
+
+  @IsDateString()
+  @IsOptional()
+  dueOn?: string;
+}
+
+export class BulkDeleteJobPostingsDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID('4', { each: true })
+  ids: string[];
+}
+
+export class AutoCloseJobPostingsDto {
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  enabled: boolean;
+}
+
+export class RunAutoCloseDto {
+  @IsDateString()
+  now: string;
 }
 
 export class SyncJobBoardDto {

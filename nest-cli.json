@@ -13,6 +13,16 @@
         }
       }
     ],
-    "tsConfigPath": "tsconfig.build.json"
+    "tsConfigPath": "tsconfig.build.json",
+    "assets": [
+      {
+        "include": "modules/job-postings/fonts/**/*",
+        "watchAssets": false
+      },
+      {
+        "include": "modules/email/templates/**/*",
+        "watchAssets": true
+      }
+    ]
   }
 }
