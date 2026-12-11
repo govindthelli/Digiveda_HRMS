@@ -59,8 +59,12 @@ RUN pnpm exec prisma generate
 # Copy built application & compiled seed scripts
 COPY --from=builder /app/dist ./dist
 
-# Create directories for uploads and audit logs
-RUN mkdir -p /app/uploads /app/logs/audit-retention /app/logs/audit-failover
+# Create directories for uploads and audit logs and set ownership
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
+    && mkdir -p /app/uploads /app/logs/audit-retention /app/logs/audit-failover \
+    && chown -R appuser:appgroup /app
+
+USER appuser
 
 ENV NODE_ENV=production
 EXPOSE 3000
