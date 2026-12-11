@@ -16,15 +16,23 @@ RUN pnpm install --no-frozen-lockfile
 COPY prisma ./prisma
 RUN pnpm db:generate
 
-# Copy remaining source code and build NestJS app + seed script
+# Copy remaining source code and build NestJS app + seed scripts
 COPY . .
 ENV NODE_ENV=production
 ENV NODE_OPTIONS="--max-old-space-size=2560"
 RUN pnpm build \
-    && npx tsc prisma/seed.ts --outDir dist/prisma --module commonjs --target es2022 --esModuleInterop --skipLibCheck
+    && pnpm exec tsc prisma/seed.ts prisma/seed-org-hierarchy.ts \
+       --outDir dist/prisma \
+       --module commonjs \
+       --target es2022 \
+       --moduleResolution node \
+       --esModuleInterop \
+       --skipLibCheck
 
 # Verify compiled app & seed entrypoints exist
-RUN test -f /app/dist/main.js && test -f /app/dist/prisma/seed.js
+RUN test -f /app/dist/main.js \
+    && test -f /app/dist/prisma/seed.js \
+    && test -f /app/dist/prisma/seed-org-hierarchy.js
 
 
 # =========================================
@@ -46,9 +54,9 @@ RUN pnpm install --prod --no-frozen-lockfile && pnpm store prune
 
 # Copy Prisma schema, migrations & generate client for production layout
 COPY --from=builder /app/prisma ./prisma
-RUN npx --yes prisma@5.22.0 generate
+RUN pnpm exec prisma generate
 
-# Copy built application & compiled seed script
+# Copy built application & compiled seed scripts
 COPY --from=builder /app/dist ./dist
 
 # Create directories for uploads and audit logs
