@@ -31,7 +31,7 @@ describeMatrix('Payroll approval route matrix (live DB)', () => {
   let baseUrl = '';
   let prismaAdmin: PrismaClient;
   let companyId = '';
-  let payrollService: { processPendingPayrollJobs: () => Promise<void> } | null = null;
+  const payrollService: { processPendingPayrollJobs: () => Promise<void> } | null = null;
   const matrixResults: MatrixResultRow[] = [];
   const postmanCalls: PostmanCall[] = [];
   const runIdsByStatus = new Map<string, string>();

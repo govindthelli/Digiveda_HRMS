@@ -1,0 +1,53 @@
+<div style="margin:0;background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+  <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+    <div style="padding:24px;background:#0f172a;color:#ffffff;">
+      <p style="margin:0 0 6px;font-size:13px;line-height:20px;opacity:.8;">{{companyName}}</p>
+      <h1 style="margin:0;font-size:24px;line-height:32px;">{{emailHeading}}</h1>
+    </div>
+    <div style="padding:24px;">
+      <p style="margin:0 0 12px;font-size:16px;line-height:24px;">Hello {{candidateName}},</p>
+      <p style="margin:0 0 20px;font-size:15px;line-height:23px;color:#334155;">{{emailIntro}}</p>
+      <table role="presentation" style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;">
+        <tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;width:38%;">Position</td><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;font-weight:600;">{{jobTitle}}</td></tr>
+        <tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;">Round</td><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;">{{interviewRound}}</td></tr>
+        <tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;">Date</td><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;">{{interviewDate}}</td></tr>
+        <tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;">Time</td><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;">{{startTime}}–{{endTime}} ({{timeZone}})</td></tr>
+        <tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;">Duration</td><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;">{{durationMinutes}} minutes</td></tr>
+        <tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;">Mode</td><td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;">{{interviewMode}}</td></tr>
+        <tr><td style="padding:10px 12px;color:#64748b;">Interviewer</td><td style="padding:10px 12px;">{{interviewerName}}{{#if interviewerDesignation}}, {{interviewerDesignation}}{{/if}}</td></tr>
+      </table>
+      {{#unless isCancelled}}
+        {{#if hasOnlineMeeting}}
+          <p style="margin:24px 0 8px;"><a href="{{meetingLink}}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;">Join Google Meet</a></p>
+          <p style="margin:0 0 16px;font-size:12px;line-height:18px;color:#64748b;word-break:break-all;">{{meetingLink}}</p>
+        {{/if}}
+        {{#if hasCalendarEvent}}
+          <p style="margin:0 0 16px;font-size:14px;"><a href="{{calendarEventUrl}}" style="color:#2563eb;">View Calendar event</a></p>
+        {{/if}}
+        {{#if hasLocation}}<p style="margin:0 0 16px;font-size:14px;"><strong>Location:</strong> {{location}}</p>{{/if}}
+        {{#if hasInstructions}}
+          <div style="margin:20px 0;padding:16px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;">
+            <p style="margin:0 0 6px;font-weight:600;">Interview instructions</p>
+            <p style="margin:0;white-space:pre-line;font-size:14px;line-height:21px;color:#334155;">{{instructions}}</p>
+          </div>
+        {{/if}}
+        {{#if hasSelfScheduleAction}}
+          <p style="margin:20px 0 8px;"><a href="{{selfScheduleUrl}}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:600;">Choose an interview time</a></p>
+        {{/if}}
+        {{#if hasRescheduleAction}}
+          <p style="margin:20px 0 8px;"><a href="{{rescheduleRequestUrl}}" style="color:#2563eb;font-weight:600;">Request a different time</a></p>
+        {{else}}
+          {{#if rescheduleInstructions}}<p style="margin:20px 0 8px;font-size:14px;color:#475569;">{{rescheduleInstructions}}</p>{{/if}}
+        {{/if}}
+      {{/unless}}
+      {{#if hasRecruiterContact}}
+        <div style="margin-top:24px;padding-top:18px;border-top:1px solid #e2e8f0;font-size:14px;line-height:21px;color:#475569;">
+          <strong>Recruitment contact</strong><br/>
+          {{#if recruiterName}}{{recruiterName}}<br/>{{/if}}
+          {{#if recruiterEmail}}<a href="mailto:{{recruiterEmail}}" style="color:#2563eb;">{{recruiterEmail}}</a><br/>{{/if}}
+          {{#if recruiterPhone}}{{recruiterPhone}}{{/if}}
+        </div>
+      {{/if}}
+    </div>
+  </div>
+</div>

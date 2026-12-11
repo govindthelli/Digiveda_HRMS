@@ -1,4 +1,4 @@
-import { CalendarConnectionStatus } from '@prisma/client';
+import { CalendarConnectionStatus, CalendarSyncJobStatus } from '@prisma/client';
 import { GoogleInterviewSyncService, nextMeetRequestId } from './google-interview-sync.service';
 
 const command = {
@@ -23,6 +23,7 @@ function syncRow(overrides: Record<string, unknown> = {}) {
     externalEventId: null,
     meetingUrl: null,
     htmlLink: null,
+    attendeeSnapshot: null,
     ...overrides,
   };
 }
@@ -35,6 +36,7 @@ describe('GoogleInterviewSyncService', () => {
     interviewCalendarSync: {
       findUnique: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
       upsert: jest.fn(),
     },
     calendarSyncJob: {
@@ -71,6 +73,7 @@ describe('GoogleInterviewSyncService', () => {
     connections.accessTokenForGoogle.mockResolvedValue('access-1');
     prisma.interviewCalendarSync.findUnique.mockResolvedValue(null);
     prisma.interviewCalendarSync.create.mockResolvedValue(syncRow());
+    prisma.interviewCalendarSync.update.mockResolvedValue(syncRow());
     prisma.interviewCalendarSync.upsert.mockResolvedValue(syncRow());
     prisma.$executeRaw.mockResolvedValue(1);
     prisma.$queryRaw.mockResolvedValue([]);
@@ -99,11 +102,13 @@ describe('GoogleInterviewSyncService', () => {
     expect(outcome.meetingLink).toBeNull();
     expect(outcome.calendarEventId).toBe('evt-1');
     expect(google.insertEvent).toHaveBeenCalledTimes(1);
-    expect(prisma.interviewCalendarSync.upsert.mock.calls[0][0].update.externalEventId).toBe('evt-1');
+    expect(google.patchEvent).not.toHaveBeenCalled();
+    expect(prisma.interviewCalendarSync.update).not.toHaveBeenCalled();
+    expect(prisma.interviewCalendarSync.upsert.mock.calls[1][0].update.externalEventId).toBe('evt-1');
   });
 
   it('reuses a saved event id instead of inserting again', async () => {
-    prisma.interviewCalendarSync.findUnique.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
+    prisma.interviewCalendarSync.upsert.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
     google.getEvent.mockResolvedValue({
       id: 'evt-1',
       htmlLink: 'https://calendar.google.com/event',
@@ -122,13 +127,21 @@ describe('GoogleInterviewSyncService', () => {
     const outcome = await service.synchronize({ ...command, operation: 'UPDATE' });
 
     expect(google.insertEvent).not.toHaveBeenCalled();
-    expect(google.patchEvent).toHaveBeenCalledWith('evt-1', expect.any(Object));
+    expect(google.patchEvent).toHaveBeenNthCalledWith(1, 'evt-1', expect.any(Object), 'none');
+    expect(google.patchEvent).toHaveBeenNthCalledWith(2, 'evt-1', expect.any(Object), 'all');
+    expect(prisma.interviewCalendarSync.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attendeeSnapshot: expect.objectContaining({ fingerprint: expect.any(String) }),
+        }),
+      })
+    );
     expect(outcome.status).toBe('SYNCED');
     expect(outcome.meetingLink).toBe('https://meet.google.com/abc-defg-hij');
   });
 
   it('does not insert a replacement event when a reschedule cannot find the Google event', async () => {
-    prisma.interviewCalendarSync.findUnique.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
+    prisma.interviewCalendarSync.upsert.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
     google.getEvent.mockResolvedValue(null);
     google.findEventByInterview.mockResolvedValue(null);
 
@@ -139,7 +152,7 @@ describe('GoogleInterviewSyncService', () => {
   });
 
   it('treats an already deleted Google event as a completed cancellation', async () => {
-    prisma.interviewCalendarSync.findUnique.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
+    prisma.interviewCalendarSync.upsert.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
     google.getEvent.mockResolvedValue(null);
     google.findEventByInterview.mockResolvedValue(null);
 
@@ -181,16 +194,21 @@ describe('GoogleInterviewSyncService', () => {
     const outcome = await service.synchronize(command);
 
     expect(google.insertEvent).toHaveBeenCalledTimes(1);
-    expect(google.patchEvent).toHaveBeenCalledTimes(1);
-    expect(google.patchEvent.mock.calls[0][0]).toBe('evt-1');
-    expect(google.patchEvent.mock.calls[0][1].meetRequestId).toBe('interview-1:meet:2');
+    expect(google.patchEvent).toHaveBeenCalledTimes(2);
+    expect(google.patchEvent).toHaveBeenNthCalledWith(
+      1,
+      'evt-1',
+      expect.objectContaining({ meetRequestId: 'interview-1:meet:2' }),
+      'none'
+    );
+    expect(google.patchEvent).toHaveBeenNthCalledWith(2, 'evt-1', expect.any(Object), 'all');
     expect(outcome.status).toBe('SYNCED');
     expect(outcome.meetingLink).toBe('https://meet.google.com/abc-defg-hij');
     expect(outcome.calendarEventId).toBe('evt-1');
   });
 
   it('does not replace a Meet link that already succeeded', async () => {
-    prisma.interviewCalendarSync.findUnique.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
+    prisma.interviewCalendarSync.upsert.mockResolvedValue(syncRow({ externalEventId: 'evt-1' }));
     google.getEvent.mockResolvedValue({
       id: 'evt-1',
       htmlLink: 'https://calendar.google.com/event',
@@ -211,13 +229,23 @@ describe('GoogleInterviewSyncService', () => {
     const outcome = await service.synchronize({ ...command, operation: 'UPDATE' });
 
     expect(google.insertEvent).not.toHaveBeenCalled();
-    expect(google.patchEvent.mock.calls[0][1].meetRequestId).toBeUndefined();
+    expect(google.patchEvent).toHaveBeenNthCalledWith(
+      1,
+      'evt-1',
+      expect.not.objectContaining({ meetRequestId: expect.anything() }),
+      'none'
+    );
+    expect(google.patchEvent).toHaveBeenNthCalledWith(
+      2,
+      'evt-1',
+      expect.not.objectContaining({ meetRequestId: expect.anything() }),
+      'all'
+    );
     expect(outcome.meetingLink).toBe('https://meet.google.com/abc-defg-hij');
   });
 
   it('reuses the stored recovery request id instead of allocating another', async () => {
-    prisma.interviewCalendarSync.findUnique.mockResolvedValue(null);
-    prisma.interviewCalendarSync.create.mockResolvedValue(syncRow());
+    prisma.interviewCalendarSync.upsert.mockResolvedValue(syncRow());
     prisma.$queryRaw.mockResolvedValue([
       { meetRequestId: 'interview-1:meet:2', meetRequestStatus: 'ISSUED' },
     ]);
@@ -242,7 +270,11 @@ describe('GoogleInterviewSyncService', () => {
     await service.synchronize(command);
 
     expect(google.insertEvent).toHaveBeenCalledTimes(1);
-    expect(google.patchEvent.mock.calls[0][1].meetRequestId).toBe('interview-1:meet:2');
+    expect(google.patchEvent).toHaveBeenCalledWith(
+      'evt-1',
+      expect.objectContaining({ meetRequestId: 'interview-1:meet:2' }),
+      'none'
+    );
   });
 
   it('does not insert when another worker holds the create claim', async () => {
@@ -265,6 +297,14 @@ describe('GoogleInterviewSyncService', () => {
       conferenceRequestId: 'interview-1',
       etag: null,
     });
+    google.patchEvent.mockResolvedValue({
+      id: 'evt-1',
+      htmlLink: 'https://calendar.google.com/event',
+      meetUrl: 'https://meet.google.com/abc-defg-hij',
+      conferenceStatus: 'success',
+      conferenceRequestId: 'interview-1',
+      etag: null,
+    });
 
     await service.synchronize(command);
 
@@ -273,6 +313,7 @@ describe('GoogleInterviewSyncService', () => {
     );
     expect(eventSaved).toBe(true);
     expect(google.insertEvent).toHaveBeenCalledTimes(1);
+    expect(google.patchEvent).toHaveBeenCalledWith('evt-1', expect.any(Object), 'all');
   });
 });
 
@@ -306,10 +347,97 @@ describe('calendar sync job enqueue', () => {
       {} as any
     );
 
-    const result = await service.enqueue('interview-1', 'company-1', 'CREATE');
+    const result = await service.enqueue('interview-1', 'company-1', 'CREATE', 'state-v1');
 
     expect(result).toMatchObject({ attempts: 3, status: 'RETRY' });
     expect(jobs.update).not.toHaveBeenCalled();
     expect(jobs.create).not.toHaveBeenCalled();
+  });
+
+  it('reopens an exhausted job only when an explicit lifecycle enqueue occurs', async () => {
+    const jobs = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'job-1',
+        status: CalendarSyncJobStatus.FAILED,
+        attempts: 5,
+        maxAttempts: 5,
+      }),
+      create: jest.fn(),
+      update: jest.fn().mockResolvedValue({ id: 'job-1', status: CalendarSyncJobStatus.PENDING }),
+    };
+    const service = new GoogleInterviewSyncService(
+      {
+        runAsSystem: (callback: () => unknown) => callback(),
+        calendarSyncJob: jobs,
+        interviewCalendarSync: {},
+      } as any,
+      { findReadyGoogleConnection: jest.fn() } as any,
+      {} as any
+    );
+
+    await service.enqueue('interview-1', 'company-1', 'UPDATE', 'state-v2');
+
+    expect(jobs.update).toHaveBeenCalledWith({
+      where: { id: 'job-1' },
+      data: expect.objectContaining({
+        attempts: 0,
+        status: CalendarSyncJobStatus.PENDING,
+        payload: { interviewId: 'interview-1', operation: 'UPDATE', stateKey: 'state-v2' },
+      }),
+    });
+  });
+
+  it('selects and reclaims stale processing jobs', async () => {
+    const staleJob = {
+      id: 'job-1',
+      status: CalendarSyncJobStatus.PROCESSING,
+      attempts: 1,
+      maxAttempts: 5,
+      lockedAt: new Date(Date.now() - 10 * 60 * 1000),
+    };
+    const jobs = {
+      findMany: jest.fn().mockResolvedValue([staleJob]),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    };
+    const service = new GoogleInterviewSyncService(
+      {
+        runAsSystem: (callback: () => unknown) => callback(),
+        calendarSyncJob: jobs,
+      } as any,
+      {} as any,
+      {} as any
+    );
+
+    const claimed = await service.claimDue(10);
+
+    expect(claimed).toEqual([expect.objectContaining({ id: 'job-1', attempts: 2 })]);
+    expect(jobs.findMany.mock.calls[0][0].where.OR).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: CalendarSyncJobStatus.PROCESSING,
+          lockedAt: expect.objectContaining({ lt: expect.any(Date) }),
+        }),
+      ])
+    );
+  });
+
+  it('uses the configured 30-second delay after the first failed attempt', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-10T00:00:00.000Z'));
+    const jobs = { update: jest.fn().mockResolvedValue({ id: 'job-1' }) };
+    const service = new GoogleInterviewSyncService(
+      {
+        runAsSystem: (callback: () => unknown) => callback(),
+        calendarSyncJob: jobs,
+      } as any,
+      {} as any,
+      {} as any
+    );
+
+    await service.failJob('job-1', 'temporary failure', 1, 5);
+
+    expect(jobs.update.mock.calls[0][0].data.nextAttemptAt).toEqual(
+      new Date('2026-12-10T00:00:30.000Z')
+    );
+    jest.useRealTimers();
   });
 });

@@ -492,14 +492,17 @@ describe('Payroll integrity fixes', () => {
       h.store.run.status = PayrollStatus.APPROVED;
       h.store.run.approvedById = 'u-checker';
 
-      await expect(h.service.markAsPaid('run-1', hrAdmin('u-checker'))).rejects.toThrow(
+      await expect(h.service.markAsPaid('run-1', financeActor('u-checker'))).rejects.toThrow(
+        ForbiddenException
+      );
+      await expect(h.service.markAsPaid('run-1', hrAdmin('u-payer'))).rejects.toThrow(
         ForbiddenException
       );
       h.store.run.bankFileGeneratedAt = new Date();
       h.store.run.totalNet = 1000;
       h.store.run.exceptionSummary = { bySeverity: { HIGH: 0, MEDIUM: 0 } };
 
-      await h.service.markAsPaid('run-1', hrAdmin('u-payer'));
+      await h.service.markAsPaid('run-1', financeActor('u-payer'));
       expect(h.store.run).toMatchObject({ status: PayrollStatus.PAID, paidById: 'u-payer' });
     });
 
@@ -595,7 +598,7 @@ describe('Payroll integrity fixes', () => {
         h.store.run.approvedById = null;
 
         await expect(
-          h.service.markAsPaid('run-1', hrAdmin('u-payer'), 'bank confirmed')
+          h.service.markAsPaid('run-1', financeActor('u-payer'), 'bank confirmed')
         ).rejects.toThrow(ForbiddenException);
         await expect(h.service.markAsPaid('run-1', superAdmin('u-root'))).rejects.toThrow(
           BadRequestException
@@ -765,7 +768,7 @@ describe('Payroll integrity fixes', () => {
       h.store.run.bankFileGeneratedAt = new Date();
       h.store.run.totalNet = 1000;
       h.store.run.exceptionSummary = { bySeverity: { HIGH: 0, MEDIUM: 0 } };
-      await h.service.markAsPaid('run-1', hrAdmin('u-payer'));
+      await h.service.markAsPaid('run-1', financeActor('u-payer'));
       await h.service.reversePayroll('run-1', 'u-checker', 'bank returned', 'SUPER_ADMIN');
 
       expect(h.auditActions()).toEqual([

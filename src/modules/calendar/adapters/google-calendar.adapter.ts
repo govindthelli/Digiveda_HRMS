@@ -136,17 +136,21 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
   async insertEvent(draft: GoogleEventDraft): Promise<GoogleEventRecord> {
     const response = await this.authorized(
       'POST',
-      eventCollectionUrl(draft.calendarId, true),
+      eventCollectionUrl(draft.calendarId, 'none'),
       draft.accessToken,
       JSON.stringify(eventBody(draft, draft.interviewId))
     );
     return readEvent(response);
   }
 
-  async patchEvent(eventId: string, draft: GoogleEventDraft): Promise<GoogleEventRecord> {
+  async patchEvent(
+    eventId: string,
+    draft: GoogleEventDraft,
+    sendUpdates: 'all' | 'none' = 'all'
+  ): Promise<GoogleEventRecord> {
     const response = await this.authorized(
       'PATCH',
-      `${eventResourceUrl(draft.calendarId, eventId)}?conferenceDataVersion=1&sendUpdates=all`,
+      `${eventResourceUrl(draft.calendarId, eventId)}?conferenceDataVersion=1&sendUpdates=${sendUpdates}`,
       draft.accessToken,
       JSON.stringify(eventBody(draft, draft.meetRequestId))
     );
@@ -167,7 +171,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
   }
 
   async findEventByInterview(calendarId: string, interviewId: string, accessToken: string) {
-    const url = new URL(eventCollectionUrl(calendarId, false).split('?')[0]);
+    const url = new URL(eventCollectionUrl(calendarId).split('?')[0]);
     url.searchParams.set('privateExtendedProperty', `hrmsInterviewId=${interviewId}`);
     url.searchParams.set('singleEvents', 'true');
     url.searchParams.set('maxResults', '2');
@@ -226,12 +230,12 @@ function bearer(accessToken: string) {
   return { Authorization: `Bearer ${accessToken}` };
 }
 
-function eventCollectionUrl(calendarId: string, withConference: boolean) {
+function eventCollectionUrl(calendarId: string, sendUpdates?: 'all' | 'none') {
   const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId || 'primary')}/events`;
-  if (!withConference) {
+  if (!sendUpdates) {
     return url;
   }
-  return `${url}?conferenceDataVersion=1&sendUpdates=all`;
+  return `${url}?conferenceDataVersion=1&sendUpdates=${sendUpdates}`;
 }
 
 function eventResourceUrl(calendarId: string, eventId: string) {

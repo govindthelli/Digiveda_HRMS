@@ -21,15 +21,18 @@ describe('legacy payroll release gate', () => {
     ).toThrow(ForbiddenException);
   });
 
-  it('pays only an APPROVED run and only as HR admin or super admin', () => {
+  it('pays only an APPROVED run and only as finance admin or super admin', () => {
     expect(() =>
-      assertCanMarkPaid({ userId: 'hr', roleCode: 'HR_ADMIN' }, PayrollStatus.SUBMITTED)
+      assertCanMarkPaid({ userId: 'finance', roleCode: 'FINANCE_ADMIN' }, PayrollStatus.SUBMITTED)
     ).toThrow(BadRequestException);
     expect(() =>
-      assertCanMarkPaid({ userId: 'finance', roleCode: 'FINANCE_ADMIN' }, PayrollStatus.APPROVED)
+      assertCanMarkPaid({ userId: 'hr', roleCode: 'HR_ADMIN' }, PayrollStatus.APPROVED)
     ).toThrow(ForbiddenException);
     expect(() =>
-      assertCanMarkPaid({ userId: 'hr', roleCode: 'HR_ADMIN' }, PayrollStatus.APPROVED)
+      assertCanMarkPaid({ userId: 'finance', roleCode: 'FINANCE_ADMIN' }, PayrollStatus.APPROVED)
+    ).not.toThrow();
+    expect(() =>
+      assertCanMarkPaid({ userId: 'super', roleCode: 'SUPER_ADMIN' }, PayrollStatus.APPROVED)
     ).not.toThrow();
   });
 

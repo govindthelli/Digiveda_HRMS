@@ -15,6 +15,7 @@ type NotificationPayload = {
   subject?: string;
   message?: string;
   emailRecipients?: string[];
+  replyTo?: string;
   smsRecipients?: string[];
   email?: string;
   phone?: string;
@@ -206,6 +207,7 @@ export class NotificationsService {
           subject: emailContent.subject,
           text: emailContent.body,
           html: htmlBody,
+          ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
           ...(payload.emailTemplate
             ? { template: payload.emailTemplate, context: templateVariables }
             : {}),

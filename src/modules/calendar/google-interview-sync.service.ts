@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import {
   CalendarProvider,
   CalendarSyncJobStatus,
@@ -74,8 +75,15 @@ export class GoogleInterviewSyncService {
     return this.prisma.runAsSystem(() => this.synchronizeInScope(command));
   }
 
-  async enqueue(interviewId: string, companyId: string, operation: GoogleSyncCommand['operation']) {
-    return this.prisma.runAsSystem(() => this.enqueueInScope(interviewId, companyId, operation));
+  async enqueue(
+    interviewId: string,
+    companyId: string,
+    operation: GoogleSyncCommand['operation'],
+    stateKey: string
+  ) {
+    return this.prisma.runAsSystem(() =>
+      this.enqueueInScope(interviewId, companyId, operation, stateKey)
+    );
   }
 
   async claimDue(limit = 10) {
@@ -101,7 +109,9 @@ export class GoogleInterviewSyncService {
           lockedAt: null,
           lockedBy: null,
           lastError: message.slice(0, 500),
-          nextAttemptAt: new Date(Date.now() + (BACKOFF_MS[Math.min(attempts, BACKOFF_MS.length - 1)] || 60_000)),
+          nextAttemptAt: new Date(
+            Date.now() + (BACKOFF_MS[Math.min(Math.max(attempts - 1, 0), BACKOFF_MS.length - 1)] || 60_000)
+          ),
         },
       });
     });
@@ -148,7 +158,9 @@ export class GoogleInterviewSyncService {
       }
       const draft = this.draft(command, calendarId, accessToken);
       const event = existing
-        ? await this.google.patchEvent(existing.id, draft)
+        ? command.operation === 'UPDATE'
+          ? await this.google.patchEvent(existing.id, draft, 'none')
+          : existing
         : await this.createEventOnce(sync.id, command, draft, calendarId, accessToken);
       if (!event) {
         return this.remember(command, {
@@ -171,11 +183,24 @@ export class GoogleInterviewSyncService {
         if (!nextRequestId) {
           break;
         }
-        const recovered = await this.google.patchEvent(ready.id, { ...draft, meetRequestId: nextRequestId });
+        const recovered = await this.google.patchEvent(
+          ready.id,
+          { ...draft, meetRequestId: nextRequestId },
+          'none'
+        );
         ready = await this.waitForMeet(recovered, calendarId, accessToken);
       }
       if (ready.conferenceStatus === 'success' && ready.meetUrl) {
         await this.markMeetRequest(sync.id, ready.conferenceRequestId || command.interviewId, 'SUCCESS');
+        ready = await this.publishAttendeeUpdates(
+          sync.id,
+          sync.attendeeSnapshot,
+          command,
+          draft,
+          ready,
+          calendarId,
+          accessToken
+        );
       }
       return this.remember(command, {
         status: ready.conferenceStatus === 'success' && ready.meetUrl ? 'SYNCED' : ready.conferenceStatus === 'failure' ? 'FAILED' : 'PENDING',
@@ -368,6 +393,70 @@ export class GoogleInterviewSyncService {
     return current[0]?.meetRequestStatus === 'ISSUED' ? current[0].meetRequestId : null;
   }
 
+  private async publishAttendeeUpdates(
+    syncId: string,
+    snapshot: Prisma.JsonValue | null | undefined,
+    command: GoogleSyncCommand,
+    draft: GoogleEventDraft,
+    event: GoogleEventRecord,
+    calendarId: string,
+    accessToken: string
+  ) {
+    const fingerprint = this.attendeeUpdateFingerprint(command);
+    if (this.storedAttendeeFingerprint(snapshot) === fingerprint) {
+      return event;
+    }
+
+    const published = await this.google.patchEvent(event.id, draft, 'all');
+    const confirmed = await this.waitForMeet(published, calendarId, accessToken);
+    if (confirmed.conferenceStatus === 'success' && confirmed.meetUrl) {
+      await this.prisma.interviewCalendarSync.update({
+        where: { id: syncId },
+        data: {
+          attendeeSnapshot: {
+            fingerprint,
+            updatesSentAt: new Date().toISOString(),
+            attendees: command.attendees.map(attendee => ({
+              email: attendee.email,
+              displayName: attendee.displayName || null,
+            })),
+          },
+        },
+      });
+    }
+    return confirmed;
+  }
+
+  private attendeeUpdateFingerprint(command: GoogleSyncCommand) {
+    const attendees = command.attendees
+      .map(attendee => ({
+        email: attendee.email.trim().toLowerCase(),
+        displayName: attendee.displayName?.trim() || '',
+      }))
+      .sort((left, right) => left.email.localeCompare(right.email));
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          scheduledAt: command.scheduledAt.toISOString(),
+          durationMinutes: command.durationMinutes,
+          timeZone: command.timeZone,
+          summary: command.summary,
+          description: command.description,
+          location: command.location || '',
+          attendees,
+        })
+      )
+      .digest('hex');
+  }
+
+  private storedAttendeeFingerprint(snapshot: Prisma.JsonValue | null | undefined) {
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+      return null;
+    }
+    const value = (snapshot as Prisma.JsonObject).fingerprint;
+    return typeof value === 'string' ? value : null;
+  }
+
   private async waitForMeet(event: GoogleEventRecord, calendarId: string, accessToken: string) {
     let current = event;
     let polls = 0;
@@ -403,12 +492,9 @@ export class GoogleInterviewSyncService {
 
   private async ensureSyncRow(command: GoogleSyncCommand, connectionId: string) {
     const idempotencyKey = `google:${command.interviewId}`;
-    const existing = await this.prisma.interviewCalendarSync.findUnique({ where: { idempotencyKey } });
-    if (existing) {
-      return existing;
-    }
-    return this.prisma.interviewCalendarSync.create({
-      data: {
+    return this.prisma.interviewCalendarSync.upsert({
+      where: { idempotencyKey },
+      create: {
         companyId: command.companyId,
         interviewId: command.interviewId,
         connectionId,
@@ -416,6 +502,7 @@ export class GoogleInterviewSyncService {
         idempotencyKey,
         syncStatus: CalendarSyncStatus.PENDING,
       },
+      update: { connectionId },
     });
   }
 
@@ -464,8 +551,13 @@ export class GoogleInterviewSyncService {
     return outcome;
   }
 
-  private async enqueueInScope(interviewId: string, companyId: string, operation: GoogleSyncCommand['operation']) {
-    const idempotencyKey = `google:${interviewId}:${operation}`;
+  private async enqueueInScope(
+    interviewId: string,
+    companyId: string,
+    operation: GoogleSyncCommand['operation'],
+    stateKey: string
+  ) {
+    const idempotencyKey = `google:${interviewId}:${operation}:${stateKey}`;
     const existing = await this.prisma.calendarSyncJob.findUnique({ where: { idempotencyKey } });
     const data = {
       status: CalendarSyncJobStatus.PENDING,
@@ -474,7 +566,7 @@ export class GoogleInterviewSyncService {
       lockedBy: null,
       lastError: null,
       attempts: 0,
-      payload: { interviewId, operation } as Prisma.InputJsonValue,
+      payload: { interviewId, operation, stateKey } as Prisma.InputJsonValue,
     };
     if (!existing) {
       const connection = await this.connections.findReadyGoogleConnection(companyId);
@@ -490,16 +582,13 @@ export class GoogleInterviewSyncService {
         },
       });
     }
-    if (existing.status !== CalendarSyncJobStatus.COMPLETED) {
-      return existing;
+    if (existing.status === CalendarSyncJobStatus.FAILED) {
+      return this.prisma.calendarSyncJob.update({
+        where: { id: existing.id },
+        data,
+      });
     }
-    return this.prisma.calendarSyncJob.update({
-      where: { id: existing.id },
-      data: {
-        ...data,
-        attempts: 0,
-      },
-    });
+    return existing;
   }
 
   private async claimDueInScope(limit: number) {
@@ -507,9 +596,17 @@ export class GoogleInterviewSyncService {
     const stale = new Date(now.getTime() - 5 * 60 * 1000);
     const due = await this.prisma.calendarSyncJob.findMany({
       where: {
-        status: { in: [CalendarSyncJobStatus.PENDING, CalendarSyncJobStatus.RETRY] },
-        nextAttemptAt: { lte: now },
-        OR: [{ lockedAt: null }, { lockedAt: { lt: stale } }],
+        OR: [
+          {
+            status: { in: [CalendarSyncJobStatus.PENDING, CalendarSyncJobStatus.RETRY] },
+            nextAttemptAt: { lte: now },
+            OR: [{ lockedAt: null }, { lockedAt: { lt: stale } }],
+          },
+          {
+            status: CalendarSyncJobStatus.PROCESSING,
+            lockedAt: { lt: stale },
+          },
+        ],
       },
       orderBy: { nextAttemptAt: 'asc' },
       take: limit,

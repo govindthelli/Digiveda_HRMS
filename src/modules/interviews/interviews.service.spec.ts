@@ -87,7 +87,12 @@ describe('InterviewsService', () => {
       location: 'Room 1',
       application: {
         candidate: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' },
-        requisition: { title: 'Backend Engineer' },
+        requisition: {
+          title: 'Backend Engineer',
+          companyId: 'company-1',
+          recruiterId: null,
+          company: { name: 'Acme', timezone: 'Asia/Kolkata' },
+        },
       },
       interviewer: { firstName: 'Grace', lastName: 'Hopper', workEmail: 'grace@example.com' },
     });
@@ -124,9 +129,22 @@ describe('InterviewsService', () => {
         }),
       })
     );
-    expect(notificationsService.sendSystemNotification).toHaveBeenCalledWith(
+    expect(notificationsService.sendSystemNotification).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
-        emailRecipients: ['ada@example.com', 'grace@example.com'],
+        channels: ['EMAIL'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        emailRecipients: ['ada@example.com'],
+        emailTemplate: 'interview-candidate',
+      })
+    );
+    expect(notificationsService.sendSystemNotification).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        channels: ['EMAIL'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        emailRecipients: ['grace@example.com'],
+        emailTemplate: 'interview-panel',
       })
     );
   });
@@ -268,7 +286,10 @@ describe('InterviewsService', () => {
 
     expect(prisma.interview.update).toHaveBeenCalled();
     expect(notificationsService.sendSystemNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ emailTemplate: 'interview-cancelled' })
+      expect.objectContaining({ emailTemplate: 'interview-candidate' })
+    );
+    expect(notificationsService.sendSystemNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ emailTemplate: 'interview-panel' })
     );
   });
 
@@ -317,8 +338,16 @@ describe('InterviewsService', () => {
     mockReminderLock();
     notificationsService.sendSystemNotification
       .mockResolvedValueOnce({ emailSent: 0, errors: ['EMAIL: smtp down'] })
+      .mockResolvedValueOnce({ emailSent: 0, errors: ['EMAIL: smtp down'] })
+      .mockResolvedValueOnce({ emailSent: 1, errors: [] })
       .mockResolvedValueOnce({ emailSent: 1, errors: [] });
-    prisma.emailOutboxJob.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    prisma.emailOutboxJob.count
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0);
 
     const failed = await service.dispatchDueReminders();
     const retried = await service.dispatchDueReminders();
@@ -327,8 +356,12 @@ describe('InterviewsService', () => {
     expect(failed.failed).toBe(1);
     expect(retried.sent).toBe(1);
     expect(notificationsService.sendSystemNotification).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ channels: ['EMAIL'], emailTemplate: 'interview-reminder' })
+      3,
+      expect.objectContaining({ channels: ['EMAIL'], emailTemplate: 'interview-candidate' })
+    );
+    expect(notificationsService.sendSystemNotification).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({ channels: ['EMAIL'], emailTemplate: 'interview-panel' })
     );
   });
 
@@ -343,7 +376,7 @@ describe('InterviewsService', () => {
     expect(first.sent).toBe(1);
     expect(second.sent).toBe(0);
     expect(second.skipped).toBe(1);
-    expect(notificationsService.sendSystemNotification).toHaveBeenCalledTimes(1);
+    expect(notificationsService.sendSystemNotification).toHaveBeenCalledTimes(2);
   });
 
   it('does not remind a cancelled interview or one that exhausted retries', async () => {

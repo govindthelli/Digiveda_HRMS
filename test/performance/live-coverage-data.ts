@@ -32,6 +32,10 @@ const loadEnvFile = (filePath: string) => {
 loadEnvFile(path.resolve(__dirname, '../../.env.local'));
 loadEnvFile(path.resolve(__dirname, '../../.env'));
 
+// Prisma Client reads DATABASE_URL when this module loads, so it stays a require
+// after the env files above. A static import would run first.
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const prismaClient = require('@prisma/client') as typeof import('@prisma/client');
 const {
   AttendanceStatus,
   BenefitCategory,
@@ -49,7 +53,7 @@ const {
   TaskAssigneeType,
   TaskStatus,
   TaxRegime,
-} = require('@prisma/client') as typeof import('@prisma/client');
+} = prismaClient;
 
 export const prisma = new PrismaClient();
 

@@ -135,8 +135,11 @@ export class PayrollController {
   @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER')
   @RequirePermission('payroll.run.read')
   @ApiOperation({ summary: 'Get a payroll run by ID' })
-  findPayrollRunById(@Param('id', ParseUUIDPipe) id: string) {
-    return this.payrollService.findPayrollRunById(id);
+  findPayrollRunById(@Param('id', ParseUUIDPipe) id: string, @Request() req: AuthenticatedRequest) {
+    return this.payrollService.findPayrollRunDetail(id, {
+      roleCode: getEffectiveRoleCode(req.user?.role),
+      companyId: resolveTenantScopeCompanyId(req.user),
+    });
   }
 
   @Post('runs/:id/process')
@@ -231,7 +234,7 @@ export class PayrollController {
   @Post('runs/:id/hierarchy-reject')
   @UseGuards(RolesGuard)
   @ExactRoles()
-  @Roles('HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
   @RequirePermission('payroll.run.approve')
   @ApiOperation({ summary: 'Reject a run back to PROCESSED with a mandatory reason' })
   rejectPayrollHierarchy(
@@ -322,7 +325,7 @@ export class PayrollController {
   @Post('runs/:id/pay')
   @UseGuards(RolesGuard)
   @ExactRoles()
-  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN')
   @RequirePermission('payroll.run.pay')
   @ApiOperation({ summary: 'Mark an approved payroll run as paid' })
   markAsPaid(
@@ -380,7 +383,7 @@ export class PayrollController {
 
   @Get('runs/:id/statutory-summary')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
   @RequirePermission('payroll.statutory.read')
   @ApiOperation({ summary: 'Get statutory contribution summary for a payroll run' })
   getStatutorySummary(@Param('id', ParseUUIDPipe) id: string) {
@@ -389,7 +392,7 @@ export class PayrollController {
 
   @Get('runs/:id/statutory-filings')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
   @RequirePermission('payroll.statutory.read')
   @ApiOperation({ summary: 'List statutory filings generated for a payroll run' })
   listStatutoryFilings(@Param('id', ParseUUIDPipe) id: string) {
@@ -398,7 +401,7 @@ export class PayrollController {
 
   @Get('runs/:id/statutory-filings/:filingId')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
   @RequirePermission('payroll.statutory.read')
   @ApiOperation({ summary: 'Get statutory filing detail for a payroll run' })
   findStatutoryFilingById(
@@ -410,7 +413,7 @@ export class PayrollController {
 
   @Get('runs/:id/statutory-filings/:filingId/download')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
   @RequirePermission('payroll.statutory.read')
   @ApiOperation({ summary: 'Download statutory filing artifact as JSON' })
   async downloadStatutoryFiling(
@@ -523,7 +526,7 @@ export class PayrollController {
 
   @Get('runs/:id/minimum-wage-check')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN')
+  @Roles('SUPER_ADMIN', 'FINANCE_ADMIN', 'HR_ADMIN', 'FINANCE_MANAGER')
   @RequirePermission('payroll.statutory.read')
   @ApiOperation({ summary: 'Validate payroll against minimum wage floors by state' })
   @ApiQuery({
@@ -561,7 +564,7 @@ export class PayrollController {
 
   @Get('employee/:employeeId/statutory-profile')
   @UseGuards(RolesGuard)
-  @Roles('HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN')
+  @Roles('HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN', 'FINANCE_MANAGER')
   @RequirePermission('payroll.statutory.read')
   @ApiOperation({ summary: 'Get employee statutory identifiers (UAN, ESI IP, PF)' })
   async getStatutoryProfile(

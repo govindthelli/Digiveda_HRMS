@@ -40,9 +40,14 @@ const PERMS = {
     'payroll.run.read',
     'payroll.run.verify',
     'payroll.run.pay',
+    'payroll.run.approve',
     'payroll.template.manage',
     'payroll.statutory.manage',
+    'payroll.statutory.read',
   ],
+  FINANCE_ADMIN: ['payroll.run.pay', 'payroll.statutory.manage', 'payroll.statutory.read', 'payroll.pf.read', 'payroll.run.read'],
+  FINANCE_MANAGER: ['payroll.statutory.read', 'payroll.pf.read', 'payroll.run.read'],
+  SUPER_ADMIN: ['payroll.run.approve', 'payroll.run.pay', 'payroll.run.submit', 'payroll.statutory.read'],
 };
 
 const createBody = {
@@ -68,10 +73,18 @@ describe('Payroll maker-checker HTTP (supertest)', () => {
       })
     ),
     markAsPaid: jest.fn().mockResolvedValue({ id: RUN_APPROVED, status: 'PAID' }),
+    getStatutorySummary: jest.fn().mockResolvedValue({ total: 1 }),
+    listPfRequests: jest.fn().mockResolvedValue([]),
+    generateGratuityLiabilityReport: jest.fn().mockResolvedValue({ rows: [] }),
+    listFailedDisbursements: jest.fn().mockResolvedValue([]),
+    generateStatutoryFiling: jest.fn().mockResolvedValue({ id: 'filing-1' }),
   };
 
   const payrollApprovalService = {
     verify: jest.fn().mockResolvedValue({ id: RUN_SUBMITTED, status: 'HR_ADMIN_APPROVED' }),
+    submit: jest.fn().mockResolvedValue({ id: RUN_DRAFT, status: 'SUBMITTED' }),
+    finalApprove: jest.fn().mockResolvedValue({ id: RUN_SUBMITTED, status: 'APPROVED' }),
+    reject: jest.fn().mockResolvedValue({ id: RUN_SUBMITTED, status: 'PROCESSED' }),
   };
 
   const prisma = {
@@ -178,14 +191,125 @@ describe('Payroll maker-checker HTTP (supertest)', () => {
     expect(payrollApprovalService.verify).not.toHaveBeenCalled();
   });
 
-  it('HR_ADMIN pay succeeds on APPROVED run', async () => {
+  it('HR_MANAGER submit succeeds', async () => {
     const res = await request(app.getHttpServer())
-      .post(`/payroll/runs/${RUN_APPROVED}/pay`)
-      .set('x-test-role', 'HR_ADMIN')
+      .post(`/payroll/runs/${RUN_DRAFT}/submit`)
+      .set('x-test-role', 'HR_MANAGER')
       .send({});
     expect(res.status).toBeGreaterThanOrEqual(200);
     expect(res.status).toBeLessThan(300);
+    expect(payrollApprovalService.submit).toHaveBeenCalled();
+  });
+
+  it('HR_ADMIN cannot submit, final-approve, or mark paid', async () => {
+    const submit = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_DRAFT}/submit`)
+      .set('x-test-role', 'HR_ADMIN')
+      .send({});
+    expect(submit.status).toBe(403);
+
+    const finalApprove = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_SUBMITTED}/final-approve`)
+      .set('x-test-role', 'HR_ADMIN')
+      .send({});
+    expect(finalApprove.status).toBe(403);
+    expect(payrollApprovalService.finalApprove).not.toHaveBeenCalled();
+
+    const pay = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_APPROVED}/pay`)
+      .set('x-test-role', 'HR_ADMIN')
+      .send({});
+    expect(pay.status).toBe(403);
+    expect(payrollService.markAsPaid).not.toHaveBeenCalled();
+  });
+
+  it('FINANCE_ADMIN can mark paid and SUPER_ADMIN can final-approve', async () => {
+    const pay = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_APPROVED}/pay`)
+      .set('x-test-role', 'FINANCE_ADMIN')
+      .send({});
+    expect(pay.status).toBeGreaterThanOrEqual(200);
+    expect(pay.status).toBeLessThan(300);
     expect(payrollService.markAsPaid).toHaveBeenCalled();
+
+    const finalApprove = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_SUBMITTED}/final-approve`)
+      .set('x-test-role', 'SUPER_ADMIN')
+      .send({});
+    expect(finalApprove.status).toBeGreaterThanOrEqual(200);
+    expect(finalApprove.status).toBeLessThan(300);
+    expect(payrollApprovalService.finalApprove).toHaveBeenCalled();
+  });
+
+  it('HR_MANAGER is denied finance-only reads and send-back', async () => {
+    const summary = await request(app.getHttpServer())
+      .get(`/payroll/runs/${RUN_APPROVED}/statutory-summary`)
+      .set('x-test-role', 'HR_MANAGER');
+    expect(summary.status).toBe(403);
+
+    const pf = await request(app.getHttpServer())
+      .get('/payroll/pf-requests')
+      .set('x-test-role', 'HR_MANAGER');
+    expect(pf.status).toBe(403);
+
+    const gratuity = await request(app.getHttpServer())
+      .get('/payroll/gratuity-liability-report')
+      .query({ companyId: COMPANY_ID })
+      .set('x-test-role', 'HR_MANAGER');
+    expect(gratuity.status).toBe(403);
+
+    const failed = await request(app.getHttpServer())
+      .get(`/payroll/runs/${RUN_APPROVED}/failed-payments`)
+      .set('x-test-role', 'HR_MANAGER');
+    expect(failed.status).toBe(403);
+
+    const reject = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_SUBMITTED}/hierarchy-reject`)
+      .set('x-test-role', 'HR_MANAGER')
+      .send({ reason: 'send back' });
+    expect(reject.status).toBe(403);
+    expect(payrollService.getStatutorySummary).not.toHaveBeenCalled();
+    expect(payrollApprovalService.reject).not.toHaveBeenCalled();
+  });
+
+  it('FINANCE_MANAGER can read statutory data but cannot generate filings', async () => {
+    const summary = await request(app.getHttpServer())
+      .get(`/payroll/runs/${RUN_APPROVED}/statutory-summary`)
+      .set('x-test-role', 'FINANCE_MANAGER');
+    expect(summary.status).toBe(200);
+    expect(payrollService.getStatutorySummary).toHaveBeenCalled();
+
+    const generate = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_APPROVED}/statutory-filings`)
+      .set('x-test-role', 'FINANCE_MANAGER')
+      .send({ filingType: 'PF_ECR' });
+    expect(generate.status).toBe(403);
+    expect(payrollService.generateStatutoryFiling).not.toHaveBeenCalled();
+  });
+
+  it('FINANCE_ADMIN can generate a statutory filing', async () => {
+    const generate = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_APPROVED}/statutory-filings`)
+      .set('x-test-role', 'FINANCE_ADMIN')
+      .send({ filingType: 'PF_ECR' });
+    expect(generate.status).toBeGreaterThanOrEqual(200);
+    expect(generate.status).toBeLessThan(300);
+    expect(payrollService.generateStatutoryFiling).toHaveBeenCalled();
+  });
+
+  it('HR_ADMIN can read a statutory summary and send a submitted run back', async () => {
+    const summary = await request(app.getHttpServer())
+      .get(`/payroll/runs/${RUN_APPROVED}/statutory-summary`)
+      .set('x-test-role', 'HR_ADMIN');
+    expect(summary.status).toBe(200);
+
+    const reject = await request(app.getHttpServer())
+      .post(`/payroll/runs/${RUN_SUBMITTED}/hierarchy-reject`)
+      .set('x-test-role', 'HR_ADMIN')
+      .send({ reason: 'correct the LOP' });
+    expect(reject.status).toBeGreaterThanOrEqual(200);
+    expect(reject.status).toBeLessThan(300);
+    expect(payrollApprovalService.reject).toHaveBeenCalled();
   });
 
   it('HR_ADMIN GET run returns 200', async () => {

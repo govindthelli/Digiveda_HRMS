@@ -42,9 +42,10 @@ const PERMS: Record<string, string[]> = {
     'payroll.run.unlock',
     'payroll.run.cancel',
     'payroll.bankfile.generate',
+    'payroll.run.pay',
   ],
   HR_ADMIN: ['payroll.run.verify', 'payroll.run.pay', 'payroll.run.approve'],
-  HR_MANAGER: ['payroll.run.approve'],
+  HR_MANAGER: ['payroll.run.submit', 'payroll.run.read'],
   FINANCE_MANAGER: ['payroll.bankfile.generate'],
 };
 
@@ -160,13 +161,13 @@ describe('Payroll @ExactRoles HTTP (allowed vs denied)', () => {
       expect((payrollService as any)[serviceMethod]).toHaveBeenCalled();
     });
 
-    it('pay denied (not on @Roles)', async () => {
+    it('pay allowed', async () => {
       const res = await request(app.getHttpServer())
         .post(`/payroll/runs/${RUN_APPROVED}/pay`)
         .set('x-test-role', 'FINANCE_ADMIN')
         .send({});
-      expect(res.status).toBe(403);
-      expect(payrollService.markAsPaid).not.toHaveBeenCalled();
+      expect2xx(res.status);
+      expect(payrollService.markAsPaid).toHaveBeenCalled();
     });
 
     it('reverse denied', async () => {
@@ -189,13 +190,13 @@ describe('Payroll @ExactRoles HTTP (allowed vs denied)', () => {
       expect(payrollApprovalService.verify).toHaveBeenCalled();
     });
 
-    it('pay allowed', async () => {
+    it('pay denied even with payroll.run.pay', async () => {
       const res = await request(app.getHttpServer())
         .post(`/payroll/runs/${RUN_APPROVED}/pay`)
         .set('x-test-role', 'HR_ADMIN')
         .send({});
-      expect2xx(res.status);
-      expect(payrollService.markAsPaid).toHaveBeenCalled();
+      expect(res.status).toBe(403);
+      expect(payrollService.markAsPaid).not.toHaveBeenCalled();
     });
 
     it('hierarchy-reject allowed', async () => {
@@ -225,7 +226,7 @@ describe('Payroll @ExactRoles HTTP (allowed vs denied)', () => {
     });
   });
 
-  it('HR_MANAGER cannot pay or hr-verify but may hierarchy-reject', async () => {
+  it('HR_MANAGER cannot pay, hr-verify, or hierarchy-reject', async () => {
     const pay = await request(app.getHttpServer())
       .post(`/payroll/runs/${RUN_APPROVED}/pay`)
       .set('x-test-role', 'HR_MANAGER')
@@ -242,7 +243,7 @@ describe('Payroll @ExactRoles HTTP (allowed vs denied)', () => {
       .post(`/payroll/runs/${RUN_SUBMITTED}/hierarchy-reject`)
       .set('x-test-role', 'HR_MANAGER')
       .send({ reason: 'mgr reject' });
-    expect2xx(reject.status);
-    expect(payrollApprovalService.reject).toHaveBeenCalled();
+    expect(reject.status).toBe(403);
+    expect(payrollApprovalService.reject).not.toHaveBeenCalled();
   });
 });
