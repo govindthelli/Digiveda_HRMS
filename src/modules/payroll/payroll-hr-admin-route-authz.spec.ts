@@ -116,11 +116,19 @@ describe('Payroll preparer routes deny HR_ADMIN (maker-checker)', () => {
     await expect(permissionsGuard.canActivate(ctx)).resolves.toBe(true);
   });
 
-  it('HR_ADMIN may call pay with payroll.run.pay only', async () => {
+  it('HR_ADMIN cannot mark paid even with payroll.run.pay', async () => {
     const handler = PayrollController.prototype.markAsPaid;
-    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['SUPER_ADMIN', 'HR_ADMIN']);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['SUPER_ADMIN', 'FINANCE_ADMIN']);
+    expect(Reflect.getMetadata(EXACT_ROLES_KEY, handler)).toBe(true);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual(['payroll.run.pay']);
     const user = makeUser('HR_ADMIN', ['payroll.run.pay']);
+    const ctx = makeContext(handler, user);
+    await expect(rolesGuard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('FINANCE_ADMIN may mark paid with payroll.run.pay', async () => {
+    const handler = PayrollController.prototype.markAsPaid;
+    const user = makeUser('FINANCE_ADMIN', ['payroll.run.pay']);
     const ctx = makeContext(handler, user);
     await expect(rolesGuard.canActivate(ctx)).resolves.toBe(true);
     await expect(permissionsGuard.canActivate(ctx)).resolves.toBe(true);

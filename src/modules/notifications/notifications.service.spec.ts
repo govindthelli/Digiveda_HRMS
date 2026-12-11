@@ -539,6 +539,25 @@ describe('NotificationsService', () => {
       );
     });
 
+    it('passes an explicit recruitment reply-to address to EmailService', async () => {
+      await service.sendSystemNotification({
+        companyId: 'company-1',
+        channels: ['EMAIL'],
+        emailRecipients: ['candidate@example.com'],
+        recipientPolicy: 'PAYLOAD_ONLY',
+        replyTo: 'recruitment@example.com',
+        subject: 'Interview confirmed',
+        message: 'Details',
+      });
+
+      expect(emailService.sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: ['candidate@example.com'],
+          replyTo: 'recruitment@example.com',
+        })
+      );
+    });
+
     it('counts only the recipients the provider accepted', async () => {
       emailService.sendEmail.mockResolvedValue({
         success: false,

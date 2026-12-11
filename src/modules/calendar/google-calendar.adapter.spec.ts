@@ -67,7 +67,7 @@ describe('GoogleCalendarAdapter', () => {
 
     const request = http.request.mock.calls[0][0];
     expect(request.url).toContain('conferenceDataVersion=1');
-    expect(request.url).toContain('sendUpdates=all');
+    expect(request.url).toContain('sendUpdates=none');
     const body = JSON.parse(request.body);
     expect(body.conferenceData.createRequest.requestId).toBe('interview-1');
     expect(body.conferenceData.createRequest.conferenceSolutionKey.type).toBe('hangoutsMeet');
@@ -158,11 +158,12 @@ describe('GoogleCalendarAdapter', () => {
       attendees: [],
       createConference: false,
       meetRequestId: 'interview-1:meet:2',
-    });
+    }, 'none');
     const recovery = http.request.mock.calls[1][0];
     expect(recovery.method).toBe('PATCH');
     expect(recovery.url).toContain('/events/evt-1');
     expect(recovery.url).toContain('conferenceDataVersion=1');
+    expect(recovery.url).toContain('sendUpdates=none');
     expect(JSON.parse(recovery.body).conferenceData.createRequest.requestId).toBe('interview-1:meet:2');
     expect(recovered.conferenceStatus).toBe('success');
     expect(recovered.meetUrl).toBe('https://meet.google.com/abc-defg-hij');
@@ -190,6 +191,7 @@ describe('GoogleCalendarAdapter', () => {
     const request = http.request.mock.calls[0][0];
     expect(request.method).toBe('PATCH');
     expect(request.url).toContain('conferenceDataVersion=1');
+    expect(request.url).toContain('sendUpdates=all');
     expect(JSON.parse(request.body).conferenceData).toBeUndefined();
   });
 

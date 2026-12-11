@@ -86,6 +86,15 @@ describe('payroll approval hierarchy', () => {
         reason: 'Variance unexplained',
       }).toStatus
     ).toBe('PROCESSED');
+    expect(() =>
+      decidePayrollTransition({
+        action: 'REJECT',
+        roleCode: 'HR_MANAGER',
+        status: 'PROCESSED',
+        actorId: 'manager',
+        reason: 'take it back',
+      })
+    ).toThrow(ForbiddenException);
   });
 
   it('does not let SUPER_ADMIN skip HR verification, and an override still cannot skip it', () => {

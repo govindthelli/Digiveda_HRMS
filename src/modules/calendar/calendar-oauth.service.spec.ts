@@ -1,9 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import { CalendarProvider } from '@prisma/client';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { CalendarOauthService } from './calendar-oauth.service';
 import { CalendarTokenExchangeNotEnabledError } from './calendar.errors';
 
 describe('CalendarOauthService', () => {
+  type ServiceArgs = ConstructorParameters<typeof CalendarOauthService>;
   const encryption = {
     encrypt: jest.fn(async (value: string) => `enc:${value}`),
     decrypt: jest.fn(),
@@ -28,8 +30,16 @@ describe('CalendarOauthService', () => {
   const integrations = {
     adapterFor: jest.fn(),
   };
-  const service = new CalendarOauthService(prisma as any, encryption as any, integrations as any);
-  const hr = { id: 'user-1', companyId: 'company-1', isSuperAdmin: false } as any;
+  const service = new CalendarOauthService(
+    prisma as unknown as ServiceArgs[0],
+    encryption as unknown as ServiceArgs[1],
+    integrations as unknown as ServiceArgs[2]
+  );
+  const hr = {
+    id: 'user-1',
+    companyId: 'company-1',
+    isSuperAdmin: false,
+  } as unknown as AuthenticatedUser;
 
   function pendingRow(overrides: Record<string, unknown> = {}) {
     return {
@@ -168,6 +178,115 @@ describe('CalendarOauthService', () => {
     expect(exchangeAuthorizationCode).toHaveBeenCalledTimes(1);
     expect(connections.upsert).not.toHaveBeenCalled();
     expect(connections.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing or invalid state and missing code without exchanging or storing tokens', async () => {
+    await expect(
+      service.beginCallback(CalendarProvider.GOOGLE, { code: 'authorization-code' })
+    ).rejects.toThrow('Calendar authorization state is not valid.');
+    expect(prisma.calendarOAuthState.findUnique).not.toHaveBeenCalled();
+    expect(exchangeAuthorizationCode).not.toHaveBeenCalled();
+
+    prisma.calendarOAuthState.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      service.beginCallback(CalendarProvider.GOOGLE, {
+        state: 'unknown-state',
+        code: 'authorization-code',
+      })
+    ).rejects.toThrow('Calendar authorization state is not valid.');
+    expect(prisma.calendarOAuthState.updateMany).not.toHaveBeenCalled();
+    expect(exchangeAuthorizationCode).not.toHaveBeenCalled();
+
+    prisma.calendarOAuthState.findUnique.mockResolvedValueOnce(pendingRow());
+    prisma.calendarOAuthState.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(
+      service.beginCallback(CalendarProvider.GOOGLE, { state: 'pending' })
+    ).rejects.toThrow('Calendar authorization state is not valid.');
+    expect(prisma.calendarOAuthState.updateMany).toHaveBeenCalledTimes(1);
+    expect(encryption.decrypt).toHaveBeenCalledWith('enc:pkce-verifier');
+    expect(exchangeAuthorizationCode).not.toHaveBeenCalled();
+    expect(connections.upsert).not.toHaveBeenCalled();
+    expect(connections.create).not.toHaveBeenCalled();
+  });
+
+  it('handles provider denial before consuming state, exchanging code, or storing tokens', async () => {
+    await expect(
+      service.beginCallback(CalendarProvider.GOOGLE, {
+        state: 'pending',
+        error: 'access_denied',
+      })
+    ).rejects.toThrow('Calendar provider did not authorize this connection.');
+
+    expect(prisma.calendarOAuthState.findUnique).not.toHaveBeenCalled();
+    expect(prisma.calendarOAuthState.updateMany).not.toHaveBeenCalled();
+    expect(encryption.decrypt).not.toHaveBeenCalled();
+    expect(exchangeAuthorizationCode).not.toHaveBeenCalled();
+    expect(connections.upsert).not.toHaveBeenCalled();
+    expect(connections.create).not.toHaveBeenCalled();
+  });
+
+  it('exchanges the code with stored PKCE data and persists only stored ownership and scopes', async () => {
+    const successfulExchange = jest.fn().mockResolvedValue({
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      expiresIn: 3600,
+    });
+    const fetchAccountEmail = jest.fn().mockResolvedValue('Recruitment@Example.com');
+    const saveGrantedTokens = jest.fn().mockResolvedValue({ id: 'connection-1' });
+    const successfulIntegrations = {
+      adapterFor: jest.fn().mockReturnValue({ exchangeAuthorizationCode: successfulExchange }),
+    };
+    const successfulService = new CalendarOauthService(
+      prisma as unknown as ServiceArgs[0],
+      encryption as unknown as ServiceArgs[1],
+      successfulIntegrations as unknown as ServiceArgs[2],
+      { saveGrantedTokens } as unknown as ServiceArgs[3],
+      { fetchAccountEmail } as unknown as ServiceArgs[4]
+    );
+    prisma.calendarOAuthState.findUnique.mockResolvedValue(
+      pendingRow({
+        companyId: 'stored-company',
+        userId: 'stored-user',
+        redirectUri: 'https://stored.example/callback',
+        scopes: 'stored calendar scopes',
+      })
+    );
+    prisma.calendarOAuthState.updateMany.mockResolvedValue({ count: 1 });
+
+    const callbackQuery = {
+      state: 'opaque-state',
+      code: 'authorization-code',
+      scope: 'attacker-controlled-scope',
+      iss: 'attacker-controlled-issuer',
+      authuser: '99',
+    };
+
+    await expect(
+      successfulService.beginCallback(CalendarProvider.GOOGLE, callbackQuery)
+    ).resolves.toEqual({
+      connected: true,
+      provider: CalendarProvider.GOOGLE,
+      accountEmail: 'Recruitment@Example.com',
+    });
+
+    expect(successfulExchange).toHaveBeenCalledWith({
+      code: 'authorization-code',
+      codeVerifier: 'pkce-verifier',
+      redirectUri: 'https://stored.example/callback',
+      clientId: 'google-client',
+    });
+    expect(fetchAccountEmail).toHaveBeenCalledWith('access-token');
+    expect(saveGrantedTokens).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'stored-company',
+        connectedByUserId: 'stored-user',
+        accountEmail: 'Recruitment@Example.com',
+        scopes: 'stored calendar scopes',
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+      })
+    );
+    expect(JSON.stringify(saveGrantedTokens.mock.calls)).not.toContain('attacker-controlled');
   });
 
   it('rejects a second use, an expired state, and the wrong provider before saving tokens', async () => {

@@ -24,5 +24,25 @@ export class CalendarOauthCallbackQueryDto {
 
   @IsString()
   @IsOptional()
+  scope?: string;
+
+  @IsString()
+  @IsOptional()
+  iss?: string;
+
+  @IsString()
+  @IsOptional()
+  authuser?: string;
+
+  @IsString()
+  @IsOptional()
+  prompt?: string;
+
+  @IsString()
+  @IsOptional()
   error?: string;
+
+  @IsString()
+  @IsOptional()
+  error_description?: string;
 }

@@ -1003,7 +1003,7 @@ describe('PayrollService', () => {
     });
     tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.PAID });
 
-    const result = await service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'HR_ADMIN' });
+    const result = await service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'FINANCE_ADMIN' });
     expect(result.status).toBe(PayrollStatus.PAID);
   });
 
@@ -1018,7 +1018,7 @@ describe('PayrollService', () => {
       payslips: [],
     });
     await expect(
-      service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'HR_ADMIN' })
+      service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'FINANCE_ADMIN' })
     ).rejects.toBeInstanceOf(BadRequestException);
 
     prisma.payrollRun.findUnique.mockResolvedValue({
@@ -1031,7 +1031,7 @@ describe('PayrollService', () => {
       payslips: [],
     });
     await expect(
-      service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'HR_ADMIN' })
+      service.markAsPaid('run-1', { userId: 'payer-1', roleCode: 'FINANCE_ADMIN' })
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 

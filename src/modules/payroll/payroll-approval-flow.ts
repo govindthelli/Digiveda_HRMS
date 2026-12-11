@@ -86,11 +86,8 @@ export function decidePayrollTransition(input: {
     if (!reason) {
       throw new BadRequestException('A reason is required to reject a payroll run');
     }
-    if (role !== 'HR_ADMIN' && role !== 'SUPER_ADMIN' && role !== 'HR_MANAGER') {
+    if (role !== 'HR_ADMIN' && role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('You cannot reject this payroll run');
-    }
-    if (role === 'HR_MANAGER' && input.status !== 'DRAFT' && input.status !== 'PROCESSED') {
-      throw new ForbiddenException('HR_MANAGER can reject only a draft or processed run they own');
     }
     if (role === 'HR_ADMIN' && input.status !== 'SUBMITTED') {
       throw new ForbiddenException('HR_ADMIN can reject only a submitted run');

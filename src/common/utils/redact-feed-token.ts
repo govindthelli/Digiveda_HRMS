@@ -2,6 +2,7 @@
 const FEED_TOKEN_PATH = /(\/job-portals\/linkedin\/feed\/)[^/?\s]+/gi;
 
 const SENSITIVE_QUERY_KEYS = new Set([
+  'token',
   'code',
   'state',
   'access_token',

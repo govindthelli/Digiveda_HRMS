@@ -53,6 +53,13 @@ import { ProcessResignationDto, SubmitResignationDto } from '../resignations/dto
 import { UpdateClearanceDto } from '../exit-clearances/dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
 
+const SALARY_COMPONENT_DETAIL_ROLES = new Set([
+  'HR_MANAGER',
+  'HR_ADMIN',
+  'FINANCE_ADMIN',
+  'SUPER_ADMIN',
+]);
+
 type SalaryComponentSnapshot = {
   componentId: string;
   monthlyAmount: Prisma.Decimal | number;
@@ -342,6 +349,88 @@ export abstract class PayrollRunService extends PayrollSharedService {
     }
 
     return this.withLatestProcessingJob(run);
+  }
+
+  /**
+   * GET /payroll/runs/:id. Adds payslip component lines for payroll roles that
+   * review or prepare a run. FINANCE_MANAGER keeps the existing payslip totals
+   * and does not receive component amounts. A company-bound caller cannot read
+   * another company's run.
+   */
+  async findPayrollRunDetail(
+    id: string,
+    viewer: { roleCode?: string | null; companyId?: string | null }
+  ) {
+    const run = await this.prisma.payrollRun.findUnique({
+      where: { id },
+      include: {
+        payslips: {
+          include: {
+            employee: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                employeeCode: true,
+              },
+            },
+            items: {
+              select: {
+                componentName: true,
+                componentType: true,
+                amount: true,
+                arrearsSettledKey: true,
+              },
+            },
+          },
+        },
+        statutoryFilings: {
+          orderBy: { createdAt: 'desc' },
+        },
+        processingJobs: {
+          select: {
+            id: true,
+            status: true,
+            attemptCount: true,
+            maxAttempts: true,
+            nextAttemptAt: true,
+            lastAttemptAt: true,
+            completedAt: true,
+            errorMessage: true,
+            requestedById: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+    });
+
+    if (!run) {
+      throw new NotFoundException('Payroll run not found');
+    }
+
+    const actorCompanyId = typeof viewer.companyId === 'string' ? viewer.companyId : null;
+    if (actorCompanyId && run.companyId !== actorCompanyId) {
+      throw new NotFoundException('Payroll run not found');
+    }
+
+    const role = String(viewer.roleCode || '')
+      .trim()
+      .toUpperCase();
+    const withItems = SALARY_COMPONENT_DETAIL_ROLES.has(role);
+    const visibleRun = withItems
+      ? run
+      : {
+          ...run,
+          payslips: run.payslips.map(payslip => {
+            const { items: _items, ...summary } = payslip;
+            return summary;
+          }),
+        };
+
+    return this.withLatestProcessingJob(visibleRun);
   }
 
   async savePayrollCorrections(

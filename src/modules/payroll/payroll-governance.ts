@@ -19,7 +19,7 @@ export const canGenerateBankFile = (status: unknown) => status === PayrollStatus
 /** Statutory artifacts follow the same release gate as employee payslips. */
 export const canGenerateStatutoryFile = (status: unknown) => isPayslipReleasedRunStatus(status);
 
-const PAY_ROLES = new Set(['HR_ADMIN', 'SUPER_ADMIN']);
+const PAY_ROLES = new Set(['FINANCE_ADMIN', 'SUPER_ADMIN']);
 
 export function assertCanFinalApprove(actor: PayrollActor, status: unknown) {
   if (status !== PayrollStatus.HR_ADMIN_APPROVED) {
@@ -38,7 +38,7 @@ export function assertCanMarkPaid(actor: PayrollActor, status: unknown) {
   }
   const role = String(actor.roleCode || '').trim().toUpperCase();
   if (!PAY_ROLES.has(role) && actor.isSuperAdmin !== true) {
-    throw new ForbiddenException('Only HR_ADMIN or SUPER_ADMIN can mark payroll as paid');
+    throw new ForbiddenException('Only FINANCE_ADMIN or SUPER_ADMIN can mark payroll as paid');
   }
 }
 

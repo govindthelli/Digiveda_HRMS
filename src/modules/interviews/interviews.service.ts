@@ -1,11 +1,17 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { IntegrationProvider, InterviewStatus, Prisma } from '@prisma/client';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { assertSafeOutboundUrl } from '../../common/utils/network-security.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { GoogleInterviewSyncService } from '../calendar/google-interview-sync.service';
+import {
+  InterviewEmailEvent,
+  InterviewEmailViewModel,
+  interviewPlainText,
+  interviewTemplateContext,
+} from './interview-email.viewmodel';
 import {
   CreateInterviewDto,
   FilterInterviewsDto,
@@ -253,12 +259,18 @@ export class InterviewsService {
       );
     }
 
-    if (dto.scheduledAt) {
-      this.assertValidScheduleWindow(dto.scheduledAt, durationMinutes);
-      await this.ensureNoConflict(effectiveInterviewerId, dto.scheduledAt, durationMinutes, id);
+    const conflictRelevantChange =
+      dto.scheduledAt !== undefined ||
+      dto.durationMinutes !== undefined ||
+      dto.interviewerId !== undefined ||
+      dto.panelInterviewerIds !== undefined;
+    if (conflictRelevantChange) {
+      const effectiveScheduledAt = dto.scheduledAt || interview.scheduledAt.toISOString();
+      this.assertValidScheduleWindow(effectiveScheduledAt, durationMinutes);
+      await this.ensureNoConflict(effectiveInterviewerId, effectiveScheduledAt, durationMinutes, id);
       for (const panelInterviewerId of effectivePanelInterviewerIds) {
         if (panelInterviewerId !== effectiveInterviewerId) {
-          await this.ensureNoConflict(panelInterviewerId, dto.scheduledAt, durationMinutes, id);
+          await this.ensureNoConflict(panelInterviewerId, effectiveScheduledAt, durationMinutes, id);
         }
       }
     }
@@ -266,12 +278,23 @@ export class InterviewsService {
     await this.validateOptionalUrl(dto.meetingLink, 'meetingLink');
     await this.validateOptionalUrl(dto.recordingUrl, 'recordingUrl');
 
-    const calendarEventId =
-      dto.scheduledAt || dto.meetingLink || dto.location || dto.interviewerId
+    const effectiveProvider = dto.videoProvider ?? interview.videoProvider;
+    const googleMeet = this.isGoogleMeet(effectiveProvider) && Boolean(this.googleSync);
+    const calendarRelevantChange =
+      dto.scheduledAt !== undefined ||
+      dto.durationMinutes !== undefined ||
+      dto.location !== undefined ||
+      dto.meetingLink !== undefined ||
+      dto.interviewerId !== undefined ||
+      dto.panelInterviewerIds !== undefined ||
+      dto.videoProvider !== undefined;
+    const calendarEventId = googleMeet
+      ? interview.calendarEventId
+      : calendarRelevantChange
         ? await this.syncCalendarEvent(interview.application.requisition.companyId, {
             interviewId: interview.id,
             applicationId: interview.applicationId,
-            interviewerId: dto.interviewerId || interview.interviewerId,
+            interviewerId: effectiveInterviewerId,
             round: interview.round,
             scheduledAt: dto.scheduledAt || interview.scheduledAt.toISOString(),
             durationMinutes,
@@ -280,16 +303,18 @@ export class InterviewsService {
           })
         : undefined;
 
-    return this.prisma.interview.update({
+    const updated = await this.prisma.interview.update({
       where: { id },
       data: {
         scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : undefined,
         durationMinutes,
         location: dto.location,
-        meetingLink: dto.meetingLink,
+        meetingLink: googleMeet ? undefined : dto.meetingLink,
         interviewerId: dto.interviewerId,
         videoProvider: dto.videoProvider,
         calendarEventId,
+        status: dto.scheduledAt ? InterviewStatus.RESCHEDULED : undefined,
+        reminderSentAt: dto.scheduledAt ? null : undefined,
         panelMembers: dto.panelInterviewerIds
           ? this.toJsonValue(
               this.buildPanelMembers(effectiveInterviewerId, dto.panelInterviewerIds)
@@ -321,6 +346,16 @@ export class InterviewsService {
               : interview.selfScheduleTokenExpiresAt,
       },
     });
+
+    if (googleMeet && calendarRelevantChange) {
+      const operation =
+        this.isGoogleMeet(interview.videoProvider) && interview.calendarEventId ? 'UPDATE' : 'CREATE';
+      const template = dto.scheduledAt ? 'interview-rescheduled' : null;
+      const synced = await this.finishGoogleSync(id, operation, template);
+      return { ...updated, ...synced.patch, emailNotification: synced.emailNotification };
+    }
+
+    return updated;
   }
 
   async submitFeedback(id: string, dto: SubmitFeedbackDto, actor: AuthenticatedUser) {
@@ -502,16 +537,18 @@ export class InterviewsService {
         throw new BadRequestException('Selected time is not an open interview slot');
       }
 
-      const calendarEventId = await this.syncCalendarEvent(current.companyId, {
-        interviewId: current.id,
-        applicationId: current.applicationId,
-        interviewerId: current.interviewerId,
-        round: current.round,
-        scheduledAt: dto.scheduledAt,
-        durationMinutes,
-        meetingLink: dto.meetingLink || current.meetingLink || undefined,
-        location: dto.location || current.location || undefined,
-      });
+      const calendarEventId = this.isGoogleMeet(current.videoProvider)
+        ? current.calendarEventId
+        : await this.syncCalendarEvent(current.companyId, {
+            interviewId: current.id,
+            applicationId: current.applicationId,
+            interviewerId: current.interviewerId,
+            round: current.round,
+            scheduledAt: dto.scheduledAt,
+            durationMinutes,
+            meetingLink: dto.meetingLink || current.meetingLink || undefined,
+            location: dto.location || current.location || undefined,
+          });
 
       const consumed = await tx.interview.updateMany({
         where: {
@@ -588,11 +625,12 @@ export class InterviewsService {
 
   async dispatchDueCalendarJobs() {
     if (!this.googleSync) {
-      return { considered: 0, synced: 0, failed: 0 };
+      return { considered: 0, synced: 0, failed: 0, superseded: 0 };
     }
     const jobs = await this.googleSync.claimDue(10);
     let synced = 0;
     let failed = 0;
+    let superseded = 0;
     for (const job of jobs) {
       const operation = job.operation as 'CREATE' | 'UPDATE' | 'CANCEL';
       const template =
@@ -602,6 +640,16 @@ export class InterviewsService {
             ? 'interview-rescheduled'
             : 'interview-scheduled';
       try {
+        const expectedStateKey = this.calendarJobStateKey(job.payload);
+        const currentInterview = await this.loadInterviewById(job.interviewId);
+        if (
+          !expectedStateKey ||
+          expectedStateKey !== this.calendarStateKey(currentInterview, operation)
+        ) {
+          await this.googleSync.completeJob(job.id);
+          superseded += 1;
+          continue;
+        }
         const result = await this.finishGoogleSync(job.interviewId, operation, template, false);
         if (result.outcome.status === 'FAILED' || result.outcome.status === 'PENDING') {
           await this.googleSync.failJob(
@@ -625,7 +673,7 @@ export class InterviewsService {
         failed += 1;
       }
     }
-    return { considered: jobs.length, synced, failed };
+    return { considered: jobs.length, synced, failed, superseded };
   }
 
   /**
@@ -636,20 +684,8 @@ export class InterviewsService {
    */
   private async sendBrandedInterviewEmail(
     interviewId: string,
-    template: 'interview-scheduled' | 'interview-rescheduled' | 'interview-cancelled'
+    template: InterviewEmailEvent
   ) {
-    if (await this.brandedInterviewEmailAlreadySent(interviewId, template)) {
-      return {
-        template,
-        sent: true,
-        failed: false,
-        emailSent: 0,
-        recipientCount: 0,
-        lastError: null,
-        errors: [] as string[],
-        duplicateSuppressed: true,
-      };
-    }
     const prefix =
       template === 'interview-cancelled'
         ? 'Interview cancelled'
@@ -659,7 +695,11 @@ export class InterviewsService {
     return this.sendScheduleNotification(interviewId, prefix);
   }
 
-  private async brandedInterviewEmailAlreadySent(interviewId: string, template: string) {
+  private async interviewAudienceEmailAlreadySent(
+    interviewId: string,
+    event: InterviewEmailEvent,
+    audience: 'candidate' | 'internal'
+  ) {
     if (!this.prisma.emailOutboxJob?.count) {
       return false;
     }
@@ -667,7 +707,7 @@ export class InterviewsService {
       where: {
         status: 'SENT',
         AND: [
-          { payload: { path: ['event'], equals: template } },
+          { payload: { path: ['event'], equals: `${event}:${audience}` } },
           { payload: { path: ['entityId'], equals: interviewId } },
         ],
       },
@@ -685,6 +725,7 @@ export class InterviewsService {
     const timeZone =
       interview.timeZone ||
       (await this.resolveCompanyTimeZone(interview.application.requisition.companyId));
+    const stateKey = this.calendarStateKey(interview, operation);
     const outcome = await this.googleSync!.synchronize({
       interviewId,
       companyId: interview.application.requisition.companyId,
@@ -697,12 +738,13 @@ export class InterviewsService {
       location: interview.location,
       attendees: await this.googleAttendees(interview),
     });
+    const clearCalendarLinks = outcome.status === 'CANCELLED';
     const patch = await this.prisma.interview.update({
       where: { id: interviewId },
       data: {
-        meetingLink: outcome.meetingLink || undefined,
-        calendarEventId: outcome.calendarEventId || undefined,
-        calendarHtmlLink: outcome.htmlLink || undefined,
+        meetingLink: clearCalendarLinks ? null : outcome.meetingLink || undefined,
+        calendarEventId: clearCalendarLinks ? null : outcome.calendarEventId || undefined,
+        calendarHtmlLink: clearCalendarLinks ? null : outcome.htmlLink || undefined,
         calendarSyncStatus: outcome.status,
         timeZone,
       },
@@ -712,7 +754,8 @@ export class InterviewsService {
       await this.googleSync!.enqueue(
         interviewId,
         interview.application.requisition.companyId,
-        operation
+        operation,
+        stateKey
       );
     }
     const emailNotification =
@@ -754,6 +797,31 @@ export class InterviewsService {
       seen.add(key);
       return [{ email, displayName: person.displayName }];
     });
+  }
+
+  private calendarStateKey(interview: LoadedInterview, operation: 'CREATE' | 'UPDATE' | 'CANCEL') {
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          operation,
+          status: interview.status,
+          scheduledAt: interview.scheduledAt.toISOString(),
+          durationMinutes: interview.durationMinutes,
+          location: interview.location || '',
+          videoProvider: interview.videoProvider || '',
+          interviewerId: interview.interviewerId,
+          panelInterviewerIds: this.extractPanelInterviewerIds(interview).sort(),
+        })
+      )
+      .digest('hex');
+  }
+
+  private calendarJobStateKey(payload: Prisma.JsonValue | null) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return null;
+    }
+    const stateKey = (payload as Prisma.JsonObject).stateKey;
+    return typeof stateKey === 'string' && stateKey ? stateKey : null;
   }
 
   private isGoogleMeet(provider?: string | null) {
@@ -1256,7 +1324,7 @@ export class InterviewsService {
     return { considered: due.length, sent, failed, skipped };
   }
 
-  private interviewTemplateKey(prefix?: string) {
+  private interviewTemplateKey(prefix?: string): InterviewEmailEvent {
     const label = (prefix || '').toLowerCase();
     if (label.includes('cancel')) return 'interview-cancelled';
     if (label.includes('reschedul') || label.includes('self-scheduled')) return 'interview-rescheduled';
@@ -1272,26 +1340,39 @@ export class InterviewsService {
     return company?.timezone || 'Asia/Kolkata';
   }
 
-  private formatInterviewWhen(scheduledAt: Date, timeZone: string) {
+  private formatInterviewWhen(scheduledAt: Date, durationMinutes: number, timeZone: string) {
     const zone = timeZone || 'Asia/Kolkata';
+    const end = new Date(scheduledAt.getTime() + durationMinutes * 60_000);
     try {
-      const interviewDate = new Intl.DateTimeFormat('en-CA', {
+      const interviewDate = new Intl.DateTimeFormat('en-US', {
         timeZone: zone,
+        weekday: 'long',
         year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
+        month: 'long',
+        day: 'numeric',
       }).format(scheduledAt);
-      const interviewTime = new Intl.DateTimeFormat('en-GB', {
+      const timeFormatter = new Intl.DateTimeFormat('en-US', {
         timeZone: zone,
         hour: '2-digit',
         minute: '2-digit',
-        hourCycle: 'h23',
-      }).format(scheduledAt);
-      return { interviewDate, interviewTime: `${interviewTime} ${zone}` };
+        hourCycle: 'h12',
+      });
+      const startTime = timeFormatter.format(scheduledAt);
+      const endTime = timeFormatter.format(end);
+      return {
+        interviewDate,
+        startTime,
+        endTime,
+        interviewTime: `${startTime}–${endTime} ${zone}`,
+      };
     } catch {
+      const startTime = `${scheduledAt.toISOString().slice(11, 16)} UTC`;
+      const endTime = `${end.toISOString().slice(11, 16)} UTC`;
       return {
         interviewDate: scheduledAt.toISOString().slice(0, 10),
-        interviewTime: `${scheduledAt.toISOString().slice(11, 16)} UTC`,
+        startTime,
+        endTime,
+        interviewTime: `${startTime}–${endTime}`,
       };
     }
   }
@@ -1352,7 +1433,7 @@ export class InterviewsService {
     const candidateName = `${input.candidateFirstName} ${input.candidateLastName}`.trim();
     const interviewerName = `${input.interviewerFirstName} ${input.interviewerLastName}`.trim();
     const timeZone = input.companyTimeZone || 'Asia/Kolkata';
-    const when = this.formatInterviewWhen(input.scheduledAt, timeZone);
+    const when = this.formatInterviewWhen(input.scheduledAt, input.durationMinutes, timeZone);
     const subject = `${input.prefix ? `${input.prefix}: ` : ''}${input.jobTitle} interview (${input.round})`;
     const selfScheduleUrl = this.buildSelfScheduleUrl(
       input.selfScheduleToken,
@@ -1442,7 +1523,7 @@ export class InterviewsService {
   private async sendScheduleNotification(
     interviewId: string,
     prefix?: string,
-    channels?: Array<'EMAIL' | 'SMS'>
+    _channels?: Array<'EMAIL' | 'SMS'>
   ) {
     const interview = await this.prisma.interview.findUnique({
       where: { id: interviewId },
@@ -1460,16 +1541,35 @@ export class InterviewsService {
               select: {
                 title: true,
                 companyId: true,
-                company: { select: { timezone: true } },
+                recruiterId: true,
+                requester: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                    workEmail: true,
+                    mobileWork: true,
+                  },
+                },
+                company: {
+                  select: {
+                    name: true,
+                    email: true,
+                    phone: true,
+                    timezone: true,
+                    settings: true,
+                  },
+                },
               },
             },
           },
         },
         interviewer: {
           select: {
+            id: true,
             firstName: true,
             lastName: true,
             workEmail: true,
+            designation: { select: { name: true } },
           },
         },
       },
@@ -1489,33 +1589,207 @@ export class InterviewsService {
       return outcome;
     }
 
-    const template = this.interviewTemplateKey(prefix);
-    const recipients = [
-      interview.application.candidate.email,
-      interview.interviewer.workEmail,
-    ].filter((value): value is string => Boolean(value));
-
-    return this.dispatchInterviewTemplateEmail({
-      interviewId: interview.id,
-      template,
-      prefix,
-      recipients,
-      companyId: interview.application.requisition.companyId,
-      scheduledAt: interview.scheduledAt,
-      durationMinutes: interview.durationMinutes,
-      round: interview.round,
-      meetingLink: interview.meetingLink,
-      location: interview.location,
-      selfScheduleToken: interview.selfScheduleToken,
-      selfScheduleEnabled: interview.selfScheduleEnabled,
+    const event = this.interviewTemplateKey(prefix);
+    const panelIds = this.extractPanelInterviewerIds(interview).filter(
+      id => id !== interview.interviewerId
+    );
+    const panel = panelIds.length
+      ? await this.prisma.employee.findMany({
+          where: { id: { in: panelIds }, companyId: interview.application.requisition.companyId },
+          select: {
+            firstName: true,
+            lastName: true,
+            workEmail: true,
+            designation: { select: { name: true } },
+          },
+        })
+      : [];
+    const recruiter = interview.application.requisition.recruiterId
+      ? await this.prisma.employee.findFirst({
+          where: {
+            id: interview.application.requisition.recruiterId,
+            companyId: interview.application.requisition.companyId,
+            isActive: true,
+          },
+          select: {
+            firstName: true,
+            lastName: true,
+            workEmail: true,
+            mobileWork: true,
+          },
+        })
+      : null;
+    const recruitmentContact = recruiter || interview.application.requisition.requester;
+    const company = interview.application.requisition.company;
+    const timeZone = interview.timeZone || company?.timezone || 'Asia/Kolkata';
+    const when = this.formatInterviewWhen(
+      interview.scheduledAt,
+      interview.durationMinutes,
+      timeZone
+    );
+    const candidateName = `${interview.application.candidate.firstName} ${interview.application.candidate.lastName}`.trim();
+    const interviewerName = `${interview.interviewer.firstName} ${interview.interviewer.lastName}`.trim();
+    const recruiterName = recruitmentContact
+      ? `${recruitmentContact.firstName} ${recruitmentContact.lastName}`.trim()
+      : '';
+    const recruiterEmail = recruitmentContact?.workEmail || company?.email || '';
+    const recruiterPhone = recruitmentContact?.mobileWork || company?.phone || '';
+    const model: InterviewEmailViewModel = {
+      event,
+      candidateName,
       jobTitle: interview.application.requisition.title,
-      companyTimeZone: interview.application.requisition.company?.timezone,
-      candidateFirstName: interview.application.candidate.firstName,
-      candidateLastName: interview.application.candidate.lastName,
-      interviewerFirstName: interview.interviewer.firstName,
-      interviewerLastName: interview.interviewer.lastName,
-      channels,
+      interviewRound: interview.round,
+      interviewDate: when.interviewDate,
+      startTime: when.startTime,
+      endTime: when.endTime,
+      timeZone,
+      durationMinutes: interview.durationMinutes,
+      interviewMode: this.interviewMode(
+        interview.videoProvider,
+        interview.meetingLink,
+        interview.location
+      ),
+      interviewerName,
+      interviewerDesignation: interview.interviewer.designation?.name || '',
+      panelMembers: panel.map(person => {
+        const name = `${person.firstName} ${person.lastName}`.trim();
+        return person.designation?.name ? `${name}, ${person.designation.name}` : name;
+      }),
+      meetingLink: interview.meetingLink || '',
+      calendarEventUrl: interview.calendarHtmlLink || '',
+      location: interview.location || '',
+      instructions: this.companyInterviewInstructions(company?.settings),
+      companyName: company?.name || 'HRMS',
+      recruiterName,
+      recruiterEmail,
+      recruiterPhone,
+      replyTo: recruiterEmail,
+      selfScheduleUrl: this.buildSelfScheduleUrl(
+        interview.selfScheduleToken,
+        interview.selfScheduleEnabled
+      ),
+      // The approved Phase 3 request workflow is intentionally not implemented here.
+      rescheduleRequestUrl: '',
+      rescheduleInstructions:
+        recruiterEmail || recruiterPhone
+          ? 'If you need another time, contact the recruitment team using the details below.'
+          : '',
+    };
+    const candidateRecipients = [interview.application.candidate.email].filter(
+      (value): value is string => Boolean(value?.trim())
+    );
+    const internalRecipients = [
+      interview.interviewer.workEmail,
+      ...panel.map(person => person.workEmail),
+    ].filter((value): value is string => Boolean(value?.trim()));
+    const [candidateResult, internalResult] = await Promise.all([
+      this.dispatchInterviewAudienceEmail(
+        interview.id,
+        interview.application.requisition.companyId,
+        model,
+        'candidate',
+        candidateRecipients
+      ),
+      this.dispatchInterviewAudienceEmail(
+        interview.id,
+        interview.application.requisition.companyId,
+        model,
+        'internal',
+        internalRecipients
+      ),
+    ]);
+    const errors = [...candidateResult.errors, ...internalResult.errors];
+    const outcome: InterviewEmailNotificationResult = {
+      template: event,
+      sent: candidateResult.sent && internalResult.sent,
+      failed: candidateResult.failed || internalResult.failed,
+      emailSent: candidateResult.emailSent + internalResult.emailSent,
+      recipientCount: candidateResult.recipientCount + internalResult.recipientCount,
+      lastError: candidateResult.lastError || internalResult.lastError,
+      errors,
+    };
+    this.logInterviewEmailOutcome(interview.id, event, outcome);
+    return outcome;
+  }
+
+  private async dispatchInterviewAudienceEmail(
+    interviewId: string,
+    companyId: string,
+    model: InterviewEmailViewModel,
+    audience: 'candidate' | 'internal',
+    recipients: string[]
+  ): Promise<InterviewEmailNotificationResult> {
+    const traceEvent = `${model.event}:${audience}`;
+    if (await this.interviewAudienceEmailAlreadySent(interviewId, model.event, audience)) {
+      return {
+        template: model.event,
+        sent: true,
+        failed: false,
+        emailSent: 0,
+        recipientCount: recipients.length,
+        lastError: null,
+        errors: [],
+      };
+    }
+    if (recipients.length === 0) {
+      return {
+        template: model.event,
+        sent: false,
+        failed: true,
+        emailSent: 0,
+        recipientCount: 0,
+        lastError: `No ${audience} email recipient on file`,
+        errors: ['NO_RECIPIENTS'],
+      };
+    }
+    const context = interviewTemplateContext(model, audience);
+    const heading = String(context.emailHeading || 'Interview update');
+    const subject =
+      audience === 'candidate'
+        ? `${heading}: ${model.jobTitle} (${model.interviewRound})`
+        : `${heading}: ${model.candidateName} · ${model.jobTitle} (${model.interviewRound})`;
+    const result = await this.notificationsService.sendSystemNotification({
+      subject,
+      message: interviewPlainText(model, audience),
+      channels: ['EMAIL'],
+      recipientPolicy: 'PAYLOAD_ONLY',
+      emailRecipients: recipients,
+      replyTo: model.replyTo || undefined,
+      emailTemplate: audience === 'candidate' ? 'interview-candidate' : 'interview-panel',
+      companyId,
+      templateVariables: context,
+      trace: {
+        event: traceEvent,
+        entityType: 'interview',
+        entityId: interviewId,
+        companyId,
+      },
     });
+    return this.toInterviewEmailOutcome(model.event, result, recipients.length);
+  }
+
+  private interviewMode(
+    videoProvider: string | null | undefined,
+    meetingLink: string | null | undefined,
+    location: string | null | undefined
+  ) {
+    if (this.isGoogleMeet(videoProvider)) return 'Online – Google Meet';
+    if (meetingLink && location) return 'Hybrid';
+    if (meetingLink) return 'Online';
+    if (location) return 'In person';
+    return 'To be confirmed';
+  }
+
+  private companyInterviewInstructions(settings: Prisma.JsonValue | null | undefined) {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return '';
+    const root = settings as Prisma.JsonObject;
+    const recruitment = root.recruitment;
+    if (recruitment && typeof recruitment === 'object' && !Array.isArray(recruitment)) {
+      const value = (recruitment as Prisma.JsonObject).interviewInstructions;
+      if (typeof value === 'string') return value.trim();
+    }
+    const value = root.interviewInstructions;
+    return typeof value === 'string' ? value.trim() : '';
   }
 
   private buildPanelMembers(primaryInterviewerId: string, panelInterviewerIds?: string[]) {
@@ -1633,6 +1907,7 @@ export class InterviewsService {
         location: true,
         meetingLink: true,
         videoProvider: true,
+        calendarEventId: true,
         interviewerId: true,
         status: true,
         panelMembers: true,
@@ -1670,6 +1945,7 @@ export class InterviewsService {
       location: interview.location,
       meetingLink: interview.meetingLink,
       videoProvider: interview.videoProvider,
+      calendarEventId: interview.calendarEventId,
       interviewerId: interview.interviewerId,
       status: interview.status,
       panelMembers: interview.panelMembers,

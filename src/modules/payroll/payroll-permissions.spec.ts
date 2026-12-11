@@ -177,6 +177,19 @@ describe('Payroll approve and pay grants', () => {
     expect(authz.hasPermission(preparer, 'payroll.run.process')).toBe(true);
   });
 
+  it('payroll.run.read does not satisfy statutory or PF reads', () => {
+    const preparer = actorWith(['payroll.run.read']);
+    expect(authz.hasPermission(preparer, 'payroll.statutory.read')).toBe(false);
+    expect(authz.hasPermission(preparer, 'payroll.pf.read')).toBe(false);
+    expect(authz.hasPermission(preparer, 'payroll.statutory.manage')).toBe(false);
+    expect(authz.hasPermission(preparer, 'payroll.pf.manage')).toBe(false);
+    expect(authz.hasPermission(actorWith(['payroll.statutory.read']), 'payroll.statutory.read')).toBe(
+      true
+    );
+    expect(authz.hasPermission(preparer, 'payroll.run.approve')).toBe(false);
+    expect(authz.hasPermission(preparer, 'payroll.run.pay')).toBe(false);
+  });
+
   it('FINANCE_ADMIN keeps approve and pay through its explicit grants', () => {
     const financeAdmin = actorWith(['payroll:update', ...MAKER_CHECKER_PERMISSIONS]);
     for (const code of MAKER_CHECKER_PERMISSIONS) {

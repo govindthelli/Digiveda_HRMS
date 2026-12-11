@@ -949,7 +949,10 @@ function createHarness() {
     try {
       await rolesGuard.canActivate(context);
 
-      const metadata: Record<string, { index: number; data?: unknown; factory?: Function }> =
+      const metadata: Record<
+        string,
+        { index: number; data?: unknown; factory?: (...args: unknown[]) => unknown }
+      > =
         Reflect.getMetadata(ROUTE_ARGS_METADATA, controllerClass, handlerName) ?? {};
       const args: unknown[] = [];
       for (const [key, entry] of Object.entries(metadata)) {
@@ -1866,7 +1869,7 @@ const allClearances = (status: ClearanceStatus) =>
   >;
 
 /** Property names that class-validator (and so the ValidationPipe whitelist) accepts on a DTO. */
-const dtoFields = (dto: Function) =>
+const dtoFields = (dto: new (...args: never[]) => object) =>
   Array.from(
     new Set(
       getMetadataStorage()
@@ -1877,11 +1880,14 @@ const dtoFields = (dto: Function) =>
 
 /** The externally visible contract of one PayrollController handler (3.21). */
 function payrollRouteContract(handlerName: string) {
-  const prototype = PayrollController.prototype as unknown as Record<string, Function>;
+  const prototype = PayrollController.prototype as unknown as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
   const handler = prototype[handlerName];
   const args: Record<string, { index: number; data?: unknown }> =
     Reflect.getMetadata(ROUTE_ARGS_METADATA, PayrollController, handlerName) ?? {};
-  const paramTypes: Function[] =
+  const paramTypes: Array<{ name?: string }> =
     Reflect.getMetadata('design:paramtypes', PayrollController.prototype, handlerName) ?? [];
   const entries = Object.entries(args).map(([key, entry]) => ({
     type: Number(key.split(':')[0]),
@@ -2014,7 +2020,7 @@ const FNF_ROUTE_CONTRACT: Record<string, ReturnType<typeof payrollRouteContract>
 };
 
 /** Recorded request DTO fields of the /payroll/fnf/... bodies (3.21). */
-const FNF_DTO_FIELDS: Array<[string, Function, string[]]> = [
+const FNF_DTO_FIELDS: Array<[string, new (...args: never[]) => object, string[]]> = [
   [
     'SubmitResignationDto',
     SubmitResignationDto,

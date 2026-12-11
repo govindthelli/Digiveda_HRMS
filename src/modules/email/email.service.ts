@@ -28,6 +28,7 @@ import {
 } from './interfaces/email.interface';
 import { withActiveSpan } from '../../common/observability/tracing.util';
 import { agentDebugLog } from '../../common/debug/agent-debug-log';
+import { redactFeedToken } from '../../common/utils/redact-feed-token';
 
 type SerializedEmailAttachment = {
   filename: string;
@@ -73,6 +74,36 @@ const FILE_TEMPLATE_VARIABLES: Record<string, string[]> = {
     'approverName',
     'companyName',
   ],
+  'interview-candidate': [
+    'candidateName',
+    'jobTitle',
+    'interviewRound',
+    'interviewDate',
+    'startTime',
+    'endTime',
+    'timeZone',
+    'durationMinutes',
+    'interviewMode',
+    'interviewerName',
+    'companyName',
+    'emailHeading',
+    'emailIntro',
+  ],
+  'interview-panel': [
+    'candidateName',
+    'jobTitle',
+    'interviewRound',
+    'interviewDate',
+    'startTime',
+    'endTime',
+    'timeZone',
+    'durationMinutes',
+    'interviewMode',
+    'interviewerName',
+    'companyName',
+    'emailHeading',
+    'emailIntro',
+  ],
   'interview-scheduled': [
     'candidateName',
     'jobTitle',
@@ -106,6 +137,8 @@ const PROTECTED_TEMPLATE_KEYS = new Set([
   'welcome',
   'password-reset',
   'leave-approval',
+  'interview-candidate',
+  'interview-panel',
   'interview-scheduled',
   'interview-rescheduled',
   'interview-cancelled',
@@ -1292,7 +1325,7 @@ export class EmailService implements OnModuleInit {
             to: recipients,
             subject: options.subject,
             template: options.template || null,
-            context: options.context || {},
+            context: this.sanitizeTraceContext(options.context || {}) as Prisma.InputJsonValue,
             text: options.text || null,
             event: options.trace.event,
             entityType: options.trace.entityType,
@@ -1306,6 +1339,41 @@ export class EmailService implements OnModuleInit {
     } catch (error: unknown) {
       this.logger.warn(`Email delivery trace was not stored: ${this.getErrorMessage(error)}`);
     }
+  }
+
+  private sanitizeTraceContext(value: unknown, key = ''): Prisma.JsonValue {
+    const normalizedKey = key.toLowerCase();
+    if (
+      normalizedKey.includes('token') ||
+      normalizedKey.includes('secret') ||
+      normalizedKey.includes('code_verifier')
+    ) {
+      return '[REDACTED]';
+    }
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (value instanceof Date) {
+      return value.toISOString();
+    }
+    if (Array.isArray(value)) {
+      return value.map(entry => this.sanitizeTraceContext(entry));
+    }
+    if (typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([entryKey, entryValue]) => [
+          entryKey,
+          this.sanitizeTraceContext(entryValue, entryKey),
+        ])
+      ) as Prisma.JsonObject;
+    }
+    if (typeof value === 'string') {
+      return redactFeedToken(value);
+    }
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      return value;
+    }
+    return String(value);
   }
 
   private hasTemplateValue(value: unknown): boolean {

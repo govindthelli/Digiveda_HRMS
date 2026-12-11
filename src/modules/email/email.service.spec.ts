@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import * as handlebars from 'handlebars';
 import * as nodemailer from 'nodemailer';
 import { EmailService } from './email.service';
@@ -218,6 +219,31 @@ describe('EmailService', () => {
     expect(stored.payload.attachments).toBeUndefined();
     expect(stored.payload.delivery).toBe('direct');
     expect(stored.payload.requiresOfferPdf).toBe(false);
+  });
+
+  it('redacts candidate action tokens from stored delivery trace context', async () => {
+    (service as any).transporter = transporter;
+
+    await service.sendEmail({
+      to: 'ada@example.com',
+      subject: 'Interview invitation',
+      text: 'Choose a time',
+      context: {
+        selfScheduleUrl: 'https://hrms.example.com/interviews/self-schedule?token=secret-token',
+        nested: { refreshToken: 'refresh-secret' },
+      },
+      trace: {
+        event: 'interview-scheduled:candidate',
+        entityType: 'interview',
+        entityId: 'iv-1',
+      },
+    });
+
+    const context = prisma.emailOutboxJob.create.mock.calls[0][0].data.payload.context;
+    expect(context.selfScheduleUrl).toContain('token=[REDACTED]');
+    expect(context.nested.refreshToken).toBe('[REDACTED]');
+    expect(JSON.stringify(context)).not.toContain('secret-token');
+    expect(JSON.stringify(context)).not.toContain('refresh-secret');
   });
 
   it('records a failed send instead of treating it as sent', async () => {
@@ -720,6 +746,46 @@ describe('EmailService', () => {
     expect(html).toBe('<p>Ada</p>');
   });
 
+  it('keeps the active legacy interview override from replacing the professional template key', async () => {
+    (service as any).templates.set(
+      'interview-candidate',
+      handlebars.compile('<p>{{emailHeading}} {{meetingLink}} {{calendarEventUrl}}</p>')
+    );
+    prisma.emailContentTemplate.findUnique.mockImplementation(
+      async ({ where }: { where: { templateKey: string } }) =>
+        where.templateKey === 'interview-scheduled'
+          ? {
+              isActive: true,
+              subject: 'Legacy interview',
+              htmlContent: '<p>legacy override</p>',
+              variables: ['candidateName'],
+            }
+          : null
+    );
+
+    const html = await service.renderTemplate('interview-candidate', {
+      candidateName: 'Ada',
+      jobTitle: 'Engineer',
+      interviewRound: 'Technical',
+      interviewDate: 'Friday, December 18, 2026',
+      startTime: '10:00 AM',
+      endTime: '10:45 AM',
+      timeZone: 'Asia/Kolkata',
+      durationMinutes: 45,
+      interviewMode: 'Online – Google Meet',
+      interviewerName: 'Grace',
+      companyName: 'Acme',
+      emailHeading: 'Interview confirmed',
+      emailIntro: 'Confirmed details',
+      meetingLink: 'https://meet.google.com/test',
+      calendarEventUrl: 'https://calendar.google.com/event',
+    });
+
+    expect(html).toContain('Interview confirmed');
+    expect(html).toContain('https://meet.google.com/test');
+    expect(html).not.toContain('legacy override');
+  });
+
   it('uses the application file when the catalog row is inactive', async () => {
     (service as any).templates.set(
       'application-received',
@@ -736,7 +802,6 @@ describe('EmailService', () => {
   });
 
   it('renders birthday and system notification files while their catalog rows are inactive', async () => {
-    const path = require('path');
     const realFs = jest.requireActual('fs') as typeof fs;
     const fsMock = fs as unknown as { existsSync: jest.Mock; readdirSync: jest.Mock; readFileSync: jest.Mock };
     fsMock.existsSync.mockReturnValue(true);
