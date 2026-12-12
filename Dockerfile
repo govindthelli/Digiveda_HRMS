@@ -29,9 +29,9 @@ COPY . .
 RUN pnpm build
 RUN ./node_modules/.bin/tsc prisma/*.ts --outDir dist/prisma --module commonjs --target ES2021 --esModuleInterop --skipLibCheck
 
-# Prune devDependencies while keeping prisma CLI available for migrate deploy
+# Prune devDependencies while keeping prisma CLI 5.22.0 available for migrate deploy
 RUN pnpm prune --prod && \
-    ([ -x ./node_modules/.bin/prisma ] || pnpm add --no-save prisma@5.22.0)
+    ([ -x ./node_modules/.bin/prisma ] || pnpm add prisma@5.22.0)
 
 # ---- Stage 2: Production Runtime ----
 FROM node:20-alpine AS runner
