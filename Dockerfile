@@ -25,7 +25,7 @@ RUN pnpm exec prisma generate
 COPY . .
 
 # Cap Node heap to prevent SIGKILL (OOM) during TypeScript compilation on smaller EC2 instances
-ENV NODE_OPTIONS="--max-old-space-size=1536"
+ENV NODE_OPTIONS="--max-old-space-size=2048"
 
 # Build NestJS application
 RUN pnpm build
