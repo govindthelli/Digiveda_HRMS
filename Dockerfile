@@ -5,6 +5,9 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
+# Cap Node heap early so both prisma generate and NestJS/TS builds have 2048MB available
+ENV NODE_OPTIONS="--max-old-space-size=2048"
+
 # Enable pnpm via corepack
 RUN corepack enable && corepack prepare pnpm@latest --activate
 
@@ -15,17 +18,15 @@ RUN apk add --no-cache openssl libc6-compat
 COPY package.json pnpm-lock.yaml* ./
 COPY prisma ./prisma/
 
-# Install all dependencies (including devDependencies for Nest/TS build & Prisma CLI)
-RUN pnpm install --frozen-lockfile || pnpm install
+# Install dependencies (with modest concurrency to stay friendly on low-RAM instances)
+RUN pnpm install --frozen-lockfile --child-concurrency=2 --network-concurrency=4 \
+    || pnpm install --no-frozen-lockfile --child-concurrency=2 --network-concurrency=4
 
-# Generate Prisma Client (5.22.0)
-RUN pnpm exec prisma generate
+# Generate Prisma Client (5.22.0) with 2048MB heap active
+RUN ./node_modules/.bin/prisma generate
 
 # Copy application source
 COPY . .
-
-# Cap Node heap to prevent SIGKILL (OOM) during TypeScript compilation on smaller EC2 instances
-ENV NODE_OPTIONS="--max-old-space-size=2048"
 
 # Build NestJS application
 RUN pnpm build
@@ -33,8 +34,8 @@ RUN pnpm build
 # Compile Prisma seed scripts (seed.ts, seed-org-hierarchy.ts) into dist/prisma/
 RUN pnpm exec tsc prisma/*.ts --outDir dist/prisma --module commonjs --target ES2021 --esModuleInterop --skipLibCheck || true
 
-# Prune devDependencies for a smaller runtime node_modules (keeps prisma CLI & @prisma/client)
-RUN pnpm prune --prod
+# Prune devDependencies while keeping prisma CLI available if needed
+RUN pnpm prune --prod && pnpm add --no-save prisma@5.22.0
 
 # ---- Stage 2: Production Runtime ----
 FROM node:20-alpine AS runner
@@ -46,7 +47,7 @@ ENV NODE_ENV=production
 # Runtime dependencies required by Prisma engines on Alpine
 RUN apk add --no-cache openssl libc6-compat dumb-init
 
-# Copy built artifacts, Prisma schema/migrations, and pruned node_modules
+# Copy built artifacts, Prisma schema/migrations, and runtime node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
