@@ -36,7 +36,6 @@ import {
   getRequiredEnv,
   getRequiredIntegerEnv,
   getRequiredNumberEnv,
-  cookieSecure,
 } from './config/env.util';
 import { createSwaggerConfig, swaggerSetupOptions } from './config/swagger.config';
 
@@ -337,16 +336,15 @@ export async function bootstrap() {
   // Cookie parser middleware (required for CSRF)
   app.use(cookieParser(cookieSecret));
 
-  // CSRF protection middleware (all non-development environments)
-  if (!isDevelopment) {
-    app.use(
-      createCsrfProtectionMiddleware({
-        cookieSecret,
-        isProduction: cookieSecure(),
-      })
-    );
-    logger.log('CSRF protection enabled');
-  }
+  // Always issue the CSRF cookie and token. Outside development, a missing or
+  // wrong x-csrf-token on a state-changing request is still rejected.
+  app.use(
+    createCsrfProtectionMiddleware({
+      cookieSecret,
+      enforce: !isDevelopment,
+    })
+  );
+  logger.log(isDevelopment ? 'CSRF token issuance enabled' : 'CSRF protection enabled');
 
   // Global prefix
   const prefix = getRequiredEnv('API_PREFIX');

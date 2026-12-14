@@ -139,6 +139,25 @@ describe('csrf-protection', () => {
     expect(secondNext).toHaveBeenCalledTimes(1);
   });
 
+  it('sets a Secure CSRF cookie only when the request is HTTPS and no override is passed', () => {
+    const middleware = createCsrfProtectionMiddleware({ cookieSecret });
+    const httpResponse = createResponse();
+    middleware(createRequest(), httpResponse, jest.fn());
+    expect(httpResponse.cookie).toHaveBeenCalledWith(
+      'csrfSecret',
+      expect.any(String),
+      expect.objectContaining({ secure: false })
+    );
+
+    const httpsResponse = createResponse();
+    middleware(createRequest({ secure: true } as Partial<Request>), httpsResponse, jest.fn());
+    expect(httpsResponse.cookie).toHaveBeenCalledWith(
+      'csrfSecret',
+      expect.any(String),
+      expect.objectContaining({ secure: true })
+    );
+  });
+
   it('rejects state-changing requests with invalid csrf tokens', () => {
     const middleware = createCsrfProtectionMiddleware({ cookieSecret, isProduction: true });
     const request = createRequest({

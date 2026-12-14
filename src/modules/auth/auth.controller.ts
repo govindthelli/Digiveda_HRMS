@@ -158,7 +158,7 @@ export class AuthController {
 
     const baseCookieOptions = {
       httpOnly: true,
-      secure: cookieSecure(),
+      secure: cookieSecure(request),
       sameSite: 'strict' as const,
       path: '/',
     };
@@ -303,7 +303,7 @@ export class AuthController {
 
     const baseCookieOptions = {
       httpOnly: true,
-      secure: cookieSecure(),
+      secure: cookieSecure(request),
       sameSite: 'strict' as const,
       path: '/',
     };

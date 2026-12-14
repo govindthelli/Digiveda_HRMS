@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { cookieSecure } from '../../config/env.util';
 
 export type CsrfAwareRequest = Request & {
   csrfToken?: () => string;
@@ -117,9 +118,13 @@ export function shouldBypassCsrf(request: Request) {
 
 export function createCsrfProtectionMiddleware(options: {
   cookieSecret: string;
-  isProduction: boolean;
+  /** Forces the cookie Secure flag. When omitted, Secure follows the request protocol. */
+  isProduction?: boolean;
+  /** When false, the secret and token are still issued, but mismatched requests are not rejected. */
+  enforce?: boolean;
 }) {
-  const { cookieSecret, isProduction } = options;
+  const { cookieSecret } = options;
+  const enforce = options.enforce !== false;
 
   return (request: Request, response: Response, next: NextFunction) => {
     const shouldProtectRequest =
@@ -128,12 +133,16 @@ export function createCsrfProtectionMiddleware(options: {
       return next();
     }
 
-    const csrfSecret = getOrIssueCsrfSecret(request, response, isProduction);
+    const csrfSecret = getOrIssueCsrfSecret(
+      request,
+      response,
+      options.isProduction ?? cookieSecure(request)
+    );
     const csrfAwareRequest = request as CsrfAwareRequest;
     csrfAwareRequest.csrfToken = () =>
       buildCsrfToken(csrfSecret, getSessionBinding(request), cookieSecret);
 
-    if (!isStateChangingMethod(request.method)) {
+    if (!enforce || !isStateChangingMethod(request.method)) {
       return next();
     }
 

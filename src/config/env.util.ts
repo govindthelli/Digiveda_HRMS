@@ -76,24 +76,38 @@ export const assertStrongSecret = (value: string, name: string): void => {
   }
 };
 
+type CookieRequest = {
+  secure?: boolean;
+  headers?: { [key: string]: string | string[] | undefined };
+};
+
 /**
- * Secure flag for auth and CSRF cookies. Unset follows NODE_ENV: true in
- * production, false otherwise. COOKIE_SECURE=false is only for a temporary
- * plain-HTTP test and must be removed once HTTPS is ready.
+ * Secure flag for auth and CSRF cookies.
+ * COOKIE_SECURE=true or false forces it. When unset, the cookie is Secure only
+ * on an HTTPS request, so local HTTP and production HTTPS both keep the session.
  */
-export const cookieSecure = (): boolean => {
+export const cookieSecure = (request?: CookieRequest): boolean => {
   const raw = getOptionalEnv('COOKIE_SECURE');
-  if (raw === undefined) {
-    return process.env.NODE_ENV === 'production';
+  if (raw !== undefined) {
+    const normalized = raw.toLowerCase();
+    if (normalized === 'true') {
+      return true;
+    }
+    if (normalized === 'false') {
+      return false;
+    }
+    throw new Error('FATAL: Environment variable "COOKIE_SECURE" must be either "true" or "false"');
   }
-  const normalized = raw.toLowerCase();
-  if (normalized === 'true') {
-    return true;
-  }
-  if (normalized === 'false') {
+
+  if (!request) {
     return false;
   }
-  throw new Error('FATAL: Environment variable "COOKIE_SECURE" must be either "true" or "false"');
+  if (request.secure) {
+    return true;
+  }
+  const forwarded = request.headers?.['x-forwarded-proto'];
+  const proto = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
+  return proto?.toLowerCase() === 'https';
 };
 
 export const getOptionalEnv = (name: string): string | undefined => {

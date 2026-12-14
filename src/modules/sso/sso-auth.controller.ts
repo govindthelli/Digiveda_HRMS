@@ -73,7 +73,7 @@ export class SsoAuthController {
     };
     return this.ssoService.completeOauthCallback(dto).then(result => {
       if (result.redirectAfterLogin) {
-        this.setAuthCookies(response, result.tokens, result.tokens.companyId ?? undefined);
+        this.setAuthCookies(response, result.tokens, result.tokens.companyId ?? undefined, request);
         response.redirect(result.redirectAfterLogin);
         return undefined;
       }
@@ -107,7 +107,7 @@ export class SsoAuthController {
       })
       .then(result => {
         if (result.redirectAfterLogin) {
-          this.setAuthCookies(response, result.tokens, result.tokens.companyId ?? undefined);
+          this.setAuthCookies(response, result.tokens, result.tokens.companyId ?? undefined, request);
           response.redirect(result.redirectAfterLogin);
           return undefined;
         }
@@ -132,7 +132,7 @@ export class SsoAuthController {
         userAgent: this.extractUserAgent(request),
       })
       .then(result => {
-        this.setAuthCookies(response, result.tokens, result.tokens.companyId ?? undefined);
+        this.setAuthCookies(response, result.tokens, result.tokens.companyId ?? undefined, request);
         return response.json(result);
       });
   }
@@ -155,11 +155,12 @@ export class SsoAuthController {
       accessTokenTtlSeconds: number;
       refreshTokenTtlSeconds: number;
     },
-    activeCompanyId?: string
+    activeCompanyId?: string,
+    request?: Request
   ) {
     const baseCookieOptions = {
       httpOnly: true,
-      secure: cookieSecure(),
+      secure: cookieSecure(request),
       sameSite: 'strict' as const,
       path: '/',
     };
