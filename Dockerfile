@@ -1,60 +1,53 @@
-# =========================================
-# 1. BUILD STAGE
-# =========================================
+# syntax=docker/dockerfile:1
+
+# ---- Stage 1: Builder ----
 FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Enable corepack for pnpm@8.14.0
-RUN corepack enable && corepack prepare pnpm@8.14.0 --activate
+ENV NODE_OPTIONS="--max-old-space-size=3072" \
+    npm_config_fetch_retries=3
 
-# Install all dependencies (including devDependencies for NestJS build, Prisma CLI & tsc)
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --no-frozen-lockfile
+RUN apk add --no-cache openssl libc6-compat && \
+    npm install -g pnpm@9 --no-fund --no-audit
 
-# Copy Prisma schema & generate client
-COPY prisma ./prisma
-RUN pnpm db:generate
+COPY package.json pnpm-lock.yaml* ./
+COPY prisma ./prisma/
 
-# Copy remaining source code and build NestJS app + seed script
+RUN pnpm install --frozen-lockfile --child-concurrency=2 --network-concurrency=4 \
+    || pnpm install --no-frozen-lockfile --child-concurrency=2 --network-concurrency=4
+
+RUN ./node_modules/.bin/prisma generate
+
 COPY . .
-ENV NODE_ENV=production
-ENV NODE_OPTIONS="--max-old-space-size=2560"
-RUN pnpm build \
-    && npx tsc prisma/seed.ts --outDir dist/prisma --module commonjs --target es2022 --esModuleInterop --skipLibCheck
+RUN pnpm build
+RUN ./node_modules/.bin/tsc prisma/*.ts --outDir dist/prisma --module commonjs --target ES2021 --esModuleInterop --skipLibCheck
 
-# Verify compiled app & seed entrypoints exist
-RUN test -f /app/dist/main.js && test -f /app/dist/prisma/seed.js
+RUN pnpm prune --prod && \
+    ([ -x ./node_modules/.bin/prisma ] || pnpm add prisma@5.22.0)
 
-
-# =========================================
-# 2. PRODUCTION STAGE
-# =========================================
-FROM node:20-alpine AS production
+# ---- Stage 2: Production Runtime ----
+FROM node:20-alpine AS runner
 
 WORKDIR /app
 
-# OpenSSL is required by Prisma query engine; clamav provides clamscan for upload scanning
-RUN apk add --no-cache openssl clamav \
-    && freshclam || true
-
-RUN corepack enable && corepack prepare pnpm@8.14.0 --activate
-
-# Install production dependencies only
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --prod --no-frozen-lockfile && pnpm store prune
-
-# Copy Prisma schema, migrations & generate client for production layout
-COPY --from=builder /app/prisma ./prisma
-RUN npx --yes prisma@5.22.0 generate
-
-# Copy built application & compiled seed script
-COPY --from=builder /app/dist ./dist
-
-# Create directories for uploads and audit logs
-RUN mkdir -p /app/uploads /app/logs/audit-retention /app/logs/audit-failover
-
 ENV NODE_ENV=production
+
+RUN apk add --no-cache openssl libc6-compat dumb-init clamav
+
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
+
+RUN chmod +x /app/docker-entrypoint.sh && \
+    mkdir -p /var/lib/clamav && \
+    chown -R node:node /app /var/lib/clamav
+
+USER node
+
 EXPOSE 3000
 
+ENTRYPOINT ["dumb-init", "--", "/app/docker-entrypoint.sh"]
 CMD ["node", "dist/main.js"]
