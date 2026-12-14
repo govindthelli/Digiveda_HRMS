@@ -36,6 +36,7 @@ import {
   getRequiredEnv,
   getRequiredIntegerEnv,
   getRequiredNumberEnv,
+  cookieSecure,
 } from './config/env.util';
 import { createSwaggerConfig, swaggerSetupOptions } from './config/swagger.config';
 
@@ -187,6 +188,41 @@ export async function bootstrap() {
     logger: winstonLogger,
   });
   app.enableShutdownHooks();
+
+  // CORS must be the first middleware. CSRF and the other early middleware
+  // reject requests with response.status().json() before later middleware runs.
+  // If CORS is registered after them, the browser sees a 403 with no
+  // Access-Control-Allow-Origin header and reports a CORS failure instead.
+  const corsOrigins = getRequiredEnv('CORS_ORIGINS')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean);
+  if (corsOrigins.length === 0) {
+    throw new Error('FATAL: CORS_ORIGINS must list at least one valid http(s) origin');
+  }
+  for (const origin of corsOrigins) {
+    // Credentialed CORS forbids the `*` wildcard per the Fetch spec, and a stray non-URL entry
+    // would be silently passed to the cors package. Reject both at boot.
+    if (origin === '*') {
+      throw new Error(
+        'FATAL: CORS_ORIGINS must not contain "*" because credentialed CORS forbids the wildcard origin'
+      );
+    }
+    let parsedOrigin: URL;
+    try {
+      parsedOrigin = new URL(origin);
+    } catch {
+      throw new Error(`FATAL: CORS_ORIGINS contains an invalid origin: "${origin}"`);
+    }
+    if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
+      throw new Error(`FATAL: CORS_ORIGINS entries must be http(s) origins: "${origin}"`);
+    }
+  }
+  app.enableCors({
+    origin: corsOrigins,
+    credentials: true,
+  });
+
   app.useBodyParser('json', { limit: '1mb' });
   app.useBodyParser('urlencoded', { limit: '1mb', extended: true });
 
@@ -306,7 +342,7 @@ export async function bootstrap() {
     app.use(
       createCsrfProtectionMiddleware({
         cookieSecret,
-        isProduction,
+        isProduction: cookieSecure(),
       })
     );
     logger.log('CSRF protection enabled');
@@ -330,39 +366,6 @@ export async function bootstrap() {
       next();
     });
   }
-
-  // CORS configuration. getRequiredEnv only guarantees a non-empty raw string, so a value like
-  // `,` would pass the required check but filter to an empty list, silently disabling all
-  // credentialed cross-origin traffic with no boot error. Validate the parsed result instead.
-  const corsOrigins = getRequiredEnv('CORS_ORIGINS')
-    .split(',')
-    .map(origin => origin.trim())
-    .filter(Boolean);
-  if (corsOrigins.length === 0) {
-    throw new Error('FATAL: CORS_ORIGINS must list at least one valid http(s) origin');
-  }
-  for (const origin of corsOrigins) {
-    // Credentialed CORS forbids the `*` wildcard per the Fetch spec, and a stray non-URL entry
-    // would be silently passed to the cors package. Reject both at boot.
-    if (origin === '*') {
-      throw new Error(
-        'FATAL: CORS_ORIGINS must not contain "*" because credentialed CORS forbids the wildcard origin'
-      );
-    }
-    let parsedOrigin: URL;
-    try {
-      parsedOrigin = new URL(origin);
-    } catch {
-      throw new Error(`FATAL: CORS_ORIGINS contains an invalid origin: "${origin}"`);
-    }
-    if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
-      throw new Error(`FATAL: CORS_ORIGINS entries must be http(s) origins: "${origin}"`);
-    }
-  }
-  app.enableCors({
-    origin: corsOrigins,
-    credentials: true,
-  });
 
   // Global validation pipe
   app.useGlobalPipes(

@@ -96,7 +96,7 @@ export class StatutoryRatesService implements OnModuleInit {
   /**
    * Compute monthly TDS for a given annual income using DB-driven slabs.
    */
-  async calculateMonthlyTDS(
+  async calculateAnnualTDS(
     annualIncome: number,
     companyId?: string,
     referenceDate?: Date
@@ -129,7 +129,16 @@ export class StatutoryRatesService implements OnModuleInit {
     // Apply cess
     tax = tax * (1 + taxConfig.cessRate);
 
-    return Math.round(tax / 12);
+    return tax;
+  }
+
+  async calculateMonthlyTDS(
+    annualIncome: number,
+    companyId?: string,
+    referenceDate?: Date
+  ): Promise<number> {
+    const annualTax = await this.calculateAnnualTDS(annualIncome, companyId, referenceDate);
+    return Math.round(annualTax / 12);
   }
 
   /**

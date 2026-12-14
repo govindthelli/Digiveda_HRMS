@@ -18,6 +18,14 @@ import {
 import { STATUTORY_GRATUITY_CAP } from '../../common/utils/statutory-benefits.constants';
 import { StatutoryRatesService } from './statutory-rates.service';
 import {
+  calendarDateFallsInPeriod,
+  calendarDateKey,
+  employmentWindow,
+  payrollTaxInstallment,
+  projectAnnualEarnings,
+  remainingFullSalaryMonths,
+} from './payroll-salary-period';
+import {
   CreatePayrollRunDto,
   ProcessPayrollDto,
   InitiateFullAndFinalDto,
@@ -360,6 +368,30 @@ export abstract class PayrollFullAndFinalService extends PayrollStatutoryService
         throw new ConflictException('Full & Final already initiated for this employee');
       }
 
+      const company = await tx.company.findUnique({
+        where: { id: employee.companyId },
+        select: { timezone: true },
+      });
+      const timeZone = company?.timezone || 'Asia/Kolkata';
+      this.assertFnfLastWorkingDateMatchesEmployee(
+        employee.lastWorkingDate,
+        dto.lastWorkingDate,
+        timeZone
+      );
+      const payrollWarnings = await this.exitMonthPayrollWarnings(
+        tx as unknown as {
+          payrollRun: {
+            findMany: (args: {
+              where: { companyId: string; status: { not: string } };
+              select: Record<string, boolean>;
+            }) => Promise<unknown[]>;
+          };
+        },
+        employee.companyId,
+        employee.lastWorkingDate as Date,
+        timeZone
+      );
+
       // Calculate leave encashment
       const currentSalary = employee.salaries[0];
       let leaveEncashmentAmount = 0;
@@ -397,10 +429,18 @@ export abstract class PayrollFullAndFinalService extends PayrollStatutoryService
         .reduce((sum, claim) => sum + Number(claim.approvedAmount ?? claim.amount), 0);
 
       const lastWorkingDate = new Date(dto.lastWorkingDate);
-      const servedDaysInMonth = Math.min(30, Math.max(0, lastWorkingDate.getDate()));
-      const salaryDue = currentSalary
-        ? Math.round((Number(currentSalary.monthlyGross) / 30) * servedDaysInMonth * 100) / 100
-        : 0;
+      const salaryQuote = await this.quoteExitMonthSalary({
+        employee,
+        companyId: employee.companyId,
+        lastWorkingDate,
+        timeZone,
+        runs: await tx.payrollRun.findMany({
+          where: { companyId: employee.companyId, status: { not: 'CANCELLED' } },
+        }),
+      });
+      const salaryDue = salaryQuote.gross;
+      const exitStatutoryDeductions = salaryQuote.statutoryDeductions;
+      const exitTax = salaryQuote.tds;
       const proRataBonusPercent = Number(process.env.FNF_PRO_RATA_BONUS_PERCENT ?? 0);
       let bonusDue = 0;
       if (currentSalary && Number.isFinite(proRataBonusPercent) && proRataBonusPercent > 0) {
@@ -441,10 +481,11 @@ export abstract class PayrollFullAndFinalService extends PayrollStatutoryService
       // Calculate totals
       const grossAmount =
         leaveEncashmentAmount + gratuityAmount + salaryDue + bonusDue + reimbursementDue;
-      const totalDeductions = noticeRecoveryAmount + loanRecovery + advanceRecovery;
+      const totalDeductions =
+        noticeRecoveryAmount + loanRecovery + advanceRecovery + exitStatutoryDeductions + exitTax;
       const netPayable = grossAmount - totalDeductions;
 
-      return tx.fullAndFinal.create({
+      const created = await tx.fullAndFinal.create({
         data: {
           employeeId: dto.employeeId,
           lastWorkingDate: new Date(dto.lastWorkingDate),
@@ -460,13 +501,474 @@ export abstract class PayrollFullAndFinalService extends PayrollStatutoryService
           reimbursementDue,
           loanRecovery,
           advanceRecovery,
+          otherDeductions: exitStatutoryDeductions,
+          tdsDeduction: exitTax,
           grossAmount,
           totalDeductions,
           netPayable,
           status: FnFStatus.INITIATED,
         },
       });
+      return { ...created, payrollWarnings };
     });
+  }
+
+  private async quoteExitMonthSalary(input: {
+    employee: {
+      id: string;
+      dateOfJoining?: Date | null;
+      location?: { state?: string | null } | null;
+      salaries?: Array<{
+        monthlyGross: unknown;
+        effectiveFrom?: Date | null;
+        effectiveTo?: Date | null;
+        approvalStatus?: string | null;
+        isCurrent?: boolean | null;
+        components?: unknown[];
+      }>;
+    };
+    companyId: string;
+    lastWorkingDate: Date;
+    timeZone: string;
+    runs: Array<{
+      id: string;
+      status: string;
+      cycleType?: string | null;
+      lockedAt?: Date | null;
+      inputsFrozenAt?: Date | null;
+      payPeriodStart: Date;
+      payPeriodEnd: Date;
+    }>;
+  }) {
+    const none = { gross: 0, statutoryDeductions: 0, tds: 0 };
+    const covering = input.runs.filter(
+      run =>
+        (run.cycleType ?? 'MONTHLY') === 'MONTHLY' &&
+        calendarDateFallsInPeriod(
+          input.lastWorkingDate,
+          run.payPeriodStart,
+          run.payPeriodEnd,
+          input.timeZone
+        )
+    );
+    if (covering.length === 0) {
+      return none;
+    }
+    const stillOpen = covering.some(
+      run =>
+        (run.status === 'DRAFT' || run.status === 'PROCESSING') &&
+        run.lockedAt == null &&
+        run.inputsFrozenAt == null
+    );
+    if (stillOpen) {
+      return none;
+    }
+    const payslip = this.prisma.payslip?.findFirst
+      ? await this.prisma.payslip.findFirst({
+          where: {
+            employeeId: input.employee.id,
+            reversedAt: null,
+            payrollRunId: { in: covering.map(run => run.id) },
+          },
+          select: { id: true },
+        })
+      : null;
+    if (payslip) {
+      return none;
+    }
+
+    const periodStart = covering[0].payPeriodStart;
+    const periodEnd = covering[0].payPeriodEnd;
+    const window = employmentWindow(
+      periodStart,
+      periodEnd,
+      input.employee.dateOfJoining,
+      input.lastWorkingDate,
+      input.timeZone
+    );
+    if (!window) {
+      return none;
+    }
+    const blended = this.blendedApprovedSalary(
+      (input.employee.salaries ?? []) as never,
+      window.start,
+      window.end
+    );
+    if (!blended) {
+      return none;
+    }
+    const gross = this.roundCurrency(
+      Number(blended.monthlyGross) * (window.windowDays / window.periodDays)
+    );
+    let statutoryDeductions = 0;
+    if (this.statutoryRatesService?.getPfRates) {
+      const rates = await this.statutoryRatesService.getPfRates(input.companyId, periodStart);
+      const basic = Math.min(gross * 0.4, Number(rates.wageCeiling));
+      statutoryDeductions += this.roundCurrency(basic * Number(rates.employeeRate));
+    }
+    if (this.statutoryRatesService?.getEsiRates) {
+      const rates = await this.statutoryRatesService.getEsiRates(input.companyId, periodStart);
+      const ceiling = Number(rates.eligibilityCeiling ?? 0);
+      if (ceiling > 0 && gross < ceiling) {
+        statutoryDeductions += this.roundCurrency(gross * Number(rates.employeeRate));
+      }
+    }
+    const professionalTax = await this.exitMonthProfessionalTax(
+      gross,
+      input.employee.location?.state ?? 'DEFAULT'
+    );
+    statutoryDeductions += professionalTax;
+    const tds = await this.exitMonthTaxDeduction({
+      employeeId: input.employee.id,
+      companyId: input.companyId,
+      periodStart,
+      timeZone: input.timeZone,
+      thisMonthEarnings: gross,
+      fullMonthlyGross: Number(blended.monthlyGross),
+    });
+    return { gross, statutoryDeductions: this.roundCurrency(statutoryDeductions), tds };
+  }
+
+  /**
+   * Same professional-tax lookup as a regular run, on the exit-month gross only.
+   * A regular payslip already short-circuits the quote, so this month is not taxed twice.
+   * A missing slab does not invent a deduction.
+   */
+  private async exitMonthProfessionalTax(gross: number, state: string) {
+    if (!this.prisma.professionalTax?.findFirst) {
+      return 0;
+    }
+    const resolved = await this.resolveProfessionalTax(gross, state);
+    return resolved.slabMissing ? 0 : this.roundCurrency(resolved.tax);
+  }
+
+  /**
+   * Same installment as a regular run for an exit in this month:
+   * max(0, (annual tax − tax already deducted) / 1).
+   * Already deducted is previous-employer TDS plus approved and paid payslips this year,
+   * including off-cycle, counted once. Excess already deducted stays 0.
+   */
+  private async exitMonthTaxDeduction(input: {
+    employeeId: string;
+    companyId: string;
+    periodStart: Date;
+    timeZone: string;
+    thisMonthEarnings: number;
+    fullMonthlyGross: number;
+  }) {
+    if (!this.statutoryRatesService?.calculateMonthlyTDS && !this.statutoryRatesService?.calculateAnnualTDS) {
+      return 0;
+    }
+    const periodKey = calendarDateKey(input.periodStart, input.timeZone);
+    const runYear = Number(periodKey.slice(0, 4));
+    const runMonth = Number(periodKey.slice(5, 7));
+    const company = this.prisma.company?.findUnique
+      ? await this.prisma.company.findUnique({
+          where: { id: input.companyId },
+          select: { fiscalYearStart: true },
+        })
+      : null;
+    const fiscalStart = company?.fiscalYearStart;
+    const fiscalYearStartMonth =
+      fiscalStart != null && fiscalStart >= 1 && fiscalStart <= 12 ? fiscalStart : 4;
+    const paid = await this.paidEarningsThisFinancialYear(
+      [input.employeeId],
+      input.companyId,
+      input.periodStart,
+      fiscalYearStartMonth
+    );
+    const paidSoFar = paid.get(input.employeeId) ?? { gross: 0, tds: 0 };
+    const declaration = await this.verifiedTaxDeclaration(input.employeeId, runYear, runMonth);
+    const previousEmployerIncome = Number(declaration?.prevEmployerIncome ?? 0);
+    const previousEmployerTds = Number(declaration?.prevEmployerTDS ?? 0);
+    const annualIncome =
+      projectAnnualEarnings({
+        paidThisYear: paidSoFar.gross,
+        thisMonthEarnings: input.thisMonthEarnings,
+        fullMonthlyGross: input.fullMonthlyGross,
+        remainingFullMonths: remainingFullSalaryMonths({
+          runYear,
+          runMonth,
+          fiscalYearStartMonth,
+          exitYear: runYear,
+          exitMonth: runMonth,
+        }),
+      }) + (Number.isFinite(previousEmployerIncome) ? previousEmployerIncome : 0);
+    const declarationReduction = this.computeTaxDeclarationAnnualExemptions(declaration, annualIncome);
+    const taxableAnnualIncome = Math.max(0, annualIncome - declarationReduction);
+    const annualTax = this.statutoryRatesService.calculateAnnualTDS
+      ? await this.statutoryRatesService.calculateAnnualTDS(
+          taxableAnnualIncome,
+          input.companyId,
+          input.periodStart
+        )
+      : (await this.statutoryRatesService.calculateMonthlyTDS(
+          taxableAnnualIncome,
+          input.companyId,
+          input.periodStart
+        )) * 12;
+    const alreadyDeducted =
+      paidSoFar.tds + (Number.isFinite(previousEmployerTds) ? previousEmployerTds : 0);
+    return payrollTaxInstallment(annualTax, alreadyDeducted, 1);
+  }
+
+  private async verifiedTaxDeclaration(employeeId: string, runYear: number, runMonth: number) {
+    if (!this.prisma.taxDeclaration?.findMany) {
+      return undefined;
+    }
+    const financialYear = this.resolveRunFinancialYear({ year: runYear, month: runMonth });
+    const rows = await this.prisma.taxDeclaration.findMany({
+      where: { employeeId, financialYear, status: 'VERIFIED' },
+    });
+    return Array.isArray(rows) ? rows[0] : undefined;
+  }
+
+  protected async payLeaversAfterCancelledRun(
+    tx: {
+      fullAndFinal: {
+        findMany: (args: unknown) => Promise<
+          Array<{
+            id: string;
+            employeeId: string;
+            status?: string;
+            lastWorkingDate: Date;
+            salaryDue: unknown;
+            otherDeductions?: unknown;
+            tdsDeduction?: unknown;
+            grossAmount: unknown;
+            totalDeductions: unknown;
+            approverComments?: string | null;
+          }>
+        >;
+        update: (args: unknown) => Promise<unknown>;
+      };
+      employee: {
+        findUnique: (args: unknown) => Promise<{
+          id: string;
+          companyId: string;
+          dateOfJoining?: Date | null;
+          salaries?: Array<{ monthlyGross: unknown }>;
+        } | null>;
+      };
+      payrollRun: { findMany: (args: unknown) => Promise<unknown[]> };
+      company?: { findUnique: (args: unknown) => Promise<{ timezone?: string | null } | null> };
+    },
+    run: { id: string; companyId: string; payPeriodStart: Date; payPeriodEnd: Date; cycleType?: string | null }
+  ) {
+    if ((run.cycleType ?? 'MONTHLY') !== 'MONTHLY' || !tx.fullAndFinal?.findMany) {
+      return;
+    }
+    const company = tx.company?.findUnique
+      ? await tx.company.findUnique({
+          where: { id: run.companyId },
+          select: { timezone: true },
+        })
+      : null;
+    const timeZone = company?.timezone || 'Asia/Kolkata';
+    const settlements = await tx.fullAndFinal.findMany({
+      where: { salaryDue: 0 },
+    });
+    const openRuns = (await tx.payrollRun.findMany({
+      where: { companyId: run.companyId, status: { not: 'CANCELLED' } },
+    })) as Array<{
+      id: string;
+      status: string;
+      cycleType?: string | null;
+      lockedAt?: Date | null;
+      inputsFrozenAt?: Date | null;
+      payPeriodStart: Date;
+      payPeriodEnd: Date;
+    }>;
+    for (const settlement of settlements) {
+      if (
+        !settlement.lastWorkingDate ||
+        !calendarDateFallsInPeriod(
+          settlement.lastWorkingDate,
+          run.payPeriodStart,
+          run.payPeriodEnd,
+          timeZone
+        )
+      ) {
+        continue;
+      }
+      const employee = await tx.employee.findUnique({
+        where: { id: settlement.employeeId },
+        include: { salaries: { where: { isCurrent: true } } },
+      });
+      if (!employee) {
+        continue;
+      }
+      const quote = await this.quoteExitMonthSalary({
+        employee: { ...employee, id: settlement.employeeId },
+        companyId: run.companyId,
+        lastWorkingDate: settlement.lastWorkingDate,
+        timeZone,
+        runs: [
+          ...openRuns,
+          {
+            id: run.id,
+            status: 'PAID',
+            cycleType: 'MONTHLY',
+            lockedAt: null,
+            inputsFrozenAt: null,
+            payPeriodStart: run.payPeriodStart,
+            payPeriodEnd: run.payPeriodEnd,
+          },
+        ],
+      });
+      if (quote.gross <= 0) {
+        continue;
+      }
+      const locked = this.exitSalaryLockedStatus(settlement.status);
+      if (locked) {
+        await tx.fullAndFinal.update({
+          where: { id: settlement.id },
+          data: {
+            approverComments: this.flagUnpaidExitSalary(
+              settlement.approverComments,
+              settlement.status ?? locked,
+              run.payPeriodStart,
+              timeZone
+            ),
+          },
+        });
+        continue;
+      }
+      const grossAmount = Number(settlement.grossAmount) + quote.gross;
+      const otherDeductions = this.roundCurrency(
+        Number(settlement.otherDeductions ?? 0) + quote.statutoryDeductions
+      );
+      const tdsDeduction = this.roundCurrency(Number(settlement.tdsDeduction ?? 0) + quote.tds);
+      const totalDeductions =
+        Number(settlement.totalDeductions) + quote.statutoryDeductions + quote.tds;
+      await tx.fullAndFinal.update({
+        where: { id: settlement.id },
+        data: {
+          salaryDue: quote.gross,
+          otherDeductions,
+          tdsDeduction,
+          grossAmount,
+          totalDeductions,
+          netPayable: grossAmount - totalDeductions,
+        },
+      });
+    }
+  }
+
+  /** Paid settlements are never rewritten. Approved but unpaid amounts stay as approved. */
+  private exitSalaryLockedStatus(status: string | undefined) {
+    if (
+      status === FnFStatus.PAID ||
+      status === FnFStatus.COMPLETED ||
+      status === FnFStatus.APPROVED ||
+      status === FnFStatus.PENDING_APPROVAL
+    ) {
+      return status;
+    }
+    return null;
+  }
+
+  private flagUnpaidExitSalary(
+    existing: string | null | undefined,
+    status: string,
+    periodStart: Date,
+    timeZone: string
+  ) {
+    const month = calendarDateKey(periodStart, timeZone).slice(0, 7);
+    const paid = status === FnFStatus.PAID || status === FnFStatus.COMPLETED;
+    const message = paid
+      ? `Exit-month salary for ${month} is unpaid. The draft payroll run was cancelled after this full and final was paid. Amounts were not changed. HR needs to follow up on the unpaid salary.`
+      : `Exit-month salary for ${month} is unpaid. The draft payroll run was cancelled after this full and final was approved and before it was paid. Amounts were not changed. HR must reprocess the settlement before payment.`;
+    if (existing && existing.includes(message)) {
+      return existing;
+    }
+    return existing ? `${existing}\n${message}` : message;
+  }
+
+  private assertFnfLastWorkingDateMatchesEmployee(
+    employeeLastWorkingDate: Date | null | undefined,
+    settlementDate: string,
+    timeZone: string
+  ) {
+    if (!employeeLastWorkingDate) {
+      throw new BadRequestException(
+        'Employee last working date is missing. Set Employee.lastWorkingDate before creating full and final settlement. The settlement date is not copied onto the employee.'
+      );
+    }
+    const employeeKey = calendarDateKey(new Date(employeeLastWorkingDate), timeZone);
+    const settlementKey = calendarDateKey(new Date(settlementDate), timeZone);
+    if (employeeKey !== settlementKey) {
+      throw new BadRequestException(
+        `Full and final last working date ${settlementKey} does not match Employee.lastWorkingDate ${employeeKey}. Update the employee record first. Neither date is changed by this settlement.`
+      );
+    }
+  }
+
+  private async exitMonthPayrollWarnings(
+    tx: {
+      payrollRun: {
+        findMany: (args: {
+          where: { companyId: string; status: { not: string } };
+          select: Record<string, boolean>;
+        }) => Promise<unknown[]>;
+      };
+    },
+    companyId: string,
+    lastWorkingDate: Date,
+    timeZone: string
+  ) {
+    const exitKey = calendarDateKey(lastWorkingDate, timeZone);
+    const runs = (await tx.payrollRun.findMany({
+      where: { companyId, status: { not: 'CANCELLED' } },
+      select: {
+        id: true,
+        status: true,
+        lockedAt: true,
+        inputsFrozenAt: true,
+        payPeriodStart: true,
+        payPeriodEnd: true,
+      },
+    })) as Array<{
+      id: string;
+      status: string;
+      lockedAt: Date | null;
+      inputsFrozenAt: Date | null;
+      payPeriodStart: Date;
+      payPeriodEnd: Date;
+    }>;
+    const covering = runs.filter(run =>
+      calendarDateFallsInPeriod(
+        lastWorkingDate,
+        run.payPeriodStart,
+        run.payPeriodEnd,
+        timeZone
+      )
+    );
+    const warnings: string[] = [];
+    const closed = covering.filter(
+      run =>
+        run.status === 'APPROVED' ||
+        run.status === 'PAID' ||
+        run.lockedAt != null ||
+        run.inputsFrozenAt != null
+    );
+    if (closed.length > 0) {
+      warnings.push(
+        `Exit month ${exitKey} already has a payroll run that is approved, paid, or locked. That run was not changed, so this settlement does not pay salary for it.`
+      );
+    }
+    const editable = covering.some(
+      run =>
+        (run.status === 'DRAFT' || run.status === 'PROCESSING') &&
+        run.lockedAt == null &&
+        run.inputsFrozenAt == null
+    );
+    if (!editable) {
+      warnings.push(
+        `No draft payroll run remains for exit month ${exitKey}. Create a draft run for that month so the employee is paid, or salary for the exit month stays unpaid.`
+      );
+    }
+    return warnings;
   }
 
   async findFullAndFinalByEmployee(employeeId: string) {

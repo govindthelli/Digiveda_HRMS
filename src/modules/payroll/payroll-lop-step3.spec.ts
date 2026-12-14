@@ -178,6 +178,61 @@ describe('Payroll LOP Step 3', () => {
     expect(result.entries[0].lopDays).toBe(0);
     expect(result.entries[0].presentDays).toBeGreaterThanOrEqual(1);
   });
+
+  it('pays a 16 December joiner 15,483.87 and does not pay salary already settled by full and final', async () => {
+    const { svc, prisma } = buildService();
+    (svc as any).blendedApprovedSalary = PayrollSharedService.prototype.blendedApprovedSalary;
+    (svc as any).listEmployeesForPayroll = jest.fn().mockResolvedValue([
+      {
+        ...baseEmployee(),
+        dateOfJoining: new Date('2026-12-16T00:00:00.000Z'),
+        salaries: [
+          {
+            monthlyGross: 30000,
+            approvalStatus: 'APPROVED',
+            effectiveFrom: new Date('2020-01-01T00:00:00.000Z'),
+            effectiveTo: null,
+            isCurrent: true,
+            components: [],
+          },
+        ],
+      },
+      {
+        ...baseEmployee(),
+        id: 'emp-settled',
+        employeeCode: 'EMP-0002',
+        lastWorkingDate: new Date('2026-12-20T00:00:00.000Z'),
+      },
+    ]);
+    prisma.fullAndFinal = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          employeeId: 'emp-settled',
+          salaryDue: 15000,
+          lastWorkingDate: new Date('2026-12-20T00:00:00.000Z'),
+        },
+      ]),
+    };
+    prisma.company.findUnique.mockResolvedValue({ timezone: 'Asia/Kolkata', fiscalYearStart: 4 });
+    const result = await svc.runCompute(
+      {
+        ...baseRun(),
+        month: 12,
+        payPeriodStart: new Date('2026-12-01T00:00:00.000Z'),
+        payPeriodEnd: new Date('2026-12-31T00:00:00.000Z'),
+      },
+      { includeAttendance: false, includeLeaveData: false } as any
+    );
+    const joiner = result.entries.find(entry => entry.employeeId === 'emp-1');
+    const settled = result.entries.find(entry => entry.employeeId === 'emp-settled');
+    expect(joiner?.grossEarnings).toBe(15483.87);
+    expect(settled?.grossEarnings).toBe(0);
+    expect(result.computationExceptions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ employeeId: 'emp-settled', code: 'FNF_SALARY_ALREADY_SETTLED' }),
+      ])
+    );
+  });
 });
 
 describe('Pay release safeguard', () => {

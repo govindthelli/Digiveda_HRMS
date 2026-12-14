@@ -4,6 +4,7 @@ import { Request } from 'express';
 import type { Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { SsoService } from './sso.service';
+import { cookieSecure } from '../../config/env.util';
 import { getRequestIpAddress } from '../../common/utils/request-ip.util';
 import {
   AuthenticateLdapDto,
@@ -156,10 +157,9 @@ export class SsoAuthController {
     },
     activeCompanyId?: string
   ) {
-    const isProduction = process.env.NODE_ENV === 'production';
     const baseCookieOptions = {
       httpOnly: true,
-      secure: isProduction,
+      secure: cookieSecure(),
       sameSite: 'strict' as const,
       path: '/',
     };

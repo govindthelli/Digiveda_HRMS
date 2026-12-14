@@ -1125,29 +1125,31 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 
   /**
-   * Persist an audit-log row under the non-superuser application role.
+   * Persist an audit-log row on a new transaction, never on the request transaction.
    *
-   * Prisma issues INSERT ... RETURNING; the RETURNING is checked against the
-   * audit_logs SELECT policy, so the insert only succeeds on a connection whose
-   * tenant GUC matches (or has app.tenant_bypass='on').
+   * The HTTP audit interceptor starts this write and does not wait for it. The
+   * request transaction then commits, and a later insert on that handle throws
+   * "Transaction already closed". A fresh transaction also keeps the row when
+   * the request later rolls back.
    *
-   * - INSIDE a request/system transaction scope (e.g. the audit-trail middleware,
-   *   which fires within the audited operation's transaction): write in-scope, so
-   *   the existing GUC applies and the audit is atomic with the change.
-   * - OUTSIDE any scope (e.g. pre-authentication guard/strategy phase, which runs
-   *   before the request RLS scope exists): open a dedicated bypass transaction so
-   *   the row is COMMITTED independently — failed-login/security audits must
-   *   persist even when the surrounding flow then throws.
+   * Prisma issues INSERT ... RETURNING, which the audit_logs SELECT policy checks.
+   * The new transaction sets app.current_company_id from the row and leaves
+   * tenant bypass off, so row-level security still applies. A row with no
+   * company (pre-authentication) is the only case that turns bypass on.
    */
   async persistAuditLog(data: Prisma.AuditLogUncheckedCreateInput): Promise<void> {
-    if (this.transactionScopeStorage.getStore()) {
-      await this.auditLog.create({ data });
-      return;
-    }
+    const companyId = typeof data.companyId === 'string' ? data.companyId : '';
+    const tenantBypass = companyId.length > 0 ? 'off' : 'on';
 
-    await super.$transaction(async tx => {
-      await tx.$executeRaw(Prisma.sql`SELECT set_config('app.tenant_bypass', 'on', true)`);
-      await tx.auditLog.create({ data });
-    });
+    await this.runOutsideTransactionScope(() =>
+      super.$transaction(async tx => {
+        await tx.$executeRaw(Prisma.sql`
+          SELECT
+            set_config('app.current_company_id', ${companyId}, true),
+            set_config('app.tenant_bypass', ${tenantBypass}, true)
+        `);
+        await tx.auditLog.create({ data });
+      })
+    );
   }
 }

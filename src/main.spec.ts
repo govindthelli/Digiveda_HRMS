@@ -299,6 +299,9 @@ describe('bootstrap (main.ts)', () => {
       origin: ['http://localhost:5173'],
       credentials: true,
     });
+    expect(harness.app.enableCors.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.app.use.mock.invocationCallOrder[0]
+    );
     expect(harness.app.use).toHaveBeenCalledWith(harness.requestIdMiddlewareMock);
     expect(harness.requestTimeoutMiddlewareFactoryMock).toHaveBeenCalledWith(30000);
     expect(harness.app.use).toHaveBeenCalledWith('request-timeout-middleware');

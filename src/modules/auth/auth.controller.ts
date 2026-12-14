@@ -17,6 +17,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
+import { cookieSecure } from '../../config/env.util';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -155,12 +156,9 @@ export class AuthController {
       deviceContext
     );
 
-    // Set httpOnly cookies for security
-    const isProduction = process.env.NODE_ENV === 'production';
-
     const baseCookieOptions = {
       httpOnly: true,
-      secure: isProduction,
+      secure: cookieSecure(),
       sameSite: 'strict' as const,
       path: '/',
     };
@@ -303,11 +301,9 @@ export class AuthController {
     const isNativeClient = this.isNativeClient(request);
     const result = await this.authService.refreshTokens({ refreshToken }, deviceContext);
 
-    // Update cookies with new tokens
-    const isProduction = process.env.NODE_ENV === 'production';
     const baseCookieOptions = {
       httpOnly: true,
-      secure: isProduction,
+      secure: cookieSecure(),
       sameSite: 'strict' as const,
       path: '/',
     };

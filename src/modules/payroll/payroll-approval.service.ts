@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PayrollStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma';
 import { decidePayrollTransition, PayrollFlowAction } from './payroll-approval-flow';
+import { calendarDateKey } from './payroll-salary-period';
 
 type Actor = { userId: string; roleCode: string; username?: string | null };
 
@@ -36,6 +37,51 @@ export class PayrollApprovalService {
     });
   }
 
+  private async assertPayslipsMatchLastWorkingDate(run: {
+    id: string;
+    companyId: string;
+    cycleType?: string | null;
+  }) {
+    if ((run.cycleType ?? 'MONTHLY') !== 'MONTHLY') {
+      return;
+    }
+    if (!this.prisma.payslip?.findMany || !this.prisma.company?.findUnique) {
+      return;
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: run.companyId },
+      select: { timezone: true },
+    });
+    const timeZone = company?.timezone || 'Asia/Kolkata';
+    const payslips = (await this.prisma.payslip.findMany({
+      where: { payrollRunId: run.id, reversedAt: null },
+      select: {
+        taxBreakdown: true,
+        employee: { select: { employeeCode: true, lastWorkingDate: true } },
+      },
+    })) ?? [];
+    const stale: string[] = [];
+    for (const payslip of Array.isArray(payslips) ? payslips : []) {
+      const breakdown = payslip.taxBreakdown;
+      const recorded =
+        breakdown && typeof breakdown === 'object' && 'employmentLastWorkingDate' in breakdown
+          ? ((breakdown as { employmentLastWorkingDate?: string | null }).employmentLastWorkingDate ??
+            null)
+          : null;
+      const current = payslip.employee?.lastWorkingDate
+        ? calendarDateKey(new Date(payslip.employee.lastWorkingDate), timeZone)
+        : null;
+      if (recorded !== current) {
+        stale.push(payslip.employee?.employeeCode || 'employee');
+      }
+    }
+    if (stale.length > 0) {
+      throw new BadRequestException(
+        `Reprocess payroll before approval. Last working date changed after the payslip was calculated for: ${stale.join(', ')}`
+      );
+    }
+  }
+
   private async transition(
     runId: string,
     actor: Actor,
@@ -45,6 +91,9 @@ export class PayrollApprovalService {
     const run = await this.prisma.payrollRun.findUnique({ where: { id: runId } });
     if (!run) {
       throw new NotFoundException('Payroll run not found');
+    }
+    if (action === 'SUBMIT' || action === 'HR_VERIFY' || action === 'FINAL_APPROVE') {
+      await this.assertPayslipsMatchLastWorkingDate(run);
     }
     const decision = decidePayrollTransition({
       action,

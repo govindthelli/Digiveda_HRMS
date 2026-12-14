@@ -20,8 +20,15 @@ import {
   approvedSalariesForPeriod,
   arrearsForBackdatedRevision,
   blendSalaryForPeriod,
+  calendarDateFallsInPeriod,
+  calendarDateKey,
+  employmentWindow,
   formatArrearsPeriodLabel,
+  inactiveLastWorkingCoversPeriod,
   payrollEmployeeSalaryWhere,
+  payrollTaxInstallment,
+  projectAnnualEarnings,
+  remainingFullSalaryMonths,
 } from './payroll-salary-period';
 import {
   CreatePayrollRunDto,
@@ -190,10 +197,13 @@ type VerifiedTaxDeclaration = Pick<
   | 'otherDeductions'
   | 'homeLoanInterest'
   | 'section80CCD_NPS'
+  | 'prevEmployerIncome'
+  | 'prevEmployerTDS'
 >;
 
 type PayrollComputationEntry = {
   employeeId: string;
+  calculatedLastWorkingDate: string | null;
   totalDays: number;
   presentDays: number;
   leaveDays: number;
@@ -276,11 +286,16 @@ export abstract class PayrollSharedService {
     run: Awaited<ReturnType<PayrollRunService['findPayrollRunById']>>,
     dto: ProcessPayrollDto
   ): Promise<PayrollComputationResult> {
+    const periodCoarseStart = new Date(run.payPeriodStart);
+    periodCoarseStart.setUTCDate(periodCoarseStart.getUTCDate() - 2);
     const employees = (await this.listEmployeesForPayroll({
       where: {
         companyId: run.companyId,
-        isActive: true,
         ...(dto.employeeIds && { id: { in: dto.employeeIds } }),
+        OR: [
+          { isActive: true },
+          { isActive: false, lastWorkingDate: { gte: periodCoarseStart } },
+        ],
       },
       include: {
         salaries: {
@@ -306,6 +321,9 @@ export abstract class PayrollSharedService {
     })) as Array<{
       id: string;
       employeeCode: string;
+      isActive?: boolean;
+      dateOfJoining?: Date | null;
+      lastWorkingDate?: Date | null;
       salaries: Array<{
         monthlyGross: Prisma.Decimal | number;
         effectiveFrom?: Date | null;
@@ -317,10 +335,40 @@ export abstract class PayrollSharedService {
       location: { state: string | null } | null;
     }>;
 
+    const companyCalendar = this.prisma.company?.findUnique
+      ? await this.prisma.company.findUnique({
+          where: { id: run.companyId },
+          select: { timezone: true, fiscalYearStart: true },
+        })
+      : null;
+    const timeZone = companyCalendar?.timezone || 'Asia/Kolkata';
+    const fiscalYearStartMonth = companyCalendar?.fiscalYearStart || 4;
+    const payableEmployees = employees.filter(employee => {
+      if (employee.isActive !== false) {
+        return true;
+      }
+      return (
+        employee.lastWorkingDate != null &&
+        inactiveLastWorkingCoversPeriod(employee.lastWorkingDate, run.payPeriodStart, timeZone)
+      );
+    });
     const totalDays = this.calculateTotalDays(run.payPeriodStart, run.payPeriodEnd);
     if (totalDays <= 0) {
       throw new BadRequestException('Invalid pay period: must have at least 1 day');
     }
+
+    const settledByFnf = await this.employeesWithFnfSalaryDue(
+      payableEmployees.map(employee => employee.id),
+      run.payPeriodStart,
+      run.payPeriodEnd,
+      timeZone
+    );
+    const paidThisYearByEmployee = await this.paidEarningsThisFinancialYear(
+      payableEmployees.map(employee => employee.id),
+      run.companyId,
+      run.payPeriodStart,
+      fiscalYearStartMonth
+    );
 
     // Off-cycle runs (bonus / arrears / advance-salary / F&F supplements) must NOT
     // pay the regular monthly salary again — they only disburse the supplemental
@@ -372,11 +420,29 @@ export abstract class PayrollSharedService {
             employees.map(employee => employee.id)
           );
 
-    for (const employee of employees) {
+    for (const employee of payableEmployees) {
+      const window = employmentWindow(
+        run.payPeriodStart,
+        run.payPeriodEnd,
+        employee.dateOfJoining,
+        employee.lastWorkingDate,
+        timeZone
+      );
+      if (!window) {
+        computationExceptions.push({
+          employeeId: employee.id,
+          employeeCode: employee.employeeCode,
+          severity: 'MEDIUM',
+          code: 'OUTSIDE_PAY_PERIOD',
+          message: 'Joining date and last working day leave no payable days in this period',
+        });
+        continue;
+      }
+
       const currentSalary = this.blendedApprovedSalary(
         employee.salaries,
-        run.payPeriodStart,
-        run.payPeriodEnd
+        window.start,
+        window.end
       );
       if (!currentSalary) {
         computationExceptions.push({
@@ -428,8 +494,9 @@ export abstract class PayrollSharedService {
           employee.employeeCode,
           run,
           dto,
-          totalDays,
-          dto.includeLeaveData !== false
+          window.windowDays,
+          dto.includeLeaveData !== false,
+          { start: window.start, end: window.end }
         );
         lopDays = lopResolution.lopDays;
         if (lopResolution.warning) {
@@ -441,17 +508,27 @@ export abstract class PayrollSharedService {
       }
 
       const leaveDays = Math.min(totalDays, paidLeaveDays + unpaidLeaveDays);
-      // Off-cycle runs pay no regular salary, so the payout ratio (used to prorate
-      // basic and all regular salary components) is 0.
-      const payoutRatio = isOffCycle
-        ? 0
-        : this.roundCurrency(Math.max(0, (totalDays - lopDays) / totalDays));
+      const salaryAlreadySettled = settledByFnf.has(employee.id);
+      if (salaryAlreadySettled) {
+        computationExceptions.push({
+          employeeId: employee.id,
+          employeeCode: employee.employeeCode,
+          severity: 'HIGH',
+          code: 'FNF_SALARY_ALREADY_SETTLED',
+          message:
+            'Full and final settlement already includes salary for this exit month. Regular salary was not paid again.',
+        });
+      }
+      // Blend is already the monthly rate inside the payable window. Apply the window
+      // once against the full period so a revision is not prorated a second time.
+      // The ratio stays at full precision; only money amounts are rounded.
+      const payableDays = Math.max(0, window.windowDays - lopDays);
+      const payoutRatio = isOffCycle || salaryAlreadySettled ? 0 : payableDays / window.periodDays;
 
       const monthlyGross = Number(currentSalary.monthlyGross);
-      const perDayGross = monthlyGross / totalDays;
-      const baseGrossEarnings = isOffCycle
-        ? 0
-        : this.roundCurrency((totalDays - lopDays) * perDayGross);
+      const perDayGross = monthlyGross / window.periodDays;
+      const baseGrossEarnings =
+        isOffCycle || salaryAlreadySettled ? 0 : this.roundCurrency(monthlyGross * payoutRatio);
 
       const variablePay = this.readMapAmount(dto.variablePayByEmployeeId, employee.id);
       const manualArrearsPay = this.readMapAmount(dto.arrearsByEmployeeId, employee.id);
@@ -581,7 +658,27 @@ export abstract class PayrollSharedService {
         tds = countryTax.employeeTotal;
         taxBreakdown = { regime: 'CUSTOM', lines: countryTax.lines };
       } else {
-        const annualIncome = isOffCycle ? grossEarnings : grossEarnings * 12;
+        const exitKey = employee.lastWorkingDate
+          ? calendarDateKey(employee.lastWorkingDate, timeZone)
+          : null;
+        const paidSoFar = paidThisYearByEmployee.get(employee.id);
+        const declaration = declarationsByEmployeeId.get(employee.id);
+        const previousEmployerIncome = Number(declaration?.prevEmployerIncome ?? 0);
+        const previousEmployerTds = Number(declaration?.prevEmployerTDS ?? 0);
+        const annualIncome = isOffCycle
+          ? grossEarnings
+          : projectAnnualEarnings({
+              paidThisYear: paidSoFar?.gross ?? 0,
+              thisMonthEarnings: grossEarnings,
+              fullMonthlyGross: monthlyGross,
+              remainingFullMonths: remainingFullSalaryMonths({
+                runYear: run.year,
+                runMonth: run.month,
+                fiscalYearStartMonth,
+                exitYear: exitKey ? Number(exitKey.slice(0, 4)) : null,
+                exitMonth: exitKey ? Number(exitKey.slice(5, 7)) : null,
+              }),
+            }) + (Number.isFinite(previousEmployerIncome) ? previousEmployerIncome : 0);
         // Standard deduction + verified-declaration exemptions (80C/80D/HRA/home-loan) reduce the
         // annualized taxable income on regular runs, mirroring tax-declarations.calculateTaxLiability
         // so the two TDS figures do not diverge. Off-cycle payouts keep their one-time amount.
@@ -595,11 +692,39 @@ export abstract class PayrollSharedService {
           0,
           annualIncome - benefitAdjustments.taxableAnnualReduction - declarationReduction
         );
-        tds = await this.statutoryRatesService.calculateMonthlyTDS(
-          taxableAnnualIncome,
-          run.companyId,
-          run.payPeriodStart
-        );
+        if (isOffCycle) {
+          tds = await this.statutoryRatesService.calculateMonthlyTDS(
+            taxableAnnualIncome,
+            run.companyId,
+            run.payPeriodStart
+          );
+        } else {
+          const annualTax = this.statutoryRatesService.calculateAnnualTDS
+            ? await this.statutoryRatesService.calculateAnnualTDS(
+                taxableAnnualIncome,
+                run.companyId,
+                run.payPeriodStart
+              )
+            : (await this.statutoryRatesService.calculateMonthlyTDS(
+                taxableAnnualIncome,
+                run.companyId,
+                run.payPeriodStart
+              )) * 12;
+          const exitThisMonth =
+            exitKey != null &&
+            exitKey.slice(0, 7) === `${run.year}-${String(run.month).padStart(2, '0')}`;
+          const remainingPayrollMonths = exitThisMonth
+            ? 1
+            : remainingFullSalaryMonths({
+                runYear: run.year,
+                runMonth: run.month,
+                fiscalYearStartMonth,
+              }) + 1;
+          const alreadyDeducted =
+            (paidSoFar?.tds ?? 0) +
+            (Number.isFinite(previousEmployerTds) ? previousEmployerTds : 0);
+          tds = payrollTaxInstallment(annualTax, alreadyDeducted, remainingPayrollMonths);
+        }
       }
       const totalDeductions = this.roundCurrency(
         pfEmployee +
@@ -643,6 +768,9 @@ export abstract class PayrollSharedService {
 
       entries.push({
         employeeId: employee.id,
+        calculatedLastWorkingDate: employee.lastWorkingDate
+          ? calendarDateKey(employee.lastWorkingDate, timeZone)
+          : null,
         totalDays,
         presentDays,
         leaveDays,
@@ -2696,7 +2824,8 @@ export abstract class PayrollSharedService {
     run: { companyId: string; year: number; month: number; payPeriodStart: Date; payPeriodEnd: Date },
     dto: ProcessPayrollDto,
     totalDays: number,
-    includeLeaveData: boolean
+    includeLeaveData: boolean,
+    window?: { start: Date; end: Date }
   ): Promise<{
     lopDays: number;
     warning?: {
@@ -2726,27 +2855,21 @@ export abstract class PayrollSharedService {
       return { lopDays: Math.min(totalDays, Math.max(0, storedLop)) };
     }
 
+    const attendanceStart = window?.start ?? run.payPeriodStart;
+    const attendanceEnd = window?.end ?? run.payPeriodEnd;
     const absentDays = await this.countAbsentAttendanceDays(
       employeeId,
-      run.payPeriodStart,
-      run.payPeriodEnd
+      attendanceStart,
+      attendanceEnd
     );
     let unpaidLeaveDays = 0;
     if (includeLeaveData) {
-      const leaveSummary = await this.getLeaveSummary(
-        employeeId,
-        run.payPeriodStart,
-        run.payPeriodEnd
-      );
+      const leaveSummary = await this.getLeaveSummary(employeeId, attendanceStart, attendanceEnd);
       unpaidLeaveDays = leaveSummary.unpaidLeaveDays;
     }
 
     const lopDays = Math.min(totalDays, Math.max(0, absentDays + unpaidLeaveDays));
-    const hasAttendance = await this.hasAttendanceRows(
-      employeeId,
-      run.payPeriodStart,
-      run.payPeriodEnd
-    );
+    const hasAttendance = await this.hasAttendanceRows(employeeId, attendanceStart, attendanceEnd);
     const hasLopInputRow = await this.hasPayrollLopInputRow(
       employeeId,
       run.companyId,
@@ -3130,6 +3253,75 @@ export abstract class PayrollSharedService {
     };
   }
 
+  private async employeesWithFnfSalaryDue(
+    employeeIds: string[],
+    periodStart: Date,
+    periodEnd: Date,
+    timeZone: string
+  ) {
+    const settled = new Set<string>();
+    if (employeeIds.length === 0 || !this.prisma.fullAndFinal?.findMany) {
+      return settled;
+    }
+    const rows = (await this.prisma.fullAndFinal.findMany({
+      where: { employeeId: { in: employeeIds }, salaryDue: { gt: 0 } },
+      select: { employeeId: true, lastWorkingDate: true, salaryDue: true },
+    })) ?? [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (
+        Number(row.salaryDue) > 0 &&
+        row.lastWorkingDate &&
+        calendarDateFallsInPeriod(row.lastWorkingDate, periodStart, periodEnd, timeZone)
+      ) {
+        settled.add(row.employeeId);
+      }
+    }
+    return settled;
+  }
+
+  protected async paidEarningsThisFinancialYear(
+    employeeIds: string[],
+    companyId: string,
+    periodStart: Date,
+    fiscalYearStartMonth: number
+  ) {
+    const totals = new Map<string, { gross: number; tds: number }>();
+    if (employeeIds.length === 0 || !this.prisma.payslip?.findMany) {
+      return totals;
+    }
+    const year = periodStart.getUTCFullYear();
+    const month = periodStart.getUTCMonth() + 1;
+    const fiscalStart = fiscalYearStartMonth >= 1 && fiscalYearStartMonth <= 12 ? fiscalYearStartMonth : 4;
+    const fyYear = month >= fiscalStart ? year : year - 1;
+    const fyStart = new Date(Date.UTC(fyYear, fiscalStart - 1, 1));
+    const rows = (await this.prisma.payslip.findMany({
+      where: {
+        employeeId: { in: employeeIds },
+        reversedAt: null,
+        payrollRun: {
+          companyId,
+          status: { in: ['APPROVED', 'PAID'] },
+          payPeriodStart: { gte: fyStart },
+          payPeriodEnd: { lt: periodStart },
+        },
+      },
+      select: { employeeId: true, grossEarnings: true, tds: true, payrollRunId: true },
+    })) ?? [];
+    const seen = new Set<string>();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const once = `${row.payrollRunId}:${row.employeeId}`;
+      if (seen.has(once)) {
+        continue;
+      }
+      seen.add(once);
+      const current = totals.get(row.employeeId) ?? { gross: 0, tds: 0 };
+      current.gross += Number(row.grossEarnings);
+      current.tds += Number(row.tds);
+      totals.set(row.employeeId, current);
+    }
+    return totals;
+  }
+
   protected calculateTotalDays(start: Date, end: Date): number {
     const diffTime = Math.abs(end.getTime() - start.getTime());
     return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
@@ -3331,6 +3523,8 @@ export abstract class PayrollSharedService {
         otherDeductions: true,
         homeLoanInterest: true,
         section80CCD_NPS: true,
+        prevEmployerIncome: true,
+        prevEmployerTDS: true,
       },
     });
     return new Map(declarations.map(declaration => [declaration.employeeId, declaration]));

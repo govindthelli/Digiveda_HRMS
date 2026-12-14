@@ -76,6 +76,26 @@ export const assertStrongSecret = (value: string, name: string): void => {
   }
 };
 
+/**
+ * Secure flag for auth and CSRF cookies. Unset follows NODE_ENV: true in
+ * production, false otherwise. COOKIE_SECURE=false is only for a temporary
+ * plain-HTTP test and must be removed once HTTPS is ready.
+ */
+export const cookieSecure = (): boolean => {
+  const raw = getOptionalEnv('COOKIE_SECURE');
+  if (raw === undefined) {
+    return process.env.NODE_ENV === 'production';
+  }
+  const normalized = raw.toLowerCase();
+  if (normalized === 'true') {
+    return true;
+  }
+  if (normalized === 'false') {
+    return false;
+  }
+  throw new Error('FATAL: Environment variable "COOKIE_SECURE" must be either "true" or "false"');
+};
+
 export const getOptionalEnv = (name: string): string | undefined => {
   const value = getRawEnv(name);
   if (value === undefined) {

@@ -777,9 +777,10 @@ export abstract class PayrollRunService extends PayrollSharedService {
                 esiEmployer: entry.esiEmployer,
                 professionalTax: entry.professionalTax,
                 tds: entry.tds,
-                taxBreakdown: entry.taxBreakdown
-                  ? (entry.taxBreakdown as Prisma.InputJsonValue)
-                  : Prisma.JsonNull,
+                taxBreakdown: {
+                  ...(entry.taxBreakdown ?? { regime: 'INDIA', lines: [] }),
+                  employmentLastWorkingDate: entry.calculatedLastWorkingDate,
+                } as Prisma.InputJsonValue,
               },
             });
 
@@ -1485,6 +1486,13 @@ export abstract class PayrollRunService extends PayrollSharedService {
           payslipsVoided,
         },
       });
+
+      const settleExitSalary = this as unknown as {
+        payLeaversAfterCancelledRun?: (client: unknown, cancelledRun: unknown) => Promise<void>;
+      };
+      if (settleExitSalary.payLeaversAfterCancelledRun) {
+        await settleExitSalary.payLeaversAfterCancelledRun(tx, run);
+      }
 
       if (privilegedCancelStatuses.includes(run.status)) {
         await this.writePayrollApprovalLog(tx, {

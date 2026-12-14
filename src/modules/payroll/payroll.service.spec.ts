@@ -18,6 +18,10 @@ describe('PayrollService', () => {
         update: jest.fn(),
         updateMany: jest.fn(),
         findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      company: {
+        findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata', fiscalYearStart: 4 }),
       },
       auditLog: { create: jest.fn() },
       payrollStatutoryFiling: { deleteMany: jest.fn() },
@@ -63,6 +67,7 @@ describe('PayrollService', () => {
       },
       payslip: {
         findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       payslipItem: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -569,11 +574,12 @@ describe('PayrollService', () => {
     } as any);
 
     expect(result.processedCount).toBe(1);
-    // Annualized income is net of the ₹50,000 standard deduction applied by
-    // loadVerifiedTaxDeclarations/computeTaxDeclarationAnnualExemptions before TDS
-    // (708000 gross annualized − 50000 standard deduction = 658000).
+    // January is not annualized as this month × 12. With an April financial year,
+    // February and March remain, so taxable income is year-to-date pay (none) +
+    // this month + two full salary months, after the standard deduction and
+    // benefit reductions. The previous expectation was 658000 (708000 − 50000).
     expect(statutoryRatesService.calculateMonthlyTDS).toHaveBeenCalledWith(
-      658000,
+      118000,
       'company-1',
       new Date('2026-01-01')
     );
@@ -1099,7 +1105,9 @@ describe('PayrollService', () => {
 
     tx.employee.findUnique.mockResolvedValue({
       id: 'emp-1',
+      companyId: 'company-1',
       dateOfJoining: new Date('2018-01-01'),
+      lastWorkingDate: new Date('2026-02-28T00:00:00.000Z'),
       salaries: [{ monthlyGross: 60000 }],
       leaveBalances: [{ currentBalance: 5 }, { currentBalance: 2 }],
       loans: [{ remainingAmount: 1000 }, { remainingAmount: 500 }],
@@ -1128,8 +1136,257 @@ describe('PayrollService', () => {
     } as any);
 
     expect(created.status).toBe(FnFStatus.INITIATED);
+    expect(created.salaryDue).toBe(0);
     expect(created.grossAmount).toBeGreaterThan(0);
     expect(created.totalDeductions).toBeGreaterThan(0);
+    expect(created.payrollWarnings.join(' ')).toContain('No draft payroll run');
+
+    tx.payrollRun.findMany.mockResolvedValue([
+      {
+        id: 'run-draft',
+        status: PayrollStatus.DRAFT,
+        cycleType: 'MONTHLY',
+        lockedAt: null,
+        inputsFrozenAt: null,
+        payPeriodStart: new Date('2026-02-01T00:00:00.000Z'),
+        payPeriodEnd: new Date('2026-02-28T00:00:00.000Z'),
+      },
+    ]);
+    const whileDraftIsOpen = await service.initiateFullAndFinal({
+      employeeId: 'emp-1',
+      lastWorkingDate: '2026-02-28',
+    } as any);
+    expect(whileDraftIsOpen.salaryDue).toBe(0);
+
+    tx.payrollRun.findMany.mockResolvedValue([
+      {
+        id: 'run-paid',
+        status: PayrollStatus.PAID,
+        lockedAt: null,
+        inputsFrozenAt: null,
+        payPeriodStart: new Date('2026-02-01T00:00:00.000Z'),
+        payPeriodEnd: new Date('2026-02-28T00:00:00.000Z'),
+      },
+    ]);
+    const afterPayroll = await service.initiateFullAndFinal({
+      employeeId: 'emp-1',
+      lastWorkingDate: '2026-02-28',
+    } as any);
+    expect(afterPayroll.salaryDue).toBeGreaterThan(0);
+    expect(afterPayroll.otherDeductions).toBeGreaterThan(0);
+    expect(afterPayroll.payrollWarnings.join(' ')).toContain('approved, paid, or locked');
+
+    prisma.payslip.findFirst.mockResolvedValue({ id: 'regular-payslip' });
+    const alreadyPaid = await service.initiateFullAndFinal({
+      employeeId: 'emp-1',
+      lastWorkingDate: '2026-02-28',
+    } as any);
+    expect(alreadyPaid.salaryDue).toBe(0);
+
+    await expect(
+      service.initiateFullAndFinal({
+        employeeId: 'emp-1',
+        lastWorkingDate: '2026-03-15',
+      } as any)
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('pays the exit month from full and final when the open draft is cancelled', async () => {
+    prisma.payrollRun.findUnique.mockResolvedValue({
+      id: 'run-1',
+      companyId: 'company-1',
+      status: PayrollStatus.DRAFT,
+      cycleType: 'MONTHLY',
+      payPeriodStart: new Date('2026-02-01T00:00:00.000Z'),
+      payPeriodEnd: new Date('2026-02-28T00:00:00.000Z'),
+      payslips: [],
+    });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.CANCELLED });
+    tx.payrollRun.findMany.mockResolvedValue([]);
+    tx.fullAndFinal.findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'fnf-1',
+        employeeId: 'emp-1',
+        lastWorkingDate: new Date('2026-02-28T00:00:00.000Z'),
+        salaryDue: 0,
+        grossAmount: 1000,
+        totalDeductions: 100,
+      },
+    ]);
+    tx.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      dateOfJoining: new Date('2018-01-01T00:00:00.000Z'),
+      salaries: [
+        {
+          monthlyGross: 60000,
+          isCurrent: true,
+          approvalStatus: 'APPROVED',
+          effectiveFrom: new Date('2020-01-01T00:00:00.000Z'),
+        },
+      ],
+    });
+    tx.fullAndFinal.update.mockResolvedValue({ id: 'fnf-1' });
+    await service.cancelPayroll('run-1', 'user-1', undefined, 'FINANCE_ADMIN');
+    expect(tx.fullAndFinal.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ salaryDue: 60000 }),
+      })
+    );
+  });
+
+  it('deducts exit-month professional tax and TDS once on full and final salary', async () => {
+    tx.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      dateOfJoining: new Date('2018-01-01'),
+      lastWorkingDate: new Date('2026-02-28T00:00:00.000Z'),
+      location: { state: 'Karnataka' },
+      salaries: [{ monthlyGross: 60000, isCurrent: true, approvalStatus: 'APPROVED' }],
+      leaveBalances: [],
+      loans: [],
+      reimbursements: [],
+    });
+    tx.fullAndFinal.findUnique.mockResolvedValue(null);
+    tx.fullAndFinal.create.mockImplementation(async ({ data }: any) => ({ id: 'fnf-1', ...data }));
+    tx.payrollRun.findMany.mockResolvedValue([
+      {
+        id: 'run-paid',
+        status: PayrollStatus.PAID,
+        cycleType: 'MONTHLY',
+        payPeriodStart: new Date('2026-02-01T00:00:00.000Z'),
+        payPeriodEnd: new Date('2026-02-28T00:00:00.000Z'),
+      },
+    ]);
+    prisma.professionalTax.findFirst.mockResolvedValue({ monthlyTax: 200 });
+    statutoryRatesService.calculateAnnualTDS = jest.fn().mockResolvedValue(12000);
+    prisma.payslip.findMany.mockResolvedValue([
+      {
+        employeeId: 'emp-1',
+        payrollRunId: 'run-prior',
+        grossEarnings: 100000,
+        tds: 2000,
+      },
+    ]);
+    prisma.payslip.findFirst.mockResolvedValue(null);
+
+    const settled = await service.initiateFullAndFinal({
+      employeeId: 'emp-1',
+      lastWorkingDate: '2026-02-28',
+    } as any);
+
+    expect(settled.salaryDue).toBe(60000);
+    expect(settled.otherDeductions).toBe(2000);
+    expect(settled.tdsDeduction).toBe(10000);
+    expect(statutoryRatesService.calculateAnnualTDS).toHaveBeenCalledWith(
+      expect.any(Number),
+      'company-1',
+      expect.any(Date)
+    );
+
+    statutoryRatesService.calculateAnnualTDS.mockResolvedValue(12000);
+    prisma.payslip.findMany.mockResolvedValue([
+      {
+        employeeId: 'emp-1',
+        payrollRunId: 'run-prior',
+        grossEarnings: 100000,
+        tds: 20000,
+      },
+    ]);
+    const alreadyWithheld = await service.initiateFullAndFinal({
+      employeeId: 'emp-1',
+      lastWorkingDate: '2026-02-28',
+    } as any);
+    expect(alreadyWithheld.salaryDue).toBe(60000);
+    expect(alreadyWithheld.tdsDeduction).toBe(0);
+    expect(alreadyWithheld.otherDeductions).toBe(2000);
+
+    prisma.payslip.findFirst.mockResolvedValue({ id: 'regular-payslip' });
+    const alreadyOnPayroll = await service.initiateFullAndFinal({
+      employeeId: 'emp-1',
+      lastWorkingDate: '2026-02-28',
+    } as any);
+    expect(alreadyOnPayroll.salaryDue).toBe(0);
+    expect(alreadyOnPayroll.tdsDeduction).toBe(0);
+    expect(alreadyOnPayroll.otherDeductions).toBe(0);
+  });
+
+  it('does not rewrite a paid or approved settlement when the draft run is cancelled', async () => {
+    prisma.payrollRun.findUnique.mockResolvedValue({
+      id: 'run-1',
+      companyId: 'company-1',
+      status: PayrollStatus.DRAFT,
+      cycleType: 'MONTHLY',
+      payPeriodStart: new Date('2026-02-01T00:00:00.000Z'),
+      payPeriodEnd: new Date('2026-02-28T00:00:00.000Z'),
+      payslips: [],
+    });
+    tx.payrollRun.update.mockResolvedValue({ id: 'run-1', status: PayrollStatus.CANCELLED });
+    tx.payrollRun.findMany.mockResolvedValue([]);
+    tx.employee.findUnique.mockResolvedValue({
+      id: 'emp-1',
+      companyId: 'company-1',
+      dateOfJoining: new Date('2018-01-01T00:00:00.000Z'),
+      location: { state: 'Karnataka' },
+      salaries: [
+        {
+          monthlyGross: 60000,
+          isCurrent: true,
+          approvalStatus: 'APPROVED',
+          effectiveFrom: new Date('2020-01-01T00:00:00.000Z'),
+        },
+      ],
+    });
+    prisma.professionalTax.findFirst.mockResolvedValue({ monthlyTax: 200 });
+    statutoryRatesService.calculateAnnualTDS = jest.fn().mockResolvedValue(12000);
+    tx.fullAndFinal.update.mockResolvedValue({ id: 'fnf-1' });
+
+    tx.fullAndFinal.findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'fnf-paid',
+        employeeId: 'emp-1',
+        status: FnFStatus.PAID,
+        lastWorkingDate: new Date('2026-02-28T00:00:00.000Z'),
+        salaryDue: 0,
+        otherDeductions: 0,
+        tdsDeduction: 0,
+        grossAmount: 1000,
+        totalDeductions: 100,
+        approverComments: 'Paid in full',
+      },
+    ]);
+    await service.cancelPayroll('run-1', 'user-1', undefined, 'FINANCE_ADMIN');
+    expect(tx.fullAndFinal.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'fnf-paid' },
+        data: {
+          approverComments: expect.stringContaining('after this full and final was paid'),
+        },
+      })
+    );
+    expect(tx.fullAndFinal.update.mock.calls[0][0].data.salaryDue).toBeUndefined();
+
+    tx.fullAndFinal.update.mockClear();
+    tx.fullAndFinal.findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'fnf-approved',
+        employeeId: 'emp-1',
+        status: FnFStatus.APPROVED,
+        lastWorkingDate: new Date('2026-02-28T00:00:00.000Z'),
+        salaryDue: 0,
+        otherDeductions: 0,
+        tdsDeduction: 0,
+        grossAmount: 1000,
+        totalDeductions: 100,
+        approverComments: null,
+      },
+    ]);
+    await service.cancelPayroll('run-1', 'user-1', undefined, 'FINANCE_ADMIN');
+    const approvedUpdate = tx.fullAndFinal.update.mock.calls[0][0];
+    expect(approvedUpdate.where).toEqual({ id: 'fnf-approved' });
+    expect(approvedUpdate.data.salaryDue).toBeUndefined();
+    expect(approvedUpdate.data.approverComments).toContain('before it was paid');
+    expect(approvedUpdate.data.approverComments).toContain('HR must reprocess');
   });
 
   it('should find and update full and final settlement', async () => {

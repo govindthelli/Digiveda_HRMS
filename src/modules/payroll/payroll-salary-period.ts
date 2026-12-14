@@ -195,6 +195,148 @@ export function blendSalaryForPeriod<T extends PeriodSalary>(
   };
 }
 
+/** Calendar date in the company timezone, `YYYY-MM-DD`. */
+export function calendarDateKey(value: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timeZone || 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value);
+  const year = parts.find(part => part.type === 'year')?.value ?? '0000';
+  const month = parts.find(part => part.type === 'month')?.value ?? '01';
+  const day = parts.find(part => part.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+export function utcDateFromCalendarKey(key: string) {
+  return new Date(`${key}T00:00:00.000Z`);
+}
+
+/**
+ * Payable window inside the pay period. Missing joining date means the employee
+ * was already employed. Missing last working date means they work through period end.
+ * Returns null when the window is empty.
+ */
+export function employmentWindow(
+  periodStart: Date,
+  periodEnd: Date,
+  joining: Date | null | undefined,
+  lastWorking: Date | null | undefined,
+  timeZone: string
+) {
+  const periodStartKey = calendarDateKey(periodStart, timeZone);
+  const periodEndKey = calendarDateKey(periodEnd, timeZone);
+  const startKey = joining
+    ? maxCalendarKey(calendarDateKey(joining, timeZone), periodStartKey)
+    : periodStartKey;
+  const endKey = lastWorking
+    ? minCalendarKey(calendarDateKey(lastWorking, timeZone), periodEndKey)
+    : periodEndKey;
+  if (startKey > endKey) {
+    return null;
+  }
+  const start = utcDateFromCalendarKey(startKey);
+  const end = utcDateFromCalendarKey(endKey);
+  return {
+    start,
+    end,
+    windowDays: inclusiveDays(start, end),
+    periodDays: inclusiveDays(utcDateFromCalendarKey(periodStartKey), utcDateFromCalendarKey(periodEndKey)),
+  };
+}
+
+export function inactiveLastWorkingCoversPeriod(
+  lastWorking: Date,
+  periodStart: Date,
+  timeZone: string
+) {
+  return calendarDateKey(lastWorking, timeZone) >= calendarDateKey(periodStart, timeZone);
+}
+
+export function calendarDateFallsInPeriod(
+  value: Date,
+  periodStart: Date,
+  periodEnd: Date,
+  timeZone: string
+) {
+  const key = calendarDateKey(value, timeZone);
+  return key >= calendarDateKey(periodStart, timeZone) && key <= calendarDateKey(periodEnd, timeZone);
+}
+
+/**
+ * Full salary months after this run and before financial-year end.
+ * The exit month is not a full month, and nothing is projected after exit.
+ */
+export function remainingFullSalaryMonths(input: {
+  runYear: number;
+  runMonth: number;
+  fiscalYearStartMonth: number;
+  exitYear?: number | null;
+  exitMonth?: number | null;
+}) {
+  const fiscalStart = input.fiscalYearStartMonth >= 1 && input.fiscalYearStartMonth <= 12
+    ? input.fiscalYearStartMonth
+    : 4;
+  const endMonth = fiscalStart === 1 ? 12 : fiscalStart - 1;
+  const endYear = input.runMonth >= fiscalStart ? input.runYear + 1 : input.runYear;
+  let year = input.runYear;
+  let month = input.runMonth;
+  let count = 0;
+  for (let step = 0; step < 12; step += 1) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    if (year > endYear || (year === endYear && month > endMonth)) {
+      break;
+    }
+    if (
+      input.exitYear &&
+      input.exitMonth &&
+      (year > input.exitYear || (year === input.exitYear && month >= input.exitMonth))
+    ) {
+      break;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+/** This month's tax. Never negative when too much was already deducted. */
+export function payrollTaxInstallment(
+  annualTax: number,
+  alreadyDeducted: number,
+  remainingPayrollMonths: number
+) {
+  const months = Math.max(1, remainingPayrollMonths);
+  const installment = (annualTax - alreadyDeducted) / months;
+  return Math.max(0, Math.round(installment * 100) / 100);
+}
+
+/** Paid FY earnings + this month + full salary for later full months. */
+export function projectAnnualEarnings(input: {
+  paidThisYear: number;
+  thisMonthEarnings: number;
+  fullMonthlyGross: number;
+  remainingFullMonths: number;
+}) {
+  return (
+    input.paidThisYear +
+    input.thisMonthEarnings +
+    input.fullMonthlyGross * Math.max(0, input.remainingFullMonths)
+  );
+}
+
+function maxCalendarKey(left: string, right: string) {
+  return left > right ? left : right;
+}
+
+function minCalendarKey(left: string, right: string) {
+  return left < right ? left : right;
+}
+
 export function arrearsForBackdatedRevision(input: {
   previousMonthly: number;
   revisedMonthly: number;
