@@ -75,9 +75,11 @@ export class AuditLogsService {
     // any transient database blip. Mirror the Prisma-middleware audit path and
     // divert the record to the durable failover sink instead.
     try {
-      return await this.prisma.runOutsideTransactionScope(() =>
-        this.prisma.auditLog.create({ data: createData })
-      );
+      // persistAuditLog writes inside the current tenant transaction when one
+      // exists, and otherwise opens a bypass transaction so INSERT … RETURNING
+      // satisfies audit_logs row-level security.
+      await this.prisma.persistAuditLog(createData);
+      return null;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       await this.prisma

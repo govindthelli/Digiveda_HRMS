@@ -126,16 +126,55 @@ export class ProjectsService {
       .toUpperCase();
   }
 
+  /**
+   * Platform-global (tenant-unbound) super admin only. This is the sole break-glass that skips
+   * company checks (ARCHITECTURE.md "Authorization"). A tenant-bound SUPER_ADMIN role is a
+   * company-wide administrator of its own tenant, handled by isPrivilegedProjectsActor.
+   */
   private isSuperAdminActor(actor?: ProjectsActorContext): boolean {
-    return actor?.isSuperAdmin === true || this.normalizeRoleCode(actor) === 'SUPER_ADMIN';
+    return actor?.isSuperAdmin === true;
   }
 
+  /** Company-wide project administrator: platform super admin, tenant SUPER_ADMIN, HR_ADMIN. */
   private isPrivilegedProjectsActor(actor?: ProjectsActorContext): boolean {
     if (this.isSuperAdminActor(actor)) {
       return true;
     }
 
-    return this.normalizeRoleCode(actor) === 'HR_ADMIN';
+    const roleCode = this.normalizeRoleCode(actor);
+    return roleCode === 'SUPER_ADMIN' || roleCode === 'HR_ADMIN';
+  }
+
+  /** The actor is the project's assigned manager (Project.managerEmployeeId). */
+  private isProjectManagerOf(
+    project: { managerEmployeeId?: string | null },
+    actor?: ProjectsActorContext
+  ): boolean {
+    const actorEmployeeId = String(actor?.employeeId || '').trim();
+    return Boolean(actorEmployeeId) && project.managerEmployeeId === actorEmployeeId;
+  }
+
+  /**
+   * Who may change a project and its tasks, milestones, team and budget, and who may see its
+   * financial data (budget, budget lines, hourly rates, billing amounts): company-wide project
+   * administrators and the project's own manager. Holding the MANAGER role is not enough.
+   * No actor means a trusted internal caller (no HTTP request).
+   */
+  private canManageProject(
+    project: { managerEmployeeId?: string | null },
+    actor?: ProjectsActorContext
+  ): boolean {
+    if (!actor) {
+      return true;
+    }
+    return this.isPrivilegedProjectsActor(actor) || this.isProjectManagerOf(project, actor);
+  }
+
+  private canViewProjectFinancials(
+    project: { managerEmployeeId?: string | null },
+    actor?: ProjectsActorContext
+  ): boolean {
+    return this.canManageProject(project, actor);
   }
 
   private isTeamTimesheetReviewer(actor?: ProjectsActorContext): boolean {
@@ -147,10 +186,13 @@ export class ProjectsService {
     return this.isPrivilegedProjectsActor(actor);
   }
 
+  /**
+   * Only company-wide project administrators see every project. MANAGER and HR_MANAGER see the
+   * projects they manage plus projects their team works on; everyone else sees projects they
+   * manage, are allocated to, are assigned tasks on, or have logged time against.
+   */
   private canSeeAllCompanyProjects(actor?: ProjectsActorContext): boolean {
-    return (
-      this.canViewCompanyWideTimesheetData(actor) || this.normalizeRoleCode(actor) === 'MANAGER'
-    );
+    return this.isPrivilegedProjectsActor(actor);
   }
 
   private async resolveVisibleProjectWhere(
@@ -179,6 +221,7 @@ export class ProjectsService {
         OR: [
           { managerEmployeeId: actorEmployeeId },
           { resourceAllocations: { some: { employeeId: { in: teamIds } } } },
+          { tasks: { some: { assigneeEmployeeId: { in: teamIds } } } },
           { timesheets: { some: { employeeId: { in: teamIds } } } },
         ],
       };
@@ -187,10 +230,137 @@ export class ProjectsService {
     return {
       companyId,
       OR: [
+        { managerEmployeeId: actorEmployeeId },
         { resourceAllocations: { some: { employeeId: actorEmployeeId } } },
+        { tasks: { some: { assigneeEmployeeId: actorEmployeeId } } },
         { timesheets: { some: { employeeId: actorEmployeeId } } },
       ],
     };
+  }
+
+  /**
+   * By-id read guard used by every project-scoped route (detail, tasks, milestones, team,
+   * budget, tracking). Applies the same visibility rule as the list so a project UUID alone
+   * grants nothing. Cross-company and out-of-scope projects are both reported as 404 so their
+   * existence is not leaked.
+   */
+  private async ensureProjectReadable(projectId: string, actor?: ProjectsActorContext) {
+    const project = await this.ensureProjectInActorCompany(projectId, actor);
+    if (!actor || this.canSeeAllCompanyProjects(actor) || this.isProjectManagerOf(project, actor)) {
+      return project;
+    }
+
+    const visibilityWhere = await this.resolveVisibleProjectWhere(project.companyId, actor);
+    const visible = await this.prisma.project.findFirst({
+      where: { ...visibilityWhere, id: project.id },
+      select: { id: true },
+    });
+    if (!visible) {
+      throw new NotFoundException('Project not found');
+    }
+    return project;
+  }
+
+  /**
+   * Mutation guard: the project must be readable (404 otherwise), then the actor must manage it
+   * (403 otherwise, since the project's existence is already known to a reader).
+   */
+  private async ensureProjectManageable(
+    projectId: string,
+    actor?: ProjectsActorContext,
+    message = 'Only the project manager or an HR administrator can change this project'
+  ) {
+    const project = await this.ensureProjectReadable(projectId, actor);
+    if (!this.canManageProject(project, actor)) {
+      throw new ForbiddenException(message);
+    }
+    return project;
+  }
+
+  /** Timesheet entries, timers and favorites may only reference projects the actor can see. */
+  private async ensureProjectUsableForTimesheet(
+    projectId: string | undefined | null,
+    actor?: ProjectsActorContext
+  ) {
+    if (!projectId || !actor) {
+      return;
+    }
+    await this.ensureProjectReadable(projectId, actor);
+  }
+
+  private static readonly PROJECT_FINANCIAL_FIELDS = ['budget', 'budgetUtilized'] as const;
+  private static readonly ALLOCATION_DETAIL_FIELDS = [
+    'allocationPercent',
+    'plannedHours',
+    'actualHours',
+    'notes',
+  ] as const;
+
+  private omitKeys<T extends Record<string, unknown>>(row: T, keys: readonly string[]): T {
+    const copy = { ...row } as Record<string, unknown>;
+    for (const key of keys) {
+      delete copy[key];
+    }
+    return copy as T;
+  }
+
+  /** Removes budget figures from a project row the actor may not see financially. */
+  private redactProjectFinancials<T extends { managerEmployeeId?: string | null }>(
+    project: T,
+    actor?: ProjectsActorContext
+  ): T {
+    if (this.canViewProjectFinancials(project, actor)) {
+      return project;
+    }
+    return this.omitKeys(
+      project as unknown as Record<string, unknown>,
+      ProjectsService.PROJECT_FINANCIAL_FIELDS
+    ) as unknown as T;
+  }
+
+  /**
+   * Team roster rows are visible to anyone who can read the project. Hourly rates are financial
+   * and only shown to managers of the project; allocation details (%, planned/actual hours,
+   * notes) are shown to managers, to the allocated employee and to that employee's reporting
+   * manager.
+   */
+  private async redactResourceAllocations<
+    T extends { employeeId: string; hourlyRate?: unknown },
+  >(
+    project: { companyId: string; managerEmployeeId?: string | null },
+    rows: T[],
+    actor?: ProjectsActorContext
+  ): Promise<T[]> {
+    if (this.canManageProject(project, actor)) {
+      return rows;
+    }
+    const actorEmployeeId = String(actor?.employeeId || '').trim();
+    const detailEmployeeIds = new Set<string>(actorEmployeeId ? [actorEmployeeId] : []);
+    if (actorEmployeeId && this.isTeamTimesheetReviewer(actor)) {
+      (await this.listTeamEmployeeIds(project.companyId, actorEmployeeId)).forEach(id =>
+        detailEmployeeIds.add(id)
+      );
+    }
+    return rows.map(row => {
+      const hidden: string[] = ['hourlyRate'];
+      if (!detailEmployeeIds.has(row.employeeId)) {
+        hidden.push(...ProjectsService.ALLOCATION_DETAIL_FIELDS);
+      }
+      return this.omitKeys(row as unknown as Record<string, unknown>, hidden) as unknown as T;
+    });
+  }
+
+  /** Project ids whose billing amounts a non-administrator may see (the projects they manage). */
+  private async listManagedProjectIds(companyId: string, actor: ProjectsActorContext) {
+    const actorEmployeeId = String(actor.employeeId || '').trim();
+    if (!actorEmployeeId) {
+      return [] as string[];
+    }
+    const rows = await this.prisma.project.findMany({
+      where: { companyId, managerEmployeeId: actorEmployeeId },
+      select: { id: true },
+    });
+    return rows.map(row => row.id);
   }
 
   private async listTeamEmployeeIds(
@@ -660,7 +830,31 @@ export class ProjectsService {
     );
   }
 
-  async createProject(dto: CreateProjectDto) {
+  async createProject(dto: CreateProjectDto, actor?: ProjectsActorContext) {
+    this.assertCompanyAccess(dto.companyId, actor);
+    if (actor && !this.isPrivilegedProjectsActor(actor)) {
+      // A non-administrator (MANAGER role) can only create projects they will manage
+      // themselves. Naming someone else as project manager is an HR administrator action.
+      const actorEmployeeId = this.requireActorEmployeeId(
+        actor,
+        'Employee profile is required to create a project'
+      );
+      const requestedManagerId = String(dto.managerEmployeeId || '').trim();
+      if (requestedManagerId && requestedManagerId !== actorEmployeeId) {
+        throw new ForbiddenException(
+          'Only an HR administrator can assign another employee as project manager'
+        );
+      }
+      dto = { ...dto, managerEmployeeId: actorEmployeeId };
+      if (dto.parentProjectId) {
+        await this.ensureProjectManageable(
+          dto.parentProjectId,
+          actor,
+          'You can only create sub-projects under projects you manage'
+        );
+      }
+    }
+
     const startDate = dto.startDate ? this.toDate(dto.startDate) : undefined;
     const endDate = dto.endDate ? this.toDate(dto.endDate) : undefined;
     const actualStartDate = dto.actualStartDate ? this.toDate(dto.actualStartDate) : undefined;
@@ -706,7 +900,7 @@ export class ProjectsService {
     this.assertCompanyAccess(companyId, actor);
     const { skip, take } = this.resolveListBounds(pagination);
     const visibilityWhere = await this.resolveVisibleProjectWhere(companyId, actor);
-    return this.prisma.project.findMany({
+    const projects = await this.prisma.project.findMany({
       where: {
         ...visibilityWhere,
         ...(status ? { status } : {}),
@@ -726,6 +920,7 @@ export class ProjectsService {
       skip,
       take,
     });
+    return projects.map(project => this.redactProjectFinancials(project, actor));
   }
 
   async findProjectHierarchy(companyId: string, actor?: ProjectsActorContext) {
@@ -739,7 +934,10 @@ export class ProjectsService {
     const byId = new Map(
       projects.map(project => [
         project.id,
-        { ...project, children: [] as Array<Record<string, unknown>> },
+        {
+          ...this.redactProjectFinancials(project, actor),
+          children: [] as Array<Record<string, unknown>>,
+        },
       ])
     );
 
@@ -755,7 +953,8 @@ export class ProjectsService {
     return roots;
   }
 
-  async findProjectById(id: string, actor?: ProjectsActorContext) {
+  /** Unredacted project with children. Callers must have authorized the actor already. */
+  private async loadProjectWithDetails(id: string) {
     const project = await this.prisma.project.findUnique({
       where: { id },
       include: {
@@ -768,12 +967,45 @@ export class ProjectsService {
     if (!project) {
       throw new NotFoundException('Project not found');
     }
-    this.assertProjectInActorCompany(project, actor);
     return project;
   }
 
+  async findProjectById(id: string, actor?: ProjectsActorContext) {
+    await this.ensureProjectReadable(id, actor);
+    const project = await this.loadProjectWithDetails(id);
+    if (this.canViewProjectFinancials(project, actor)) {
+      return project;
+    }
+    const { budgetAllocations: _budgetAllocations, ...rest } = project;
+    return {
+      ...this.redactProjectFinancials(rest, actor),
+      resourceAllocations: await this.redactResourceAllocations(
+        project,
+        project.resourceAllocations,
+        actor
+      ),
+    };
+  }
+
   async updateProject(id: string, dto: UpdateProjectDto, actor?: ProjectsActorContext) {
-    const existing = await this.findProjectById(id, actor);
+    const existing = await this.ensureProjectManageable(id, actor);
+    if (
+      actor &&
+      !this.isPrivilegedProjectsActor(actor) &&
+      dto.managerEmployeeId !== undefined &&
+      dto.managerEmployeeId !== existing.managerEmployeeId
+    ) {
+      throw new ForbiddenException(
+        'Only an HR administrator can change the project manager'
+      );
+    }
+    if (dto.parentProjectId && actor && !this.isPrivilegedProjectsActor(actor)) {
+      await this.ensureProjectManageable(
+        dto.parentProjectId,
+        actor,
+        'You can only move a project under a project you manage'
+      );
+    }
 
     const startDate = dto.startDate ? this.toDate(dto.startDate) : undefined;
     const endDate = dto.endDate ? this.toDate(dto.endDate) : undefined;
@@ -814,8 +1046,12 @@ export class ProjectsService {
     return updated;
   }
 
-  async createProjectTask(projectId: string, dto: CreateProjectTaskDto) {
-    const project = await this.ensureProjectExists(projectId);
+  async createProjectTask(
+    projectId: string,
+    dto: CreateProjectTaskDto,
+    actor?: ProjectsActorContext
+  ) {
+    const project = await this.ensureProjectManageable(projectId, actor);
     if (project.companyId !== dto.companyId) {
       throw new BadRequestException('Company mismatch for project task');
     }
@@ -875,7 +1111,7 @@ export class ProjectsService {
     pagination?: PaginationInput,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectReadable(projectId, actor);
     const { skip, take } = this.resolveListBounds(pagination);
     return this.prisma.projectTask.findMany({
       where: {
@@ -895,7 +1131,7 @@ export class ProjectsService {
     dto: UpdateProjectTaskDto,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectManageable(projectId, actor);
     const task = await this.prisma.projectTask.findFirst({ where: { id: taskId, projectId } });
     if (!task) {
       throw new NotFoundException('Project task not found');
@@ -936,8 +1172,12 @@ export class ProjectsService {
     return updated;
   }
 
-  async createProjectMilestone(projectId: string, dto: CreateProjectMilestoneDto) {
-    const project = await this.ensureProjectExists(projectId);
+  async createProjectMilestone(
+    projectId: string,
+    dto: CreateProjectMilestoneDto,
+    actor?: ProjectsActorContext
+  ) {
+    const project = await this.ensureProjectManageable(projectId, actor);
     if (project.companyId !== dto.companyId) {
       throw new BadRequestException('Company mismatch for project milestone');
     }
@@ -973,7 +1213,7 @@ export class ProjectsService {
     pagination?: PaginationInput,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectReadable(projectId, actor);
     const { skip, take } = this.resolveListBounds(pagination);
     return this.prisma.projectMilestone.findMany({
       where: {
@@ -992,7 +1232,7 @@ export class ProjectsService {
     dto: UpdateProjectMilestoneDto,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectManageable(projectId, actor);
     const milestone = await this.prisma.projectMilestone.findFirst({
       where: { id: milestoneId, projectId },
     });
@@ -1026,9 +1266,10 @@ export class ProjectsService {
 
   async createProjectResourceAllocation(
     projectId: string,
-    dto: CreateProjectResourceAllocationDto
+    dto: CreateProjectResourceAllocationDto,
+    actor?: ProjectsActorContext
   ) {
-    const project = await this.ensureProjectExists(projectId);
+    const project = await this.ensureProjectManageable(projectId, actor);
     if (project.companyId !== dto.companyId) {
       throw new BadRequestException('Company mismatch for project resource allocation');
     }
@@ -1066,9 +1307,9 @@ export class ProjectsService {
     pagination?: PaginationInput,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    const project = await this.ensureProjectReadable(projectId, actor);
     const { skip, take } = this.resolveListBounds(pagination);
-    return this.prisma.projectResourceAllocation.findMany({
+    const rows = await this.prisma.projectResourceAllocation.findMany({
       where: {
         projectId,
         ...(status ? { status } : {}),
@@ -1077,6 +1318,7 @@ export class ProjectsService {
       skip,
       take,
     });
+    return this.redactResourceAllocations(project, rows, actor);
   }
 
   async updateProjectResourceAllocation(
@@ -1085,7 +1327,7 @@ export class ProjectsService {
     dto: UpdateProjectResourceAllocationDto,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectManageable(projectId, actor);
     const existing = await this.prisma.projectResourceAllocation.findFirst({
       where: { id: allocationId, projectId },
     });
@@ -1119,10 +1361,18 @@ export class ProjectsService {
     return updated;
   }
 
-  async createProjectBudgetAllocation(projectId: string, dto: CreateProjectBudgetAllocationDto) {
-    const project = await this.ensureProjectExists(projectId);
+  async createProjectBudgetAllocation(
+    projectId: string,
+    dto: CreateProjectBudgetAllocationDto,
+    actor?: ProjectsActorContext
+  ) {
+    const project = await this.ensureProjectManageable(projectId, actor);
     if (project.companyId !== dto.companyId) {
       throw new BadRequestException('Company mismatch for project budget allocation');
+    }
+    if (actor) {
+      // Attribution comes from the authenticated identity, never from the request body.
+      dto = { ...dto, createdByEmployeeId: String(actor.employeeId || '').trim() || undefined };
     }
     await Promise.all([
       this.ensureDepartmentInCompany(project.companyId, dto.departmentId),
@@ -1153,7 +1403,11 @@ export class ProjectsService {
     pagination?: PaginationInput,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectManageable(
+      projectId,
+      actor,
+      'Only the project manager or an HR administrator can view project budget allocations'
+    );
     const { skip, take } = this.resolveListBounds(pagination);
     return this.prisma.projectBudgetAllocation.findMany({
       where: { projectId },
@@ -1169,12 +1423,16 @@ export class ProjectsService {
     dto: UpdateProjectBudgetAllocationDto,
     actor?: ProjectsActorContext
   ) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectManageable(projectId, actor);
     const existing = await this.prisma.projectBudgetAllocation.findFirst({
       where: { id: allocationId, projectId },
     });
     if (!existing) {
       throw new NotFoundException('Project budget allocation not found');
+    }
+    if (actor) {
+      // createdByEmployeeId records who created the line; a client cannot rewrite it.
+      dto = { ...dto, createdByEmployeeId: undefined };
     }
     await Promise.all([
       this.ensureDepartmentInCompany(
@@ -1208,9 +1466,10 @@ export class ProjectsService {
   }
 
   async getProjectTracking(projectId: string, actor?: ProjectsActorContext) {
-    await this.ensureProjectInActorCompany(projectId, actor);
+    await this.ensureProjectReadable(projectId, actor);
     await this.syncProjectAggregates(projectId);
-    const project = await this.findProjectById(projectId, actor);
+    const project = await this.loadProjectWithDetails(projectId);
+    const canViewFinancials = this.canViewProjectFinancials(project, actor);
 
     const totalTaskCount = project.tasks.length;
     const doneTaskCount = project.tasks.filter(
@@ -1248,11 +1507,14 @@ export class ProjectsService {
         totalMilestones: project.milestones.length,
         completedMilestones,
       },
-      budgetTracking: {
-        totalAllocatedBudget,
-        totalUtilizedBudget,
-        budgetUtilizationPct,
-      },
+      // Budget figures are financial data: only project managers and HR administrators.
+      budgetTracking: canViewFinancials
+        ? {
+            totalAllocatedBudget,
+            totalUtilizedBudget,
+            budgetUtilizationPct,
+          }
+        : null,
       resourceTracking: {
         plannedHours: this.toNumber(project.plannedHours),
         actualHours: this.toNumber(project.actualHours),
@@ -1296,6 +1558,9 @@ export class ProjectsService {
     if (entryType !== TimesheetEntryType.PROJECT && (projectId || taskId)) {
       throw new BadRequestException('Non-project entry types cannot include projectId/taskId');
     }
+    // Logging time grants project visibility, so the project must already be visible to the
+    // actor; otherwise a known UUID would open the project's tasks and team to anyone.
+    await this.ensureProjectUsableForTimesheet(projectId, actor);
 
     if (dto.status && dto.status !== TimesheetEntryStatus.DRAFT) {
       throw new BadRequestException('New timesheet entries must be created in DRAFT status');
@@ -1380,6 +1645,7 @@ export class ProjectsService {
     if (entryType !== TimesheetEntryType.PROJECT && (projectId || taskId)) {
       throw new BadRequestException('Non-project entry types cannot include projectId/taskId');
     }
+    await this.ensureProjectUsableForTimesheet(projectId, actor);
 
     const nonProjectTimeType = this.normalizeNonProjectTimeType(entryType, dto.nonProjectTimeType);
     const weekStart = this.normalizeDateOnly(this.toDate(dto.weekStartDate));
@@ -1531,6 +1797,10 @@ export class ProjectsService {
     if (effectiveEntryType !== TimesheetEntryType.PROJECT && (nextProjectId || nextTaskId)) {
       throw new BadRequestException('Non-project entry types cannot include projectId/taskId');
     }
+    if (nextProjectId && nextProjectId !== entry.projectId) {
+      // Only a move to a different project is checked, so existing entries stay editable.
+      await this.ensureProjectUsableForTimesheet(nextProjectId, actor);
+    }
 
     const nonProjectTimeType = this.normalizeNonProjectTimeType(
       effectiveEntryType,
@@ -1598,6 +1868,7 @@ export class ProjectsService {
       }
       projectId = projectId ?? task.projectId;
     }
+    await this.ensureProjectUsableForTimesheet(projectId, actor);
 
     // Run the "no active timer" check and the create in one transaction so two concurrent
     // (or double-clicked) start requests for the same employee cannot both pass the check
@@ -1910,7 +2181,34 @@ export class ProjectsService {
     });
   }
 
-  async createTimesheetLockPeriod(dto: CreateTimesheetLockPeriodDto) {
+  /**
+   * Lock periods freeze (and unlocking re-opens) every timesheet in the company for the range,
+   * so they are a company-wide HR administration action, not a line-manager one.
+   */
+  private assertCanManageLockPeriods(actor?: ProjectsActorContext) {
+    if (actor && !this.isPrivilegedProjectsActor(actor)) {
+      throw new ForbiddenException('Only HR administrators can lock or unlock timesheet periods');
+    }
+  }
+
+  /** Attribution is the authenticated actor; the body value is honoured only for internal calls. */
+  private resolveLockedByEmployeeId(
+    requested: string | undefined,
+    actor?: ProjectsActorContext
+  ): string | undefined {
+    if (!actor) {
+      return requested;
+    }
+    return String(actor.employeeId || '').trim() || undefined;
+  }
+
+  async createTimesheetLockPeriod(
+    dto: CreateTimesheetLockPeriodDto,
+    actor?: ProjectsActorContext
+  ) {
+    this.assertCompanyAccess(dto.companyId, actor);
+    this.assertCanManageLockPeriods(actor);
+    dto = { ...dto, lockedByEmployeeId: this.resolveLockedByEmployeeId(dto.lockedByEmployeeId, actor) };
     const periodStart = this.normalizeDateOnly(this.toDate(dto.periodStart));
     const periodEnd = this.normalizeDateOnly(this.toDate(dto.periodEnd));
     this.ensureDateRange(periodStart, periodEnd, 'periodStart cannot be after periodEnd');
@@ -1952,8 +2250,10 @@ export class ProjectsService {
   async findTimesheetLockPeriods(
     companyId: string,
     isLocked?: boolean,
-    pagination?: PaginationInput
+    pagination?: PaginationInput,
+    actor?: ProjectsActorContext
   ) {
+    this.assertCompanyAccess(companyId, actor);
     const { skip, take } = this.resolveListBounds(pagination);
     return this.prisma.timesheetLockPeriod.findMany({
       where: {
@@ -1966,11 +2266,32 @@ export class ProjectsService {
     });
   }
 
-  async updateTimesheetLockPeriod(id: string, dto: UpdateTimesheetLockPeriodDto) {
+  async updateTimesheetLockPeriod(
+    id: string,
+    dto: UpdateTimesheetLockPeriodDto,
+    actor?: ProjectsActorContext
+  ) {
     const existing = await this.prisma.timesheetLockPeriod.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException('Timesheet lock period not found');
     }
+    if (actor && !this.isSuperAdminActor(actor)) {
+      const actorCompanyId = String(actor.companyId || '').trim();
+      if (!actorCompanyId || actorCompanyId !== existing.companyId) {
+        // Another tenant's lock period: do not reveal that it exists.
+        throw new NotFoundException('Timesheet lock period not found');
+      }
+    }
+    this.assertCanManageLockPeriods(actor);
+    if (actor && dto.companyId && dto.companyId !== existing.companyId) {
+      throw new BadRequestException('companyId does not match the lock period');
+    }
+    dto = {
+      ...dto,
+      lockedByEmployeeId: actor
+        ? this.resolveLockedByEmployeeId(dto.lockedByEmployeeId, actor)
+        : dto.lockedByEmployeeId,
+    };
     await this.ensureEmployeeInCompany(existing.companyId, dto.lockedByEmployeeId);
 
     const nextPeriodStart = dto.periodStart
@@ -2024,6 +2345,7 @@ export class ProjectsService {
       }
       projectId = projectId ?? task.projectId;
     }
+    await this.ensureProjectUsableForTimesheet(projectId, actor);
 
     const entryType =
       dto.entryType ??
@@ -2119,6 +2441,9 @@ export class ProjectsService {
     if (entryType !== TimesheetEntryType.PROJECT) {
       projectId = undefined;
       taskId = undefined;
+    }
+    if (projectId && projectId !== existing.projectId) {
+      await this.ensureProjectUsableForTimesheet(projectId, actor);
     }
     const nonProjectTimeType = this.normalizeNonProjectTimeType(
       entryType,
@@ -2413,12 +2738,26 @@ export class ProjectsService {
       query.companyId
     );
     const { dateFrom, dateTo } = this.buildReportDateRange(query);
+    // Billing amounts are derived from hourly rates (financial data). Outside HR administration,
+    // they are limited to projects the actor manages; team scoping by employee still applies.
+    let projectFilter: { projectId?: string | { in: string[] } } = query.projectId
+      ? { projectId: query.projectId }
+      : {};
+    if (actor && !this.isPrivilegedProjectsActor(actor)) {
+      const managedProjectIds = await this.listManagedProjectIds(query.companyId, actor);
+      if (query.projectId && !managedProjectIds.includes(query.projectId)) {
+        throw new ForbiddenException('You can only view billing for projects you manage');
+      }
+      projectFilter = query.projectId
+        ? { projectId: query.projectId }
+        : { projectId: { in: managedProjectIds } };
+    }
     const billableEntries = await this.prisma.timesheetEntry.findMany({
       where: {
         companyId: query.companyId,
         isBillable: true,
         status: { in: [TimesheetEntryStatus.APPROVED, TimesheetEntryStatus.LOCKED] },
-        ...(query.projectId ? { projectId: query.projectId } : {}),
+        ...projectFilter,
         ...this.employeeIdWhere(employeeWhere),
         ...(dateFrom || dateTo
           ? {
@@ -2438,7 +2777,7 @@ export class ProjectsService {
     const rates = await this.prisma.projectResourceAllocation.findMany({
       where: {
         companyId: query.companyId,
-        ...(query.projectId ? { projectId: query.projectId } : {}),
+        ...projectFilter,
         ...this.employeeIdWhere(employeeWhere),
         hourlyRate: { not: null },
       },

@@ -27,6 +27,24 @@ describe('ProjectsController', () => {
     },
     isSuperAdmin: true,
   };
+  const hrAdminUser = {
+    employee: { id: 'hr-1', companyId: 'company-1' },
+    role: { code: 'HR_ADMIN', name: 'HR_ADMIN' },
+    isSuperAdmin: false,
+  };
+  // Tenant-bound SUPER_ADMIN: role code only, no platform flag.
+  const tenantSuperAdminUser = {
+    employee: { id: 'sa-1', companyId: 'company-1' },
+    companyId: 'company-1',
+    role: { code: 'SUPER_ADMIN', name: 'SUPER_ADMIN' },
+    isSuperAdmin: false,
+  };
+  const expectedHrAdminActor = expect.objectContaining({
+    companyId: 'company-1',
+    employeeId: 'hr-1',
+    roleCode: 'HR_ADMIN',
+    isSuperAdmin: false,
+  });
   const expectedEmployeeActor = expect.objectContaining({
     companyId: 'company-1',
     employeeId: 'employee-1',
@@ -174,7 +192,8 @@ describe('ProjectsController', () => {
         companyId: 'company-1',
         code: 'PRJ-1',
         name: 'Implementation',
-      })
+      }),
+      expectedEmployeeActor
     );
 
     controller.getProjectHierarchy('company-2', superAdminUser as any);
@@ -187,7 +206,8 @@ describe('ProjectsController', () => {
     );
     expect(serviceMock.createProjectTask).toHaveBeenCalledWith(
       'project-1',
-      expect.objectContaining({ companyId: 'company-1', title: 'Build approvals' })
+      expect.objectContaining({ companyId: 'company-1', title: 'Build approvals' }),
+      expectedEmployeeActor
     );
 
     const actorMatcher = expectedEmployeeActor;
@@ -228,7 +248,8 @@ describe('ProjectsController', () => {
     );
     expect(serviceMock.createProjectMilestone).toHaveBeenCalledWith(
       'project-1',
-      expect.objectContaining({ companyId: 'company-1', name: 'Go live' })
+      expect.objectContaining({ companyId: 'company-1', name: 'Go live' }),
+      expectedEmployeeActor
     );
 
     controller.findProjectMilestones(
@@ -269,7 +290,8 @@ describe('ProjectsController', () => {
         companyId: 'company-1',
         employeeId: 'employee-2',
         startDate: '2026-05-01',
-      })
+      }),
+      expectedEmployeeActor
     );
 
     controller.findProjectResourceAllocations(
@@ -312,7 +334,8 @@ describe('ProjectsController', () => {
         companyId: 'company-1',
         category: 'Delivery',
         allocatedAmount: 1000,
-      })
+      }),
+      expectedEmployeeActor
     );
 
     controller.findProjectBudgetAllocations('project-1', undefined, undefined, employeeUser as any);
@@ -461,30 +484,39 @@ describe('ProjectsController', () => {
   });
 
   it('lock period and favorite endpoints should delegate with the expected soft-state controls', () => {
-    controller.createTimesheetLockPeriod({
-      companyId: 'company-1',
-      periodStart: '2026-05-01',
-      periodEnd: '2026-05-31',
-      isLocked: true,
-    } as any);
-    expect(serviceMock.createTimesheetLockPeriod).toHaveBeenCalledWith({
-      companyId: 'company-1',
-      periodStart: '2026-05-01',
-      periodEnd: '2026-05-31',
-      isLocked: true,
-    });
+    controller.createTimesheetLockPeriod(
+      {
+        companyId: 'company-1',
+        periodStart: '2026-05-01',
+        periodEnd: '2026-05-31',
+        isLocked: true,
+      } as any,
+      hrAdminUser as any
+    );
+    expect(serviceMock.createTimesheetLockPeriod).toHaveBeenCalledWith(
+      {
+        companyId: 'company-1',
+        periodStart: '2026-05-01',
+        periodEnd: '2026-05-31',
+        isLocked: true,
+      },
+      expectedHrAdminActor
+    );
 
-    controller.findTimesheetLockPeriods('company-1', false);
+    controller.findTimesheetLockPeriods('company-1', false, undefined, undefined, employeeUser as any);
     expect(serviceMock.findTimesheetLockPeriods).toHaveBeenCalledWith(
       'company-1',
       false,
-      undefined
+      undefined,
+      expectedEmployeeActor
     );
 
-    controller.updateTimesheetLockPeriod('lock-1', { isLocked: false } as any);
-    expect(serviceMock.updateTimesheetLockPeriod).toHaveBeenCalledWith('lock-1', {
-      isLocked: false,
-    });
+    controller.updateTimesheetLockPeriod('lock-1', { isLocked: false } as any, hrAdminUser as any);
+    expect(serviceMock.updateTimesheetLockPeriod).toHaveBeenCalledWith(
+      'lock-1',
+      { isLocked: false },
+      expectedHrAdminActor
+    );
 
     controller.createTimesheetFavorite(
       {
@@ -596,5 +628,101 @@ describe('ProjectsController', () => {
       } as any)
     ).toThrow(BadRequestException);
     expect(serviceMock.findProjects).not.toHaveBeenCalled();
+  });
+
+  describe('Phase 1 P0 security', () => {
+    it('limits lock and unlock to HR administrators at the role gate', () => {
+      expect(
+        Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype.createTimesheetLockPeriod)
+      ).toEqual(['HR_ADMIN', 'SUPER_ADMIN']);
+      expect(
+        Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype.updateTimesheetLockPeriod)
+      ).toEqual(['HR_ADMIN', 'SUPER_ADMIN']);
+    });
+
+    it('rejects a request-supplied companyId on lock-period routes before the service runs', () => {
+      expect(() =>
+        controller.createTimesheetLockPeriod(
+          { companyId: 'company-2', periodStart: '2026-05-01', periodEnd: '2026-05-31' } as any,
+          hrAdminUser as any
+        )
+      ).toThrow(BadRequestException);
+      expect(() =>
+        controller.findTimesheetLockPeriods('company-2', undefined, undefined, undefined, hrAdminUser as any)
+      ).toThrow(BadRequestException);
+      expect(() =>
+        controller.updateTimesheetLockPeriod(
+          'lock-1',
+          { companyId: 'company-2', isLocked: false } as any,
+          hrAdminUser as any
+        )
+      ).toThrow(BadRequestException);
+      expect(serviceMock.createTimesheetLockPeriod).not.toHaveBeenCalled();
+      expect(serviceMock.findTimesheetLockPeriods).not.toHaveBeenCalled();
+      expect(serviceMock.updateTimesheetLockPeriod).not.toHaveBeenCalled();
+    });
+
+    it('derives the lock-period company from the session when none is supplied', () => {
+      controller.findTimesheetLockPeriods(undefined, undefined, undefined, undefined, hrAdminUser as any);
+      expect(serviceMock.findTimesheetLockPeriods).toHaveBeenCalledWith(
+        'company-1',
+        undefined,
+        undefined,
+        expectedHrAdminActor
+      );
+    });
+
+    it('rejects a request-supplied companyId on project create and nested creates', () => {
+      expect(() =>
+        controller.createProject(
+          { companyId: 'company-2', code: 'X', name: 'X' } as any,
+          hrAdminUser as any
+        )
+      ).toThrow(BadRequestException);
+      expect(() =>
+        controller.createProjectTask(
+          'project-1',
+          { companyId: 'company-2', title: 'X' } as any,
+          hrAdminUser as any
+        )
+      ).toThrow(BadRequestException);
+      expect(serviceMock.createProject).not.toHaveBeenCalled();
+      expect(serviceMock.createProjectTask).not.toHaveBeenCalled();
+    });
+
+    it('does not treat a tenant-bound SUPER_ADMIN role as platform break-glass', () => {
+      expect(() =>
+        controller.findProjects('company-2', undefined, tenantSuperAdminUser as any)
+      ).toThrow(BadRequestException);
+
+      controller.findProjectById('project-1', tenantSuperAdminUser as any);
+      expect(serviceMock.findProjectById).toHaveBeenCalledWith(
+        'project-1',
+        expect.objectContaining({
+          companyId: 'company-1',
+          roleCode: 'SUPER_ADMIN',
+          isSuperAdmin: false,
+        })
+      );
+    });
+
+    it('keeps project setup routes on the existing role gate', () => {
+      for (const handler of [
+        'createProject',
+        'updateProject',
+        'createProjectTask',
+        'updateProjectTask',
+        'createProjectResourceAllocation',
+        'updateProjectResourceAllocation',
+        'createProjectBudgetAllocation',
+        'updateProjectBudgetAllocation',
+      ] as const) {
+        expect(Reflect.getMetadata(ROLES_KEY, ProjectsController.prototype[handler])).toEqual([
+          'MANAGER',
+          'HR_ADMIN',
+          'SUPER_ADMIN',
+        ]);
+      }
+    });
   });
 });

@@ -1,10 +1,12 @@
 import { AuditLogsService } from './audit-logs.service';
 
 describe('AuditLogsService.create', () => {
-  const buildService = (createImpl: jest.Mock, failoverImpl = jest.fn().mockResolvedValue(undefined)) => {
+  const buildService = (
+    persistImpl: jest.Mock,
+    failoverImpl = jest.fn().mockResolvedValue(undefined)
+  ) => {
     const prisma = {
-      auditLog: { create: createImpl },
-      runOutsideTransactionScope: (fn: () => Promise<unknown>) => fn(),
+      persistAuditLog: persistImpl,
       persistAuditLogFailover: failoverImpl,
     };
     const service = new AuditLogsService(prisma as never);
@@ -14,14 +16,14 @@ describe('AuditLogsService.create', () => {
     return { service, prisma };
   };
 
-  it('returns the created row on the happy path', async () => {
-    const create = jest.fn().mockResolvedValue({ id: 'audit-1' });
-    const { service } = buildService(create);
+  it('writes through persistAuditLog so row-level security context is applied', async () => {
+    const persist = jest.fn().mockResolvedValue(undefined);
+    const { service } = buildService(persist);
 
-    await expect(service.create({ action: 'GET_SUCCESS', module: 'employees' })).resolves.toEqual({
-      id: 'audit-1',
-    });
-    expect(create).toHaveBeenCalledTimes(1);
+    await expect(service.create({ action: 'GET_SUCCESS', module: 'employees' })).resolves.toBeNull();
+    expect(persist).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'GET_SUCCESS', module: 'employees' })
+    );
   });
 
   /**
@@ -30,9 +32,9 @@ describe('AuditLogsService.create', () => {
    * with the record diverted to the durable failover sink.
    */
   it('never rejects when the database write fails, and preserves the record via failover', async () => {
-    const create = jest.fn().mockRejectedValue(new Error("Can't reach database server"));
+    const persist = jest.fn().mockRejectedValue(new Error("Can't reach database server"));
     const failover = jest.fn().mockResolvedValue(undefined);
-    const { service } = buildService(create, failover);
+    const { service } = buildService(persist, failover);
 
     await expect(
       service.create({ action: 'POST_FAILED', module: 'leaves', userId: 'user-1' })
@@ -47,9 +49,9 @@ describe('AuditLogsService.create', () => {
   });
 
   it('still resolves when the failover sink itself fails', async () => {
-    const create = jest.fn().mockRejectedValue(new Error('db down'));
+    const persist = jest.fn().mockRejectedValue(new Error('db down'));
     const failover = jest.fn().mockRejectedValue(new Error('disk full'));
-    const { service } = buildService(create, failover);
+    const { service } = buildService(persist, failover);
 
     await expect(service.create({ action: 'PUT_FAILED', module: 'payroll' })).resolves.toBeNull();
   });

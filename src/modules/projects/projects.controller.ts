@@ -61,6 +61,8 @@ const PROJECT_MEMBER_ROLES = [
 const PROJECT_SETUP_ROLES = ['MANAGER', 'HR_ADMIN', 'SUPER_ADMIN'] as const;
 const TIMESHEET_REVIEW_ROLES = ['MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN'] as const;
 const PROJECT_REPORT_ROLES = ['MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'SUPER_ADMIN'] as const;
+// Locking/unlocking freezes or re-opens every timesheet in the company for the period.
+const TIMESHEET_LOCK_ADMIN_ROLES = ['HR_ADMIN', 'SUPER_ADMIN'] as const;
 
 @ApiTags('Projects & Timesheets')
 @ApiBearerAuth()
@@ -73,10 +75,14 @@ export class ProjectsController {
   @Roles(...PROJECT_SETUP_ROLES)
   @ApiOperation({ summary: 'Create project' })
   createProject(@Body() dto: CreateProjectDto, @CurrentUser() user: AuthenticatedUser | null) {
-    return this.service.createProject({
-      ...dto,
-      companyId: this.resolveCompanyId(dto.companyId, user),
-    });
+    const companyId = this.resolveCompanyId(dto.companyId, user);
+    return this.service.createProject(
+      {
+        ...dto,
+        companyId,
+      },
+      this.toActorContext(user, companyId)
+    );
   }
 
   @Get()
@@ -123,10 +129,14 @@ export class ProjectsController {
     @Body() dto: CreateProjectTaskDto,
     @CurrentUser() user: AuthenticatedUser | null
   ) {
-    return this.service.createProjectTask(projectId, {
-      ...dto,
-      companyId: this.resolveCompanyId(dto.companyId, user),
-    });
+    return this.service.createProjectTask(
+      projectId,
+      {
+        ...dto,
+        companyId: this.resolveCompanyId(dto.companyId, user),
+      },
+      this.toActorContext(user)
+    );
   }
 
   @Get(':projectId/tasks')
@@ -173,10 +183,14 @@ export class ProjectsController {
     @Body() dto: CreateProjectMilestoneDto,
     @CurrentUser() user: AuthenticatedUser | null
   ) {
-    return this.service.createProjectMilestone(projectId, {
-      ...dto,
-      companyId: this.resolveCompanyId(dto.companyId, user),
-    });
+    return this.service.createProjectMilestone(
+      projectId,
+      {
+        ...dto,
+        companyId: this.resolveCompanyId(dto.companyId, user),
+      },
+      this.toActorContext(user)
+    );
   }
 
   @Get(':projectId/milestones')
@@ -225,10 +239,14 @@ export class ProjectsController {
     @Body() dto: CreateProjectResourceAllocationDto,
     @CurrentUser() user: AuthenticatedUser | null
   ) {
-    return this.service.createProjectResourceAllocation(projectId, {
-      ...dto,
-      companyId: this.resolveCompanyId(dto.companyId, user),
-    });
+    return this.service.createProjectResourceAllocation(
+      projectId,
+      {
+        ...dto,
+        companyId: this.resolveCompanyId(dto.companyId, user),
+      },
+      this.toActorContext(user)
+    );
   }
 
   @Get(':projectId/resources')
@@ -277,10 +295,14 @@ export class ProjectsController {
     @Body() dto: CreateProjectBudgetAllocationDto,
     @CurrentUser() user: AuthenticatedUser | null
   ) {
-    return this.service.createProjectBudgetAllocation(projectId, {
-      ...dto,
-      companyId: this.resolveCompanyId(dto.companyId, user),
-    });
+    return this.service.createProjectBudgetAllocation(
+      projectId,
+      {
+        ...dto,
+        companyId: this.resolveCompanyId(dto.companyId, user),
+      },
+      this.toActorContext(user)
+    );
   }
 
   @Get(':projectId/budget-allocations')
@@ -463,40 +485,58 @@ export class ProjectsController {
   }
 
   @Post('timesheets/lock-periods')
-  @Roles(...PROJECT_SETUP_ROLES)
+  @Roles(...TIMESHEET_LOCK_ADMIN_ROLES)
   @ApiOperation({ summary: 'Create timesheet lock period' })
-  createTimesheetLockPeriod(@Body() dto: CreateTimesheetLockPeriodDto) {
-    return this.service.createTimesheetLockPeriod(dto);
+  createTimesheetLockPeriod(
+    @Body() dto: CreateTimesheetLockPeriodDto,
+    @CurrentUser() user: AuthenticatedUser | null
+  ) {
+    const companyId = this.resolveCompanyId(dto.companyId, user);
+    return this.service.createTimesheetLockPeriod(
+      {
+        ...dto,
+        companyId,
+      },
+      this.toActorContext(user, companyId)
+    );
   }
 
   @Get('timesheets/lock-periods')
   @Roles(...PROJECT_MEMBER_ROLES)
   @ApiOperation({ summary: 'List timesheet lock periods' })
-  @ApiQuery({ name: 'companyId', required: true })
+  @ApiQuery({ name: 'companyId', required: false })
   @ApiQuery({ name: 'isLocked', required: false, type: Boolean })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   findTimesheetLockPeriods(
-    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('companyId', new ParseUUIDPipe({ optional: true })) requestedCompanyId?: string,
     @Query('isLocked', new ParseBoolPipe({ optional: true })) isLocked?: boolean,
     @Query('page', new ParseIntPipe({ optional: true })) page?: number,
-    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @CurrentUser() user?: AuthenticatedUser | null
   ) {
+    const companyId = this.resolveCompanyId(requestedCompanyId, user ?? null);
     return this.service.findTimesheetLockPeriods(
       companyId,
       isLocked,
-      this.toPagination(page, limit)
+      this.toPagination(page, limit),
+      this.toActorContext(user ?? null, companyId)
     );
   }
 
   @Patch('timesheets/lock-periods/:id')
-  @Roles(...PROJECT_SETUP_ROLES)
+  @Roles(...TIMESHEET_LOCK_ADMIN_ROLES)
   @ApiOperation({ summary: 'Update timesheet lock period' })
   updateTimesheetLockPeriod(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateTimesheetLockPeriodDto
+    @Body() dto: UpdateTimesheetLockPeriodDto,
+    @CurrentUser() user: AuthenticatedUser | null
   ) {
-    return this.service.updateTimesheetLockPeriod(id, dto);
+    if (dto.companyId !== undefined) {
+      // Reject a body companyId that differs from the authenticated tenant.
+      this.resolveCompanyId(dto.companyId, user);
+    }
+    return this.service.updateTimesheetLockPeriod(id, dto, this.toActorContext(user));
   }
 
   @Post('timesheets/favorites')
@@ -712,8 +752,12 @@ export class ProjectsController {
     return roleCode || null;
   }
 
+  /**
+   * Break-glass is the platform-global flag only (ARCHITECTURE.md). A tenant-bound SUPER_ADMIN
+   * role stays a company-wide administrator of its own tenant via roleCode.
+   */
   private isSuperAdmin(user?: AuthenticatedUser | null): boolean {
-    return user?.isSuperAdmin === true || this.roleCodeFor(user) === 'SUPER_ADMIN';
+    return user?.isSuperAdmin === true;
   }
 
   private toActorContext(

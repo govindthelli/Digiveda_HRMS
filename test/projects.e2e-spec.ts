@@ -62,7 +62,7 @@ jest.setTimeout(120000);
 
 import request from 'supertest';
 
-type ActorKey = 'employee' | 'manager';
+type ActorKey = 'employee' | 'manager' | 'hrAdmin';
 
 const RUN_LIVE_DB_E2E =
   String(process.env.RUN_LIVE_DB_E2E || '')
@@ -84,6 +84,13 @@ const ACTOR_USERS = {
   manager: {
     id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     role: { code: 'MANAGER', name: 'MANAGER' },
+    employee: { id: MANAGER_EMPLOYEE_ID, companyId: COMPANY_ID },
+    isSuperAdmin: false,
+  },
+  // Lock periods are HR administration only. Reuses the manager's employee row.
+  hrAdmin: {
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    role: { code: 'HR_ADMIN', name: 'HR_ADMIN' },
     employee: { id: MANAGER_EMPLOYEE_ID, companyId: COMPANY_ID },
     isSuperAdmin: false,
   },
@@ -254,7 +261,10 @@ describeLiveDbE2E('Projects & Timesheets (real e2e)', () => {
 
     app.use((req: any, _res: any, next: () => void) => {
       const actor = String(req.headers['x-test-actor'] || 'employee').toLowerCase();
-      req.user = ACTOR_USERS[(actor === 'manager' ? 'manager' : 'employee') as ActorKey];
+      req.user =
+        ACTOR_USERS[
+          (actor === 'manager' ? 'manager' : actor === 'hradmin' ? 'hrAdmin' : 'employee') as ActorKey
+        ];
       next();
     });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -403,9 +413,21 @@ describeLiveDbE2E('Projects & Timesheets (real e2e)', () => {
   });
 
   it('creates weekly timesheets atomically and refuses partial writes for locked weeks', async () => {
+    // A line manager cannot lock company-wide timesheet periods.
     await api()
       .post('/projects/timesheets/lock-periods')
       .set(actorHeaders('manager'))
+      .send({
+        companyId: COMPANY_ID,
+        periodStart: '2026-03-18',
+        periodEnd: '2026-03-18',
+        reason: 'Payroll lock',
+      })
+      .expect(403);
+
+    await api()
+      .post('/projects/timesheets/lock-periods')
+      .set(actorHeaders('hrAdmin'))
       .send({
         companyId: COMPANY_ID,
         periodStart: '2026-03-18',
